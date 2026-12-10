@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
+import { motion, type PanInfo } from 'motion/react';
 import { AutoScrollLabel } from './AutoScrollLabel';
 
 export interface SelectOption {
@@ -35,8 +36,19 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const [menuPos, setMenuPos] = useState<{
     top?: number;
     bottom?: number;
@@ -130,48 +142,118 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const menuPortal =
     open &&
     createPortal(
-      <ul
-        ref={menuRef}
-        role="listbox"
-        className="nx-custom-select-menu animate-slide-down"
-        style={{
-          position: 'fixed',
-          top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
-          bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
-          left: `${menuPos.left}px`,
-          width: `${menuPos.width}px`,
-          zIndex: 220
-        }}
-      >
-        {options.map((opt, idx) => {
-          const isSelected = opt.value === value;
-          const isHighlighted = idx === activeIdx;
-          return (
-            <li key={`${opt.value}-${idx}`} role="option" aria-selected={isSelected}>
-              <button
-                type="button"
-                onMouseEnter={() => setActiveIdx(idx)}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className={`nx-custom-select-option ${
-                  isSelected
-                    ? 'nx-custom-select-option--selected'
-                    : isHighlighted
-                    ? 'nx-custom-select-option--hover'
-                    : ''
-                }`}
-              >
-                <span className="truncate">{opt.label}</span>
-                {isSelected && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-primary)] shrink-0" />
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>,
+      isMobile ? (
+        <div
+          className="fixed inset-0 z-[9999] flex flex-col justify-end"
+          data-testid="neo-select-mobile-overlay"
+        >
+          <div
+            onClick={() => setOpen(false)}
+            className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+          />
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={label || placeholder}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 36, mass: 0.85 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.08, bottom: 0.42 }}
+            onDragEnd={(_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+              if (info.offset.y > 75 || info.velocity.y > 320) setOpen(false);
+            }}
+            className="relative z-10 w-full max-h-[75svh] rounded-t-[28px] bg-[var(--nx-surface)] border-t border-[var(--nx-border-strong)] shadow-[0_-18px_50px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden"
+            style={{ paddingBottom: 'calc(16px + env(safe-area-inset-bottom))' }}
+          >
+            <div className="pt-3 pb-2.5 px-4 border-b border-[var(--nx-border)] shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base font-bold text-[var(--nx-text)] truncate">
+                  {label || placeholder}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Fechar opções"
+                  className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[var(--nx-text)] flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <ul ref={menuRef} role="listbox" className="overflow-y-auto p-3 space-y-1.5">
+              {options.map((opt, idx) => {
+                const isSelected = opt.value === value;
+                return (
+                  <li key={`${opt.value}-${idx}`} role="option" aria-selected={isSelected}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-medium flex items-center justify-between gap-3 active:scale-[0.99] transition-all ${
+                        isSelected
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent font-semibold'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                      }`}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </motion.div>
+        </div>
+      ) : (
+        <ul
+          ref={menuRef}
+          role="listbox"
+          className="nx-custom-select-menu animate-slide-down"
+          style={{
+            position: 'fixed',
+            top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
+            bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
+            left: `${menuPos.left}px`,
+            width: `${menuPos.width}px`,
+            zIndex: 220
+          }}
+        >
+          {options.map((opt, idx) => {
+            const isSelected = opt.value === value;
+            const isHighlighted = idx === activeIdx;
+            return (
+              <li key={`${opt.value}-${idx}`} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`nx-custom-select-option ${
+                    isSelected
+                      ? 'nx-custom-select-option--selected'
+                      : isHighlighted
+                      ? 'nx-custom-select-option--hover'
+                      : ''
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-primary)] shrink-0" />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ),
       document.body
     );
 

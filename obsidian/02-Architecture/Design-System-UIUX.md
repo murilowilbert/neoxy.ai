@@ -1,0 +1,87 @@
+---
+title: Design System & Diretrizes de UI/UX — Neoxy.ai
+tags: [architecture, design-system, uiux, mobile, neo, icons]
+updated: 2026-12-09
+---
+
+# 🎨 Design System & Diretrizes de UI/UX — Neoxy.ai (NEO)
+
+Voltar ao índice: [[_START_HERE]] · Módulo Agenda & Clientes: [[Modulo-Agenda-Clientes]]
+
+Todas as interfaces da plataforma **NEO / Neoxy.ai** (Landing Page, Autenticação e Painel Multi-Tenant) seguem a identidade oficial **NEO** com foco em ergonomia operacional, suporte impecável a **Modo Claro e Escuro** e auditoria contínua contra padrões genéricos de IA (*Anti-AI-Slop*).
+
+---
+
+## 1. Paleta Oficial NEO & Tipografia
+
+- **Tipografia**:
+  - Fonte oficial: **`IBM Plex Sans`** (pesos 400, 500, 600, 700).
+  - Dados numéricos (preços, horários, CPF/CNPJ, telefones, contadores): classe `.tabular-data` (`font-variant-numeric: tabular-nums`).
+- **Modo Claro (Alabastro + Carbono + NEO Volt)**:
+  - Canvas (`--nx-bg`): `#F6F6F4`
+  - Superfície (`--nx-surface`): `#FFFFFF`
+  - Superfície Alt (`--nx-surface-alt`): `#EFEFED`
+  - Tinta Principal (`--nx-text`): `#0A0A0B`
+  - Destaque da Marca (`--nx-volt`): `#D4FF00` (gradiente lima/amarelo neon para CTAs e badges com tinta `#09090B`)
+  - Bordas (`--nx-border` / `--nx-border-strong`): `#E4E4E7` / `#D4D4D8`
+- **Modo Escuro (Preto Absoluto Carbono — Zero Azul Escuro)**:
+  - Canvas (`--nx-bg`): `#050506`
+  - Superfície (`--nx-surface`): `#0E0E10`
+  - Superfície Alt (`--nx-surface-alt`): `#17171A`
+  - Primária (`--nx-primary`): `#D4FF00` com texto `#09090B`
+
+---
+
+## 2. Matriz Oficial de Tamanhos Padronizados
+
+Regra obrigatória em **todas** as páginas do Dashboard (`DashboardPage.tsx`, `AgendaViewTab.tsx`, `ClientsTab.tsx`, `WhatsAppContactsTab.tsx`, `PromotionsTab.tsx`, `CompanyHoursTab.tsx`):
+
+| Componente | Desktop (`md+`) | Mobile (`< md`) | Classe / Curvatura |
+| :--- | :--- | :--- | :--- |
+| **Caixas de Busca (Toolbar)** | `40px` (`h-10`) | `44px` (`h-11`, `15px` anti-zoom iOS) | `.nx-search-input`, `rounded-xl` |
+| **Botões Primários / Secundários (Toolbar)** | `40px` (`h-10`, `px-4`) | `44px` (`h-11`, `px-4`) | `.nx-btn-primary`, `.nx-btn-sort`, `rounded-full` / `rounded-[10px]` |
+| **Inputs, Selects, Date/Time em Modais** | `46px` (`h-[46px]`) | `46px` (`h-[46px]`) | `.nx-field`, `.nx-select-trigger`, `rounded-xl` |
+| **Botões de Rodapé em Cards** | `40px` (`h-10`) | `44px` (`h-11`) | `text-xs font-semibold`, ícones `14px` |
+| **Pílulas de Status & Ações em Tabelas** | Status `h-8`; Ícones `32×32px` (`w-8 h-8`) | Botões `h-10`; Ícones `40×40px` (`w-10 h-10`) | `rounded-lg` (Desktop) / `rounded-xl` (Mobile) |
+| **Padding de Cards & Containers** | `p-5` (`20px`) | `p-4` (`16px`) | `rounded-2xl` |
+
+---
+
+## 3. Padrões Estruturais Consolidados
+
+### 3.1 Sidebar Desktop Sem Layout Shift (`.nx-sidebar-scroll`)
+- A sidebar utiliza `scrollbar-gutter: stable` + scrollbar customizada de `5px` com surgimento suave no `:hover`.
+- Expandir ou recolher grupos de menu (`WhatsApp`, `Pessoas`, `Configurações`) **nunca** desloca margens, ícones ou contadores.
+
+### 3.2 Pilares Mobile-First
+1. **Alcance e Toque:** dock inferior fixo para o polegar, alvos ≥ `44px`, botões de ação de card em 1 linha limpa (ex: `Enviar` na Agenda).
+2. **Navegação Simples:** menus enxutos (sem itens ociosos como `Retornos`, `Radar de Follow-up`, `Respostas & Gatilhos` ou dropdown redundante na sidebar).
+3. **Leitura e Hierarquia:** bottom sheets nativos (`rounded-t-[28px]`) para filtros, ordenação e Date/Time pickers.
+4. **Agilidade e Feedback:** micro-feedback `active:scale-[0.98]`, skeletons dedicados e brilho de spotlight suave (`.nx-spotlight-card`).
+
+### 3.3 Modais em 2 Colunas com Palco Grande de Mídia (`MediaFieldBox variant="stage"`)
+- Aplicado nos modais de **Serviços** e **Produtos** (`.nx-modal-main--2col`, `max-width: 920px`):
+  - **Coluna Esquerda (`lg:col-span-7`):** dados textuais e numéricos com altura uniforme `46px`.
+  - **Coluna Direita (`lg:col-span-5`):** palco grande de visualização (`min-h-[235px]`) com estado padrão `"Sem foto"`, setas `< >` para múltiplas mídias (`mediaGallery`), contador `1 / N`, botão de lixeira no canto superior direito e barra compacta inferior contendo: botão de upload **somente ícone** + caixa de URL + botão **`+`**.
+
+### 3.4 Observações com Chips Integrados + Gaveta Lateral Acoplada
+- Adotado na **Agenda** e em **Serviços**:
+  - Caixa unificada com `<textarea>` no topo e faixa de pílulas/modelos clicáveis **dentro** da base do campo + botão circular de seta (`>`) à direita para abrir o painel lateral acoplado de modelos salvos.
+
+### 3.5 Cards de Serviço & Equipe
+- Barra inferior simétrica em 3 colunas: **`Editar` | `Agendar` | `Excluir`** (`grid-cols-3 divide-x`, `h-11 sm:h-10`), sem botões flutuantes redundantes no topo do card e sem selos de retorno obsoletos.
+
+### 3.6 Biblioteca Oficial & Padronização Global de Ícones (`lucide-react`)
+- **Biblioteca única:** **`lucide-react`** em toda a aplicação (Landing, Login, Dashboard, Modais, Mobile Dock e Agregador `Web → Links`), garantindo harmonia geométrica.
+- **Espessura global unificada (`web/src/index.css`):** regra `svg.lucide { stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }` aplicada globalmente para eliminar diferenças de espessura entre páginas.
+- **Escala oficial de tamanhos:**
+  - `14px` (`w-3.5 h-3.5`): ações de rodapé de card, chips e tabelas densas.
+  - `16px` (`w-4 h-4`): sidebar, botões de toolbar e inputs de formulário.
+  - `20px` (`w-5 h-5`): botões principais do agregador mobile (`PublicLinkHubPage`) e barra inferior mobile.
+- **Exceções de marca:** ícones oficiais de aplicativos de terceiros (Google Maps, Waze, Apple Mapas no seletor de rotas) usam seus emblemas vetoriais coloridos reais (`32×32px`), e o ícone do WhatsApp nas listas de link usa traço harmonizado de `1.75px` (`WhatsAppStrokeIcon`).
+
+---
+
+## 4. Auditoria Automatizada Anti-AI-Slop
+- Comando oficial obrigatório após toda alteração visual: `npm run test:uiux` (scanner `avoid-ai-design/scripts/detect.mjs` sobre `web/src`).
+- Meta permanente: **0 findings** (P0, P1 e P2) + validação visual em Desktop (`1366×768`) e Mobile (`390×844`).

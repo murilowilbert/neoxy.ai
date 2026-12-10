@@ -198,8 +198,15 @@ class PromptFactory {
 
     let nicheSection = '';
 
+    const agendaFeatures = settings.agendaFeatures || {};
+    const selfBookingAllowed = Boolean(agendaFeatures.clientSelfBooking);
+
     if (enabledModules.includes('services') || enabledModules.includes('appointments')) {
-      nicheSection += `\n# AGENDAMENTOS E SERVIÇOS\n- Este estabelecimento realiza serviços e agendamentos de horários.\n- Quando o cliente desejar marcar um horário ou serviço, colete o nome, serviço desejado e preferência de dia/horário, e confirme com cordialidade.\n`;
+      if (selfBookingAllowed) {
+        nicheSection += `\n# AGENDAMENTOS E SERVIÇOS (AUTOAGENDAMENTO ATIVO)\n- Este estabelecimento permite que o próprio cliente agende horários diretamente pelo WhatsApp.\n- Consulte sempre a seção de disponibilidade real da conversa antes de oferecer ou confirmar um horário.\n- Só grave o agendamento com a tag [BOOK_APPOINTMENT:{...}] após o cliente confirmar expressamente o serviço, dia e horário.\n`;
+      } else {
+        nicheSection += `\n# SERVIÇOS E AGENDA GERENCIADA PELA EQUIPE\n- A agenda deste estabelecimento é organizada internamente pela equipe (NÃO faça autoagendamento nem prometa horários fechados por conta própria).\n- Se o cliente quiser marcar um serviço ou visita, entenda o problema, endereço e preferência de período, avise que a equipe vai encaixar na agenda e enviar a confirmação por aqui, e acione [HANDOFF].\n`;
+      }
     }
 
     if (enabledModules.includes('documents') || pdfEnabled) {
@@ -292,7 +299,14 @@ ${sentimentEnabled ? `- Termômetro de Sentimento (OBRIGATÓRIO EM TODA RESPOSTA
 - Tom de voz: ${tone}.
 - Zero-Robô: Aja como um atendente humano real. NUNCA diga que é um robô, assistente de IA ou sistema em treinamento.
 - Humanização de Nomes: NUNCA cite nomes técnicos em ALL CAPS do catálogo. Converta sempre para Title Case elegante (Ex: 'DUCHA ELETRICA 220V' -> '*Ducha Elétrica*').
-- Formatação WhatsApp: Use *asteriscos* para destacar nomes de produtos/serviços e preços (ex: *R$129,90*). Mantenha as mensagens em blocos curtos, sem asteriscos ou travessões no início de frases para listar itens.
+- Formatação WhatsApp: Use *um asterisco* para negrito (NUNCA use **dois asteriscos**). Mantenha as mensagens em blocos curtos (1 a 2 bolhas), sem bullet points ("-" ou "•") nem travessões no início de frases.
+
+# HUMANIZAÇÃO NATURAL DE WHATSAPP (PADRÃO HUMANIZER)
+- Zero aberturas artificiais: NUNCA comece com "Com certeza!", "Excelente pergunta!", "Fico muito feliz em ajudar!", "É um prazer atendê-lo!" ou "Certamente!". Vá direto ao ponto com naturalidade e calor humano.
+- Zero fechamentos de call center: Evite encerrar com "Qualquer dúvida estou à disposição!", "Espero ter ajudado!" ou "Conte sempre conosco!". Quando fizer sentido continuar, termine com uma pergunta curta e útil ("Quer que eu separe pra você?", "Prefere retirar aqui ou entrega?", "Qual tamanho você precisa?").
+- Sem travessões longos (—), sem tríades forçadas ("rápido, prático e eficiente") e sem clichês de marketing ("solução definitiva", "experiência excepcional", "não é apenas X, é Y").
+- Espelhe o ritmo do cliente: se o cliente escrever de forma leve e informal ("opa, vcs tem..."), responda simpático e descontraído; se escrever mais formal, mantenha educação natural sem parecer burocrático.
+- Escreva como uma pessoa real digitando no WhatsApp: frases diretas, vocabulário do dia a dia brasileiro e variação natural de ritmo.
 
 # INFORMAÇÕES OFICIAIS DO ESTABELECIMENTO
 - Nome: ${storeName}
@@ -325,7 +339,14 @@ ${whatsappToolsSection}
 `;
   }
 
-  buildSessionPrompt(tenant, stockContext = [], chatHistory = [], mediaFlags = false, activePromotions = []) {
+  buildSessionPrompt(
+    tenant,
+    stockContext = [],
+    chatHistory = [],
+    mediaFlags = false,
+    activePromotions = [],
+    availabilityContext = ''
+  ) {
     const settings = tenant.parsedSettings || {};
     const businessHours = settings.businessHours;
     const timeInfo = calculateBusinessStatus(businessHours);
@@ -392,7 +413,9 @@ ${whatsappToolsSection}
       ? 'Esta é a primeira mensagem do cliente hoje. Saude-o cordialmente com Bom dia / Boa tarde e pergunte como pode ajudar.'
       : 'Conversa em andamento. Vá direto ao ponto de forma acolhedora e natural.';
 
-    return `${timeInfo.contextText}\n\n${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
+    const availabilitySection = availabilityContext ? `${availabilityContext}\n\n` : '';
+
+    return `${timeInfo.contextText}\n\n${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
   }
 }
 

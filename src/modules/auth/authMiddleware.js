@@ -1,6 +1,7 @@
 const authService = require('./authService');
 const tenantService = require('../tenants/tenantService');
 const prisma = require('../../database/prisma');
+const { isValidSlug } = require('../../middleware/security');
 
 function requireAuth(req, res, next) {
   try {
@@ -33,6 +34,9 @@ async function requireTenantAccess(req, res, next) {
     const slug = req.params.slug || req.body.slug || req.query.slug;
     if (!slug) {
       return res.status(400).json({ success: false, error: 'Identificador do estabelecimento (slug) não informado.' });
+    }
+    if (!isValidSlug(String(slug))) {
+      return res.status(400).json({ success: false, error: 'Identificador do estabelecimento inválido.' });
     }
 
     const tenant = await tenantService.getTenantBySlug(slug);

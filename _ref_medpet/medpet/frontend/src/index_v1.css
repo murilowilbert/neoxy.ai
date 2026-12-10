@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: #f8fafc; /* bg-slate-50 */
+    --foreground: #0f172a; /* text-slate-900 */
+
+    /* Primary: Tons de Azul (Confiança/Médico) */
+    --primary: #2563eb; /* bg-blue-600 */
+    --primary-foreground: #ffffff;
+    
+    /* Secondary: Tons de Verde (Saúde/Pets) */
+    --secondary: #10b981; /* bg-emerald-500 */
+    --secondary-foreground: #ffffff;
+    
+    --muted: #f1f5f9; /* slate-100 */
+    --muted-foreground: #64748b; /* slate-500 */
+    
+    --card: #ffffff;
+    --card-foreground: #0f172a;
+    
+    --border: #e2e8f0; /* slate-200 */
+    
+    --accent: #eff6ff; /* blue-50 */
+    --accent-foreground: #1e3a8a; /* blue-900 */
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}

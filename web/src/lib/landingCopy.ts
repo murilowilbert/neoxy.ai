@@ -2,14 +2,14 @@ import type { Language } from '../components/LanguageProvider';
 import type { DriftWallItem } from '../components/reactbits/DriftWall';
 
 export interface LandingFeature {
-  id: 'agenda' | 'catalogo' | 'atendimento';
+  id: 'web' | 'ia' | 'software';
   headline: string;
   subhead: string;
   body: string;
   imageUrl: string;
   secondaryCta: string;
   primaryCta: string;
-  demoEmail: string | null;
+  actionTarget: 'orcamento' | 'planos' | 'demo-retail' | 'demo-services';
 }
 
 export interface LandingHighlight {
@@ -45,6 +45,7 @@ export interface LandingCopy {
       plansTitle: string;
       plansDesc: string;
       plansLink: string;
+      inquiryLink: string;
       faqLink: string;
       accessTitle: string;
       accessDesc: string;
@@ -72,6 +73,9 @@ export interface LandingCopy {
     badge: string;
     heading: string;
     subtitle: string;
+    customBannerTitle: string;
+    customBannerText: string;
+    customBannerCta: string;
     currency: string;
     plans: LandingPlan[];
   };
@@ -80,6 +84,7 @@ export interface LandingCopy {
     items: { q: string; a: string }[];
   };
   footer: {
+    tagline: string;
     demoServices: string;
     demoRetail: string;
     admin: string;
@@ -87,18 +92,18 @@ export interface LandingCopy {
 }
 
 const WALL_IMAGES = [
-  'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1504917595217-d4dc5ebe6122?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1600880292203-757bb62b4baf?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=800&q=80'
+  'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80', // 0 (Col 0 - TALL 2x) Landing Pages / Web UI
+  'https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?auto=format&fit=crop&w=800&q=80', // 1 (Col 1) Agregador de Links / Bio
+  'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=800&q=80', // 2 (Col 2) Dados & Métricas
+  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80', // 3 (Col 0) Comércio & Catálogo
+  'https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=900&q=80', // 4 (Col 1 - TALL 2x) IA no WhatsApp Mobile
+  'https://images.unsplash.com/photo-1557200134-90327ee9fafa?auto=format&fit=crop&w=800&q=80', // 5 (Col 2) IA para E-mail
+  'https://images.unsplash.com/photo-1611162616305-c69b3fa7fbe0?auto=format&fit=crop&w=800&q=80', // 6 (Col 0) IA no Instagram
+  'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80', // 7 (Col 1) Clínicas & Agenda
+  'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80', // 8 (Col 2 - TALL 2x) Software Sob Medida
+  'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=800&q=80', // 9 (Col 0) Estoque & PDV
+  'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80', // 10 (Col 1) Controle Humano
+  'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=800&q=80' // 11 (Col 2) Serviços & Pet
 ];
 
 export const LANDING_COPY: Record<Language, LandingCopy> = {
@@ -107,173 +112,183 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       menu: 'Menu',
       close: 'Fechar',
       login: 'Entrar',
-      signup: 'Criar conta',
+      signup: 'Solicitar projeto',
       cards: {
-        platformTitle: 'Plataforma',
-        platformDesc: 'WhatsApp com IA, agenda operacional e estoque sincronizado.',
-        modules: 'Módulos integrados',
-        agendaOs: 'Agenda & OS',
-        catalogPdv: 'Catálogo & PDV',
-        plansTitle: 'Planos & Ajuda',
-        plansDesc: 'Ciclos transparentes sem letras miúdas e dúvidas respondidas.',
-        plansLink: 'Planos NEO',
+        platformTitle: 'Soluções NEO',
+        platformDesc: 'Landing pages, agregador de links, IA multicanal e software sob medida.',
+        modules: 'Frentes de atuação',
+        agendaOs: 'Como funciona?',
+        catalogPdv: 'IA ao vivo no celular',
+        plansTitle: 'Planos & Projetos',
+        plansDesc: 'Assinatura de IA no WhatsApp ou projetos digitais feitos para sua marca.',
+        plansLink: 'Planos IA WhatsApp',
+        inquiryLink: 'Solicitar outros serviços',
         faqLink: 'Dúvidas frequentes',
-        accessTitle: 'Acessar agora',
-        accessDesc: 'Explore o painel real com dados de demonstração ou sua conta.',
+        accessTitle: 'Painel & Demos',
+        accessDesc: 'Explore o sistema NEO em funcionamento ou acesse sua conta.',
         enterPanel: 'Entrar no painel',
         demoServices: 'Demo Serviços',
         demoRetail: 'Demo Comércio'
       }
     },
     hero: {
-      badge: 'Plataforma operacional com IA no WhatsApp',
-      headlinePrefix: 'A IA que transforma seu WhatsApp em',
+      badge: 'NEO | Soluções Digitais & IA',
+      headlinePrefix: 'Tecnologia e software para escalar sua empresa com',
       rotatingWords: [
-        'vendas 24h.',
-        'agenda cheia.',
-        'estoque vivo.',
-        'atendimento ágil.',
-        'gestão sem caos.'
+        'landing pages.',
+        'IA no WhatsApp.',
+        'IA no Instagram.',
+        'IA no e-mail.',
+        'links na bio.',
+        'software sob medida.'
       ],
       subtitle:
-        'Para clínicas, oficinas, prestadores de serviços e comércios que querem responder clientes em segundos sem perder o controle da operação.',
-      primaryCta: 'Criar conta',
+        'Desenvolvemos landing pages de alta conversão, agregadores de links personalizados, agentes de IA para WhatsApp, Instagram e e-mail e softwares feitos para a rotina do seu negócio.',
+      primaryCta: 'Solicitar projeto',
       secondaryCta: 'Entrar no painel'
     },
     wallItems: [
       {
         image: WALL_IMAGES[0],
-        badge: 'Atendimento 24h',
-        title: 'Escritórios & Consultorias',
-        subtitle: 'Triagem automática, envio de guias e leitura de PDFs no WhatsApp.'
+        badge: 'Alta conversão',
+        title: 'Landing Pages Sob Medida',
+        subtitle: 'Páginas rápidas com design de produto criadas para transformar visitas em clientes.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[1],
-        badge: 'Vendas no balcão',
-        title: 'Comércio & Varejo',
-        subtitle: 'Consulta preços em tempo real e envia fotos de produtos ao cliente.'
+        badge: 'Bio personalizada',
+        title: 'Agregador de Links',
+        subtitle: 'Hub próprio com a identidade da sua marca para Instagram, anúncios e QR Codes.'
       },
       {
         image: WALL_IMAGES[2],
-        badge: 'Estoque vivo',
-        title: 'Catálogo & PDV Integrado',
-        subtitle: 'Importação via Excel/CSV e sincronização direta com seu estoque.'
+        badge: 'Dados reais',
+        title: 'Tráfego & Telemetria',
+        subtitle: 'Acompanhe cliques, conversões, taxa da IA e demandas perdidas ao vivo.'
       },
       {
         image: WALL_IMAGES[3],
-        badge: 'Pausa em 1 clique',
-        title: 'Equipe & Transbordo',
-        subtitle: 'Assuma qualquer conversa sensível instantaneamente sem perder histórico.'
+        badge: 'Varejo & Estoque',
+        title: 'Catálogo Conectado',
+        subtitle: 'Produtos, fotos, vídeos e preços sincronizados com o atendimento.'
       },
       {
         image: WALL_IMAGES[4],
-        badge: 'Agenda IA',
-        title: 'Clínicas & Consultórios',
-        subtitle: 'Marcação automática de horários, lembretes e retornos recorrentes.'
+        badge: 'Atendimento 24h',
+        title: 'IA para WhatsApp',
+        subtitle: 'Conversa natural com leitura de fotos, áudios, PDFs e consulta real ao estoque.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[5],
-        badge: 'OS em 4 etapas',
-        title: 'Oficinas & Assistência',
-        subtitle: 'Vistoria de entrada, orçamento aprovado e aviso de retirada pronto.'
+        badge: 'Caixa inteligente',
+        title: 'IA para E-mail',
+        subtitle: 'Triagem automática, respostas rápidas e organização de orçamentos e chamados.'
       },
       {
         image: WALL_IMAGES[6],
-        badge: 'Preço por porte',
-        title: 'Pet Shop & Banho e Tosa',
-        subtitle: 'Tabela por porte, comissões da equipe e alerta automático no WhatsApp.'
+        badge: 'Direct & Leads',
+        title: 'IA para Instagram',
+        subtitle: 'Responda directs e comentários em segundos sem deixar nenhum lead esfriar.'
       },
       {
         image: WALL_IMAGES[7],
-        badge: 'Visão de fotos',
-        title: 'Balcão Inteligente',
-        subtitle: 'Identifica peças por foto e confere comprovantes PIX automaticamente.'
+        badge: 'Agenda inteligente',
+        title: 'Clínicas & Serviços',
+        subtitle: 'Marcação automática, equipe, comissões e lembretes de retorno.'
       },
       {
         image: WALL_IMAGES[8],
-        badge: 'Busca por SKU',
-        title: 'Ferragens & Construção',
-        subtitle: 'Orçamentos instantâneos por nome, marca, código de barras ou áudio.'
+        badge: 'Engenharia NEO',
+        title: 'Software & Automações',
+        subtitle: 'Sistemas web, integrações de API e painéis criados sob medida para sua operação.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[9],
-        badge: 'Radar de retorno',
-        title: 'Follow-up Automático',
-        subtitle: 'Reativa clientes no momento ideal para recompra ou manutenção.'
+        badge: 'Planilhas & PDV',
+        title: 'Integrações Rápidas',
+        subtitle: 'Conecte Excel, CSV, ERPs e ferramentas que sua equipe já usa.'
       },
       {
         image: WALL_IMAGES[10],
-        badge: 'Comissões',
-        title: 'Gestão de Profissionais',
-        subtitle: 'Agenda individual por técnico e cálculo automático de repasses.'
+        badge: 'Pausa 1 clique',
+        title: 'Controle Humano Total',
+        subtitle: 'Assuma qualquer conversa ou fluxo sensível instantaneamente sem perder histórico.'
       },
       {
         image: WALL_IMAGES[11],
-        badge: 'Telemetria real',
-        title: 'Métricas de Autonomia',
-        subtitle: 'Acompanhe taxa de resolução da IA e demandas sem cadastro ao vivo.'
+        badge: 'Todos os nichos',
+        title: 'Negócios Locais & Digitais',
+        subtitle: 'De pet shops e oficinas a escritórios, clínicas e comércios em expansão.'
       }
     ],
     featuresSection: {
-      eyebrow: 'Módulos integrados',
-      heading: 'Tudo conectado em cartões claros e fáceis de operar.',
+      eyebrow: 'Frentes de atuação',
+      heading: 'Presença digital, IA multicanal e software no mesmo ecossistema.',
       cards: [
         {
-          id: 'agenda',
-          headline: 'Agenda & OS',
-          subhead: 'Controle operacional em 4 etapas',
-          body: 'Preços por porte, equipe com comissões, vistoria de entrada e aviso automático de retirada no WhatsApp.',
+          id: 'web',
+          headline: 'Web & Links',
+          subhead: 'Landing Pages & Agregador de Links',
+          body: 'Criamos páginas de alta conversão e hubs de links personalizados com o design exato da sua marca, carregamento instantâneo e foco em gerar contatos.',
           imageUrl:
-            'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'Ver demo',
-          primaryCta: 'Testar agora',
-          demoEmail: 'contato@desentupidoraguri.com.br'
+            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'Ver detalhes',
+          primaryCta: 'Solicitar site',
+          actionTarget: 'orcamento'
         },
         {
-          id: 'catalogo',
-          headline: 'Catálogo & PDV',
-          subhead: 'Estoque vivo conectado à IA',
-          body: 'Envie fotos e vídeos no WhatsApp, importe planilhas Excel ou CSV e mantenha preços sincronizados com seu PDV.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'Ver demo',
-          primaryCta: 'Testar agora',
-          demoEmail: 'contato@ferragensmarlene.com.br'
-        },
-        {
-          id: 'atendimento',
-          headline: 'WhatsApp com IA',
-          subhead: 'Atendimento natural e visão de fotos',
-          body: 'Identifica fotos e áudios enviados pelo cliente, responde em tom humano e permite pausa para equipe em 1 clique.',
+          id: 'ia',
+          headline: 'IA Multicanal',
+          subhead: 'WhatsApp, Instagram & E-mail',
+          body: 'Agentes treinados nas regras do seu negócio que respondem em tom humano, entendem fotos, áudios e PDFs e passam para a equipe em 1 clique.',
           imageUrl:
             'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
           secondaryCta: 'Ver planos',
-          primaryCta: 'Criar conta',
-          demoEmail: null
+          primaryCta: 'Testar painel',
+          actionTarget: 'planos'
+        },
+        {
+          id: 'software',
+          headline: 'Software & Tecnologia',
+          subhead: 'Sistemas sob medida & Painel NEO',
+          body: 'Painéis operacionais, catálogo vivo, agenda com comissões, integrações de API e automações desenvolvidas para tirar sua empresa do improviso.',
+          imageUrl:
+            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'Ver demo',
+          primaryCta: 'Falar sobre projeto',
+          actionTarget: 'demo-retail'
         }
       ],
       highlights: [
         {
           iconKey: 'zap',
-          title: 'Respostas instantâneas',
-          body: 'Seu cliente recebe retorno em segundos no WhatsApp com preço real, disponibilidade e link de agendamento.'
+          title: 'Do clique ao fechamento',
+          body: 'Conecte sua landing page e agregador de links direto aos canais com IA para responder leads em segundos.'
         },
         {
           iconKey: 'eye',
-          title: 'Leitura de fotos, áudios e PDFs',
-          body: 'A IA identifica peças em fotos enviadas, entende mensagens de voz e extrai dados de comprovantes.'
+          title: 'IA multimodal e humanizada',
+          body: 'Entende texto livre, fotos, mensagens de voz e comprovantes PDF com linguagem natural, sem menus de "digite 1".'
         },
         {
           iconKey: 'shield',
-          title: 'Assuma em 1 clique',
-          body: 'Pause a IA em qualquer conversa instantaneamente para conduzir negociações sensíveis com sua equipe.'
+          title: 'Software seguro e modular',
+          body: 'Ative apenas os módulos que fazem sentido hoje e evolua com integrações sob medida mantendo controle total.'
         }
       ]
     },
     plansSection: {
-      badge: 'Planos NEO',
-      heading: 'Planos diretos ao ponto.',
-      subtitle: 'Valores ilustrativos para demonstração. Escolha o ciclo que melhor se adapta à rotina da sua empresa.',
+      badge: 'Planos IA WhatsApp',
+      heading: 'Planos diretos para automatizar seu WhatsApp.',
+      subtitle:
+        'Escolha o ciclo da plataforma NEO para WhatsApp com IA. Precisa de Landing Page, Agregador de Links, IA para Instagram/E-mail ou software sob medida? Solicite na seção abaixo.',
+      customBannerTitle: 'Quer Landing Page, Agregador de Links, IA no Instagram/E-mail ou um software próprio?',
+      customBannerText:
+        'Preencha nosso formulário rápido em 2 passos escolhendo seu nicho e serviço de interesse para montarmos uma proposta sob medida.',
+      customBannerCta: 'Solicitar outros serviços',
       currency: 'R$',
       plans: [
         {
@@ -281,9 +296,9 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           subhead: 'Flexibilidade total para começar',
           price: '297',
           period: '/mês',
-          description: 'Para testar no dia a dia da operação sem compromisso de longo prazo.',
+          description: 'Para testar a IA de WhatsApp no dia a dia da operação sem compromisso de longo prazo.',
           features: [
-            'WhatsApp com IA e visão de fotos',
+            'WhatsApp com IA humanizada e visão de fotos',
             'Agenda, Ordens de Serviço e Catálogo',
             'Importação de estoque em CSV e Excel',
             'Pausa para atendimento humano em 1 clique',
@@ -331,36 +346,37 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Dúvidas frequentes',
       items: [
         {
-          q: 'Meu WhatsApp pode ser bloqueado?',
-          a: 'A NEO trabalha respondendo apenas clientes que iniciam contato ou aguardam retorno de serviço, sem disparos em massa não solicitados, preservando a reputação do seu número.'
+          q: 'Quais soluções a NEO desenvolve além da IA para WhatsApp?',
+          a: 'Atuamos como parceiro de tecnologia e software: criamos landing pages de alta conversão, agregadores de links personalizados, agentes de IA para WhatsApp, Instagram e e-mail, além de painéis e automações sob medida.'
         },
         {
-          q: 'Vou perder meu número ou meus contatos?',
-          a: 'Não. Você conecta o seu número comercial atual e mantém todo o histórico, agenda de contatos e conversas intactos.'
+          q: 'Posso contratar apenas uma landing page ou um agregador de links?',
+          a: 'Sim. Todas as frentes funcionam de forma independente ou integradas. Você pode começar com uma landing page ou hub de links e depois conectar a IA nos seus canais.'
         },
         {
-          q: 'E se a IA responder errado?',
-          a: 'Você define as regras, preços, estoque e serviços diretamente no painel. A qualquer momento, basta clicar em Pausar IA na conversa para assumir o atendimento humano.'
+          q: 'Como funciona a IA para WhatsApp, Instagram e E-mail?',
+          a: 'Treinamos a IA com as informações reais da sua empresa (produtos, serviços, horários e regras). Ela responde em tom natural, entende fotos, áudios e PDFs e permite pausa humana em 1 clique.'
         },
         {
-          q: 'Meus clientes preferem falar com gente.',
-          a: 'A conversa é configurada em tom natural e direto, sem menus numéricos engessados. Quando o assunto exige negociação ou decisão sensível, o atendimento passa para a sua equipe.'
+          q: 'Meu WhatsApp ou Instagram pode ser bloqueado?',
+          a: 'A NEO responde apenas clientes que entram em contato ou aguardam retorno, com ritmo humanizado e sem disparos em massa não solicitados, preservando a reputação dos seus canais.'
         },
         {
-          q: 'Já tenho um chatbot. Qual a diferença?',
-          a: 'Chatbots tradicionais travam o cliente em fluxos de "digite 1 ou 2". A NEO entende texto, identifica fotos enviadas pelo cliente, consulta seu estoque real e registra agendamentos.'
+          q: 'Qual a diferença do agregador de links da NEO para ferramentas comuns?',
+          a: 'Ele é desenhado com a identidade visual exata da sua marca, domínio próprio, carregamento instantâneo, acompanhamento de cliques e integração direta com WhatsApp e campanhas.'
         },
         {
-          q: 'Funciona para o meu segmento?',
-          a: 'Sim. Os módulos são ativáveis por perfil (Serviços, Comércio, Escritório ou Operação Completa), e você pode ligar ou desligar cada função quando quiser.'
+          q: 'Vocês adaptam o software para o meu nicho?',
+          a: 'Sim. Nossa plataforma é modular (Comércio, Serviços, Clínicas, Escritórios ou Operação Completa) e também desenvolvemos integrações e telas sob medida quando sua operação precisa.'
         },
         {
-          q: 'Tem fidelidade?',
-          a: 'No plano Mensal não há fidelidade. Nos planos Semestral e Anual você garante desconto progressivo no valor mensal.'
+          q: 'Como funciona a fidelidade e a contratação?',
+          a: 'No plano Mensal de IA para WhatsApp não há fidelidade. Já projetos de landing pages, agregadores de links e softwares sob medida têm escopo e prazo fechados após o briefing.'
         }
       ]
     },
     footer: {
+      tagline: 'Soluções Digitais & IA',
       demoServices: 'Demo Serviços',
       demoRetail: 'Demo Comércio',
       admin: 'Admin'
@@ -372,173 +388,183 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       menu: 'Menu',
       close: 'Close',
       login: 'Sign in',
-      signup: 'Get started',
+      signup: 'Request project',
       cards: {
-        platformTitle: 'Platform',
-        platformDesc: 'AI-powered WhatsApp, scheduling, and live inventory in one hub.',
-        modules: 'Integrated modules',
-        agendaOs: 'Schedule & Work Orders',
-        catalogPdv: 'Catalog & POS',
-        plansTitle: 'Plans & Help',
-        plansDesc: 'Transparent billing cycles and answers to common questions.',
-        plansLink: 'NEO Plans',
+        platformTitle: 'NEO Solutions',
+        platformDesc: 'Landing pages, custom link hubs, omnichannel AI, and bespoke software.',
+        modules: 'What we build',
+        agendaOs: 'How it works',
+        catalogPdv: 'Live mobile AI',
+        plansTitle: 'Plans & Projects',
+        plansDesc: 'Monthly WhatsApp AI plans or custom digital projects tailored to your brand.',
+        plansLink: 'WhatsApp AI Plans',
+        inquiryLink: 'Request other services',
         faqLink: 'FAQ',
-        accessTitle: 'Try it now',
-        accessDesc: 'Explore the live operational dashboard with demo data or your account.',
+        accessTitle: 'Dashboard & Demos',
+        accessDesc: 'Explore the live NEO dashboard with demo data or sign in.',
         enterPanel: 'Sign in to dashboard',
         demoServices: 'Services Demo',
         demoRetail: 'Retail Demo'
       }
     },
     hero: {
-      badge: 'AI operational platform for WhatsApp',
-      headlinePrefix: 'AI that turns your WhatsApp into',
+      badge: 'NEO | Digital Solutions & AI',
+      headlinePrefix: 'Technology and software to scale your business with',
       rotatingWords: [
-        '24/7 sales.',
-        'booked schedules.',
-        'live inventory.',
-        'instant replies.',
-        'effortless ops.'
+        'landing pages.',
+        'WhatsApp AI.',
+        'Instagram AI.',
+        'email AI.',
+        'custom link hubs.',
+        'tailored software.'
       ],
       subtitle:
-        'Built for clinics, workshops, service teams, and retail stores that want to reply in seconds while keeping full control of daily operations.',
-      primaryCta: 'Create account',
+        'We build high-converting landing pages, custom bio link hubs, AI agents for WhatsApp, Instagram and email, plus tailored software engineered around your daily operations.',
+      primaryCta: 'Request a project',
       secondaryCta: 'Open dashboard'
     },
     wallItems: [
       {
         image: WALL_IMAGES[0],
-        badge: '24/7 Support',
-        title: 'Offices & Consulting',
-        subtitle: 'Automated intake, billing PDFs, and document reading right on WhatsApp.'
+        badge: 'High conversion',
+        title: 'Custom Landing Pages',
+        subtitle: 'Fast, product-grade pages engineered to turn traffic into qualified leads.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[1],
-        badge: 'Counter Sales',
-        title: 'Retail & Stores',
-        subtitle: 'Checks real-time pricing and sends product photos automatically.'
+        badge: 'Branded bio',
+        title: 'Link Aggregator',
+        subtitle: 'A tailored link hub matching your visual identity for Instagram and campaigns.'
       },
       {
         image: WALL_IMAGES[2],
-        badge: 'Live Stock',
-        title: 'Catalog & POS Sync',
-        subtitle: 'Import Excel/CSV spreadsheets and keep your inventory synced live.'
+        badge: 'Live analytics',
+        title: 'Traffic & Telemetry',
+        subtitle: 'Monitor clicks, conversions, AI autonomy rate, and unmet demand in real time.'
       },
       {
         image: WALL_IMAGES[3],
-        badge: '1-Click Handoff',
-        title: 'Team Collaboration',
-        subtitle: 'Pause AI on any sensitive chat instantly without losing context.'
+        badge: 'Retail & Stock',
+        title: 'Connected Catalog',
+        subtitle: 'Products, photos, videos, and live pricing synced with customer chats.'
       },
       {
         image: WALL_IMAGES[4],
-        badge: 'AI Booking',
-        title: 'Clinics & Practices',
-        subtitle: 'Automated appointment scheduling, reminders, and recall cycles.'
+        badge: '24/7 Support',
+        title: 'WhatsApp AI',
+        subtitle: 'Human-like replies with photo vision, voice understanding, PDF reading, and live stock.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[5],
-        badge: '4-Step Orders',
-        title: 'Workshops & Repair',
-        subtitle: 'Intake inspection, quote approval, and ready-for-pickup alerts.'
+        badge: 'Smart inbox',
+        title: 'Email AI',
+        subtitle: 'Automated triage, instant contextual replies, and organized quote requests.'
       },
       {
         image: WALL_IMAGES[6],
-        badge: 'Size Pricing',
-        title: 'Pet Care & Grooming',
-        subtitle: 'Tiered pricing by size, staff commissions, and instant pickup notices.'
+        badge: 'Direct & Leads',
+        title: 'Instagram AI',
+        subtitle: 'Reply to DMs and comments in seconds so no lead ever goes cold.'
       },
       {
         image: WALL_IMAGES[7],
-        badge: 'Photo Vision',
-        title: 'Smart Front Desk',
-        subtitle: 'Recognizes parts from customer photos and verifies payment slips.'
+        badge: 'Smart booking',
+        title: 'Clinics & Services',
+        subtitle: 'Automated booking, staff schedules, commissions, and recall reminders.'
       },
       {
         image: WALL_IMAGES[8],
-        badge: 'SKU Lookup',
-        title: 'Hardware & Supply',
-        subtitle: 'Instant quotes by item name, brand, barcode, or voice note.'
+        badge: 'NEO Engineering',
+        title: 'Custom Software',
+        subtitle: 'Web apps, API integrations, and internal dashboards tailored to your workflow.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[9],
-        badge: 'Recall Radar',
-        title: 'Automated Follow-up',
-        subtitle: 'Re-engages customers at the exact right time for reorder or service.'
+        badge: 'Sheets & POS',
+        title: 'Fast Integrations',
+        subtitle: 'Connect Excel, CSV, ERPs, and the tools your team already relies on.'
       },
       {
         image: WALL_IMAGES[10],
-        badge: 'Commissions',
-        title: 'Staff Management',
-        subtitle: 'Individual technician calendars with automated commission tracking.'
+        badge: '1-click handoff',
+        title: 'Full Human Control',
+        subtitle: 'Pause AI on any sensitive chat instantly while keeping full conversation context.'
       },
       {
         image: WALL_IMAGES[11],
-        badge: 'Live Telemetry',
-        title: 'Autonomy Analytics',
-        subtitle: 'Track AI resolution rates and unmet product demand in real time.'
+        badge: 'Every industry',
+        title: 'Local & Digital Brands',
+        subtitle: 'From retail shops and clinics to agencies, workshops, and growing offices.'
       }
     ],
     featuresSection: {
-      eyebrow: 'Integrated modules',
-      heading: 'Everything connected in clear, easy-to-run cards.',
+      eyebrow: 'What we build',
+      heading: 'Web presence, omnichannel AI, and software in one unified stack.',
       cards: [
         {
-          id: 'agenda',
-          headline: 'Schedule & Orders',
-          subhead: '4-step operational control',
-          body: 'Tiered pricing, staff commissions, intake inspection, and automated WhatsApp pickup alerts.',
+          id: 'web',
+          headline: 'Web & Links',
+          subhead: 'Landing Pages & Custom Link Hubs',
+          body: 'High-converting landing pages and bespoke bio link aggregators built with your exact brand identity, fast load times, and clear conversion paths.',
           imageUrl:
-            'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'View demo',
-          primaryCta: 'Try now',
-          demoEmail: 'contato@desentupidoraguri.com.br'
+            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'See how it works',
+          primaryCta: 'Request a site',
+          actionTarget: 'orcamento'
         },
         {
-          id: 'catalogo',
-          headline: 'Catalog & POS',
-          subhead: 'Live inventory connected to AI',
-          body: 'Send product photos and videos on WhatsApp, import Excel/CSV sheets, and sync pricing with your POS.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'View demo',
-          primaryCta: 'Try now',
-          demoEmail: 'contato@ferragensmarlene.com.br'
-        },
-        {
-          id: 'atendimento',
-          headline: 'WhatsApp with AI',
-          subhead: 'Natural replies & photo vision',
-          body: 'Understands photos and voice notes sent by customers, replies naturally, and hands off to staff in 1 click.',
+          id: 'ia',
+          headline: 'Omnichannel AI',
+          subhead: 'WhatsApp, Instagram & Email',
+          body: 'AI agents trained on your business rules that reply naturally, read photos, audio notes, and PDFs, and hand off to your team in 1 click.',
           imageUrl:
             'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'See plans',
-          primaryCta: 'Create account',
-          demoEmail: null
+          secondaryCta: 'View plans',
+          primaryCta: 'Try dashboard',
+          actionTarget: 'planos'
+        },
+        {
+          id: 'software',
+          headline: 'Software & Tech',
+          subhead: 'Custom systems & NEO Hub',
+          body: 'Operational dashboards, live inventory, scheduling with commissions, API integrations, and custom automations that remove manual bottlenecks.',
+          imageUrl:
+            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'View demo',
+          primaryCta: 'Discuss project',
+          actionTarget: 'demo-retail'
         }
       ],
       highlights: [
         {
           iconKey: 'zap',
-          title: 'Instant replies',
-          body: 'Customers get real pricing, live availability, and booking confirmation on WhatsApp in seconds.'
+          title: 'From first click to sale',
+          body: 'Connect your landing page and bio link hub directly to AI channels so leads get answers in seconds.'
         },
         {
           iconKey: 'eye',
-          title: 'Reads photos, voice & PDFs',
-          body: 'AI identifies items in photos, transcribes voice messages, and extracts payment receipt details.'
+          title: 'Humanized multimodal AI',
+          body: 'Understands free text, photos, voice notes, and PDF receipts naturally—zero rigid "press 1" menus.'
         },
         {
           iconKey: 'shield',
-          title: 'Take over in 1 click',
-          body: 'Pause AI on any conversation immediately so your team can handle sensitive negotiations.'
+          title: 'Secure & modular software',
+          body: 'Enable only the modules you need today and expand with custom integrations while staying in control.'
         }
       ]
     },
     plansSection: {
-      badge: 'NEO Plans',
-      heading: 'Straightforward pricing.',
-      subtitle: 'Illustrative demo pricing. Pick the billing cycle that best matches your business pace.',
+      badge: 'WhatsApp AI Plans',
+      heading: 'Straightforward plans for WhatsApp AI.',
+      subtitle:
+        'Pick your billing cycle for the NEO WhatsApp AI platform. Need a Landing Page, Link Hub, Instagram/Email AI, or custom software? Request it right below.',
+      customBannerTitle: 'Looking for a Landing Page, Link Hub, Instagram/Email AI, or custom software?',
+      customBannerText:
+        'Complete our quick 2-step form choosing your industry and services so we can prepare a tailored proposal.',
+      customBannerCta: 'Request other services',
       currency: 'US$',
       plans: [
         {
@@ -546,9 +572,9 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           subhead: 'Full flexibility to start',
           price: '59',
           period: '/mo',
-          description: 'Test NEO across your daily workflow with zero long-term lock-in.',
+          description: 'Test NEO WhatsApp AI across your daily workflow with zero long-term lock-in.',
           features: [
-            'WhatsApp AI with photo & voice vision',
+            'Humanized WhatsApp AI with photo vision',
             'Schedule, Work Orders & Catalog',
             'CSV and Excel inventory import',
             '1-click pause for human handoff',
@@ -596,36 +622,37 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Frequently asked questions',
       items: [
         {
-          q: 'Could my WhatsApp number get blocked?',
-          a: 'NEO only replies to customers who initiate contact or await service updates—never unsolicited bulk blasts—keeping your business number healthy.'
+          q: 'What does NEO build beyond WhatsApp AI?',
+          a: 'We operate as a digital solutions & software studio: high-converting landing pages, custom bio link aggregators, AI agents for WhatsApp, Instagram and email, plus custom dashboards and automations.'
         },
         {
-          q: 'Will I lose my number or chat history?',
-          a: 'No. You connect your existing business number while preserving all contacts, history, and ongoing conversations.'
+          q: 'Can I hire NEO just for a landing page or link aggregator?',
+          a: 'Yes. Every solution works standalone or connected together. You can launch a landing page or link hub first and add AI channels later.'
         },
         {
-          q: 'What if the AI gives a wrong answer?',
-          a: 'You control rules, prices, stock, and services right inside the dashboard. Click Pause AI at any time to step in seamlessly.'
+          q: 'How does omnichannel AI work on WhatsApp, Instagram, and Email?',
+          a: 'We train your AI on your real catalog, services, hours, and policies. It replies naturally, understands photos, voice notes, and PDFs, and lets your team step in with 1 click.'
         },
         {
-          q: 'My customers prefer talking to real people.',
-          a: 'Replies are configured in a natural, human tone with zero rigid "press 1 or 2" menus. Sensitive topics route directly to your team.'
+          q: 'Could my WhatsApp or Instagram account get blocked?',
+          a: 'NEO only replies to customers who message you or await updates—using human pacing and zero unsolicited bulk spam.'
         },
         {
-          q: 'I already have a chatbot. What is different?',
-          a: 'Legacy bots trap customers in rigid numbered trees. NEO understands free text, photos, and audio while checking live stock and booking slots.'
+          q: 'How is NEO’s link aggregator different from generic link tools?',
+          a: 'It is custom-crafted to match your brand design, runs on your own domain, loads instantly, tracks traffic, and connects straight into your AI channels.'
         },
         {
-          q: 'Does it work for my industry?',
-          a: 'Yes. Modules toggle by profile (Services, Retail, Office, or Full Operation) so you can turn each capability on or off anytime.'
+          q: 'Do you tailor software for my industry?',
+          a: 'Yes. Our dashboard is modular (Retail, Services, Clinics, Offices, or Hybrid) and we also build custom screens and integrations when needed.'
         },
         {
           q: 'Is there a contract lock-in?',
-          a: 'Monthly has zero lock-in. Semi-Annual and Annual cycles reward your commitment with progressive discounts.'
+          a: 'Monthly WhatsApp AI has zero lock-in. Landing pages, link hubs, and bespoke software projects follow a clear, fixed scope and timeline.'
         }
       ]
     },
     footer: {
+      tagline: 'Digital Solutions & AI',
       demoServices: 'Services Demo',
       demoRetail: 'Retail Demo',
       admin: 'Admin'
@@ -637,173 +664,183 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       menu: 'Menú',
       close: 'Cerrar',
       login: 'Entrar',
-      signup: 'Crear cuenta',
+      signup: 'Solicitar proyecto',
       cards: {
-        platformTitle: 'Plataforma',
-        platformDesc: 'WhatsApp con IA, agenda operativa e inventario sincronizado.',
-        modules: 'Módulos integrados',
-        agendaOs: 'Agenda y Órdenes',
-        catalogPdv: 'Catálogo y POS',
-        plansTitle: 'Planes y Ayuda',
-        plansDesc: 'Ciclos transparentes sin letra pequeña y respuestas rápidas.',
-        plansLink: 'Planes NEO',
+        platformTitle: 'Soluciones NEO',
+        platformDesc: 'Landing pages, agregador de links, IA multicanal y software a medida.',
+        modules: 'Áreas de acción',
+        agendaOs: '¿Cómo funciona?',
+        catalogPdv: 'IA en vivo en el móvil',
+        plansTitle: 'Planes y Proyectos',
+        plansDesc: 'Suscripción de IA para WhatsApp o proyectos digitales a medida.',
+        plansLink: 'Planes IA WhatsApp',
+        inquiryLink: 'Solicitar otros servicios',
         faqLink: 'Preguntas frecuentes',
-        accessTitle: 'Acceder ahora',
-        accessDesc: 'Explora el panel real con datos de demostración o tu cuenta.',
+        accessTitle: 'Panel y Demos',
+        accessDesc: 'Explora el panel real con datos de demostración o inicia sesión.',
         enterPanel: 'Entrar al panel',
         demoServices: 'Demo Servicios',
         demoRetail: 'Demo Comercio'
       }
     },
     hero: {
-      badge: 'Plataforma operativa con IA en WhatsApp',
-      headlinePrefix: 'La IA que convierte tu WhatsApp en',
+      badge: 'NEO | Soluciones Digitales & IA',
+      headlinePrefix: 'Tecnología y software para escalar tu empresa con',
       rotatingWords: [
-        'ventas 24/7.',
-        'agenda llena.',
-        'stock en vivo.',
-        'atención ágil.',
-        'control total.'
+        'landing pages.',
+        'IA en WhatsApp.',
+        'IA en Instagram.',
+        'IA en correo.',
+        'links en tu bio.',
+        'software a medida.'
       ],
       subtitle:
-        'Para clínicas, talleres, equipos de servicios y comercios que quieren responder en segundos sin perder el control de la operación.',
-      primaryCta: 'Crear cuenta',
+        'Creamos landing pages de alta conversión, agregadores de links personalizados, agentes de IA para WhatsApp, Instagram y correo, y software hecho para la rutina de tu negocio.',
+      primaryCta: 'Solicitar proyecto',
       secondaryCta: 'Entrar al panel'
     },
     wallItems: [
       {
         image: WALL_IMAGES[0],
-        badge: 'Atención 24h',
-        title: 'Oficinas y Consultoría',
-        subtitle: 'Clasificación automática, envío de recibos y lectura de PDFs.'
+        badge: 'Alta conversión',
+        title: 'Landing Pages a Medida',
+        subtitle: 'Páginas rápidas con diseño de producto hechas para convertir visitas en clientes.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[1],
-        badge: 'Ventas en tienda',
-        title: 'Comercio y Retail',
-        subtitle: 'Consulta precios en vivo y envía fotos de productos al instante.'
+        badge: 'Bio personalizada',
+        title: 'Agregador de Links',
+        subtitle: 'Hub propio con la identidad de tu marca para Instagram y campañas.'
       },
       {
         image: WALL_IMAGES[2],
-        badge: 'Stock en vivo',
-        title: 'Catálogo y POS',
-        subtitle: 'Importa hojas Excel/CSV y mantén tu inventario sincronizado.'
+        badge: 'Datos reales',
+        title: 'Tráfico y Telemetría',
+        subtitle: 'Monitorea clics, conversiones, tasa de la IA y demandas en vivo.'
       },
       {
         image: WALL_IMAGES[3],
-        badge: 'Pausa en 1 clic',
-        title: 'Equipo Conectado',
-        subtitle: 'Toma el control de cualquier chat al instante sin perder contexto.'
+        badge: 'Comercio y Stock',
+        title: 'Catálogo Conectado',
+        subtitle: 'Productos, fotos, videos y precios sincronizados con tus chats.'
       },
       {
         image: WALL_IMAGES[4],
-        badge: 'Agenda IA',
-        title: 'Clínicas y Consultorios',
-        subtitle: 'Reserva automática de turnos, recordatorios y retornos.'
+        badge: 'Atención 24h',
+        title: 'IA para WhatsApp',
+        subtitle: 'Conversación natural con lectura de fotos, audios, PDFs y stock real.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[5],
-        badge: 'OS en 4 etapas',
-        title: 'Talleres y Asistencia',
-        subtitle: 'Inspección de entrada, presupuesto y aviso automático de retiro.'
+        badge: 'Bandeja inteligente',
+        title: 'IA para Correo',
+        subtitle: 'Clasificación automática, respuestas rápidas y organización de presupuestos.'
       },
       {
         image: WALL_IMAGES[6],
-        badge: 'Precio por talla',
-        title: 'Veterinarias y Pet Shop',
-        subtitle: 'Tarifas por tamaño, comisiones del equipo y avisos por WhatsApp.'
+        badge: 'Direct y Leads',
+        title: 'IA para Instagram',
+        subtitle: 'Responde mensajes directos y comentarios en segundos sin perder oportunidades.'
       },
       {
         image: WALL_IMAGES[7],
-        badge: 'Visión de fotos',
-        title: 'Mostrador Inteligente',
-        subtitle: 'Identifica repuestos por foto y lee comprobantes de pago.'
+        badge: 'Agenda IA',
+        title: 'Clínicas y Servicios',
+        subtitle: 'Reservas automáticas, equipo, comisiones y recordatorios de retorno.'
       },
       {
         image: WALL_IMAGES[8],
-        badge: 'Búsqueda SKU',
-        title: 'Ferretería y Construcción',
-        subtitle: 'Cotizaciones al instante por nombre, marca, código o audio.'
+        badge: 'Ingeniería NEO',
+        title: 'Software y Automatización',
+        subtitle: 'Sistemas web, integraciones API y paneles diseñados para tu operación.',
+        spanRows: 2
       },
       {
         image: WALL_IMAGES[9],
-        badge: 'Radar de retorno',
-        title: 'Seguimiento Automático',
-        subtitle: 'Reactiva clientes en el momento ideal para recompra o servicio.'
+        badge: 'Hojas y POS',
+        title: 'Integraciones Ágiles',
+        subtitle: 'Conecta Excel, CSV, ERPs y las herramientas que ya usa tu equipo.'
       },
       {
         image: WALL_IMAGES[10],
-        badge: 'Comisiones',
-        title: 'Gestión de Equipo',
-        subtitle: 'Agenda por especialista con cálculo automático de comisiones.'
+        badge: 'Pausa 1 clic',
+        title: 'Control Humano Total',
+        subtitle: 'Asume cualquier conversación delicada al instante sin perder el historial.'
       },
       {
         image: WALL_IMAGES[11],
-        badge: 'Telemetría real',
-        title: 'Métricas de Autonomía',
-        subtitle: 'Monitorea la tasa de resolución de la IA y demandas en tiempo real.'
+        badge: 'Todos los rubros',
+        title: 'Negocios Locales y Digitales',
+        subtitle: 'Desde tiendas y clínicas hasta oficinas, talleres y marcas digitales.'
       }
     ],
     featuresSection: {
-      eyebrow: 'Módulos integrados',
-      heading: 'Todo conectado en tarjetas claras y fáciles de operar.',
+      eyebrow: 'Áreas de acción',
+      heading: 'Presencia digital, IA multicanal y software en un solo ecosistema.',
       cards: [
         {
-          id: 'agenda',
-          headline: 'Agenda y Órdenes',
-          subhead: 'Control operativo en 4 etapas',
-          body: 'Tarifas por tamaño, equipo con comisiones, inspección de entrada y aviso automático de retiro por WhatsApp.',
+          id: 'web',
+          headline: 'Web y Links',
+          subhead: 'Landing Pages y Agregador de Links',
+          body: 'Diseñamos páginas de alta conversión y hubs de links personalizados con la identidad visual de tu marca y carga instantánea.',
           imageUrl:
-            'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'Ver demo',
-          primaryCta: 'Probar ahora',
-          demoEmail: 'contato@desentupidoraguri.com.br'
+            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'Ver detalles',
+          primaryCta: 'Solicitar sitio',
+          actionTarget: 'orcamento'
         },
         {
-          id: 'catalogo',
-          headline: 'Catálogo y POS',
-          subhead: 'Stock en vivo conectado a la IA',
-          body: 'Envía fotos y videos en WhatsApp, importa planillas Excel o CSV y sincroniza precios con tu POS.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'Ver demo',
-          primaryCta: 'Probar ahora',
-          demoEmail: 'contato@ferragensmarlene.com.br'
-        },
-        {
-          id: 'atendimento',
-          headline: 'WhatsApp con IA',
-          subhead: 'Atención natural y visión de fotos',
-          body: 'Identifica fotos y audios enviados por el cliente, responde con tono humano y cede al equipo en 1 clic.',
+          id: 'ia',
+          headline: 'IA Multicanal',
+          subhead: 'WhatsApp, Instagram y Correo',
+          body: 'Agentes entrenados con las reglas de tu negocio que responden con tono humano, leen fotos, audios y PDFs y ceden al equipo en 1 clic.',
           imageUrl:
             'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
           secondaryCta: 'Ver planes',
-          primaryCta: 'Crear cuenta',
-          demoEmail: null
+          primaryCta: 'Probar panel',
+          actionTarget: 'planos'
+        },
+        {
+          id: 'software',
+          headline: 'Software y Tecnología',
+          subhead: 'Sistemas a medida y Panel NEO',
+          body: 'Paneles operativos, catálogo en vivo, agenda con comisiones, integraciones API y automatizaciones para eliminar cuellos de botella.',
+          imageUrl:
+            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          secondaryCta: 'Ver demo',
+          primaryCta: 'Hablar del proyecto',
+          actionTarget: 'demo-retail'
         }
       ],
       highlights: [
         {
           iconKey: 'zap',
-          title: 'Respuestas instantáneas',
-          body: 'Tu cliente recibe precio real, disponibilidad y reserva por WhatsApp en cuestión de segundos.'
+          title: 'Del clic al cierre',
+          body: 'Conecta tu landing page y agregador de links directo a tus canales con IA para responder en segundos.'
         },
         {
           iconKey: 'eye',
-          title: 'Lectura de fotos, audios y PDFs',
-          body: 'La IA reconoce piezas en fotos, entiende mensajes de voz y extrae datos de comprobantes.'
+          title: 'IA multimodal y humana',
+          body: 'Entiende texto libre, fotos, audios y comprobantes PDF con lenguaje natural, sin menús de "marca 1".'
         },
         {
           iconKey: 'shield',
-          title: 'Asume en 1 clic',
-          body: 'Pausa la IA en cualquier conversación al instante para llevar negociaciones delicadas con tu equipo.'
+          title: 'Software seguro y modular',
+          body: 'Activa solo los módulos que necesitas hoy y crece con integraciones a medida manteniendo el control.'
         }
       ]
     },
     plansSection: {
-      badge: 'Planes NEO',
-      heading: 'Planes claros y directos.',
-      subtitle: 'Valores ilustrativos para demostración. Elige el ciclo que mejor se adapte a tu negocio.',
+      badge: 'Planes IA WhatsApp',
+      heading: 'Planes claros para automatizar tu WhatsApp.',
+      subtitle:
+        'Elige el ciclo de la plataforma NEO para WhatsApp con IA. ¿Buscas Landing Page, Agregador de Links, IA en Instagram/Correo o software a medida? Solicítalo abajo.',
+      customBannerTitle: '¿Necesitas Landing Page, Agregador de Links, IA en Instagram/Correo o software propio?',
+      customBannerText:
+        'Completa nuestro formulario rápido en 2 pasos eligiendo tu rubro y servicios de interés para armar una propuesta a medida.',
+      customBannerCta: 'Solicitar otros servicios',
       currency: 'US$',
       plans: [
         {
@@ -811,9 +848,9 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           subhead: 'Flexibilidad total para empezar',
           price: '59',
           period: '/mes',
-          description: 'Para probar en la rutina diaria sin compromisos a largo plazo.',
+          description: 'Para probar la IA de WhatsApp en tu rutina diaria sin compromisos a largo plazo.',
           features: [
-            'WhatsApp con IA y visión de fotos',
+            'WhatsApp con IA humana y visión de fotos',
             'Agenda, Órdenes de Servicio y Catálogo',
             'Importación de stock en CSV y Excel',
             'Pausa para atención humana en 1 clic',
@@ -861,36 +898,37 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Preguntas frecuentes',
       items: [
         {
-          q: '¿Mi WhatsApp puede ser bloqueado?',
-          a: 'NEO solo responde a clientes que inician contacto o esperan avisos de servicio, sin envíos masivos no solicitados, cuidando la reputación de tu número.'
+          q: '¿Qué soluciones desarrolla NEO además de IA para WhatsApp?',
+          a: 'Trabajamos como estudio de tecnología y software: creamos landing pages de alta conversión, agregadores de links personalizados, IA para WhatsApp, Instagram y correo, y paneles a medida.'
         },
         {
-          q: '¿Perderé mi número o mis contactos?',
-          a: 'No. Conectas tu número comercial actual y conservas todo tu historial, contactos y chats intactos.'
+          q: '¿Puedo contratar solo una landing page o un agregador de links?',
+          a: 'Sí. Cada solución funciona por separado o integrada. Puedes lanzar tu sitio o hub de links hoy y sumar canales con IA después.'
         },
         {
-          q: '¿Y si la IA responde mal?',
-          a: 'Tú defines reglas, precios, stock y servicios en el panel. En cualquier momento haces clic en Pausar IA para atender personalmente.'
+          q: '¿Cómo funciona la IA en WhatsApp, Instagram y Correo?',
+          a: 'Entrenamos la IA con tus datos reales (productos, servicios, horarios y reglas). Responde con tono natural, lee fotos, audios y PDFs y cede al equipo en 1 clic.'
         },
         {
-          q: 'Mis clientes prefieren hablar con personas.',
-          a: 'La conversación usa un tono natural y directo, sin menús rígidos de "marca 1 o 2". Los temas delicados pasan rápido a tu equipo.'
+          q: '¿Mi WhatsApp o Instagram puede ser bloqueado?',
+          a: 'NEO solo responde a clientes que inician contacto o esperan avisos, con ritmo humano y sin envíos masivos no solicitados.'
         },
         {
-          q: 'Ya tengo un chatbot. ¿Cuál es la diferencia?',
-          a: 'Los bots clásicos encierran al cliente en menús numéricos. NEO entiende texto, fotos y audios, consulta stock real y agenda turnos.'
+          q: '¿En qué se diferencia el agregador de links de NEO?',
+          a: 'Se diseña con la identidad exacta de tu marca, dominio propio, carga veloz, medición de clics e integración directa con WhatsApp y campañas.'
         },
         {
-          q: '¿Funciona para mi rubro?',
-          a: 'Sí. Los módulos se activan por perfil (Servicios, Comercio, Oficina u Operación Completa) y puedes prender o apagar cada función.'
+          q: '¿Adaptan el software a mi rubro?',
+          a: 'Sí. La plataforma es modular (Comercio, Servicios, Clínicas, Oficinas u Operación Completa) y también desarrollamos integraciones a medida.'
         },
         {
           q: '¿Tiene permanencia mínima?',
-          a: 'El plan Mensual no tiene permanencia. Los planes Semestral y Anual ofrecen descuentos progresivos.'
+          a: 'El plan Mensual de IA para WhatsApp no tiene permanencia. Los proyectos web y de software a medida tienen alcance y plazo definidos tras el briefing.'
         }
       ]
     },
     footer: {
+      tagline: 'Soluciones Digitales & IA',
       demoServices: 'Demo Servicios',
       demoRetail: 'Demo Comercio',
       admin: 'Admin'

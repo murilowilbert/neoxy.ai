@@ -7,6 +7,7 @@ export interface DriftWallItem {
   subtitle?: string;
   badge?: string;
   href?: string;
+  spanRows?: 1 | 2;
 }
 
 export interface DriftWallProps {
@@ -119,7 +120,11 @@ const DriftWall = ({
   const columnMeta = useMemo<ColumnMeta[]>(() => {
     const unit = tileHeight + gap;
     return columnItems.map(col => {
-      const copyHeight = Math.max(unit, col.length * unit);
+      const total = col.reduce((sum, item) => {
+        const h = item.spanRows === 2 ? tileHeight * 2 + gap : tileHeight;
+        return sum + h + gap;
+      }, 0);
+      const copyHeight = Math.max(unit, total);
       const copies = Math.max(2, Math.ceil((containerHeight * 1.65) / copyHeight) + 1);
       return { copyHeight, copies };
     });
@@ -298,8 +303,9 @@ const DriftWall = ({
       </>
     );
 
+    const isTall = item.spanRows === 2;
     const commonProps = {
-      className: `drift-wall__tile${isActive ? ' is-active' : ''}`,
+      className: `drift-wall__tile${isTall ? ' drift-wall__tile--tall' : ''}${isActive ? ' is-active' : ''}`,
       'data-tile-id': id,
       'data-col': colIndex,
       onFocus: () => activate(id, colIndex),

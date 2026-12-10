@@ -1,0 +1,26 @@
+.magnet-lines {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.magnet-lines--square {
+  aspect-ratio: 1 / 1;
+  height: auto;
+  overflow: visible;
+}
+
+.magnet-lines__canvas {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+
+.magnet-lines__probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+}

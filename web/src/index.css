@@ -6,8 +6,97 @@ html {
   scrollbar-gutter: stable;
 }
 
+@media (max-width: 639px) {
+  html {
+    scrollbar-gutter: auto;
+  }
+}
+
 .nx-main-scroll {
   scrollbar-gutter: stable;
+}
+
+/* Sidebar Desktop: scroll suave e fino sem deslocar margens ou ícones ao expandir menus */
+.nx-sidebar-scroll {
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.nx-sidebar-scroll:hover {
+  scrollbar-color: rgba(113, 113, 122, 0.34) transparent;
+}
+
+:root.dark .nx-sidebar-scroll:hover {
+  scrollbar-color: rgba(161, 161, 170, 0.30) transparent;
+}
+
+.nx-sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.nx-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nx-sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color 0.25s ease;
+}
+
+.nx-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.30);
+}
+
+.nx-sidebar-scroll:hover::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.50);
+}
+
+:root.dark .nx-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.26);
+}
+
+:root.dark .nx-sidebar-scroll:hover::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(161, 161, 170, 0.45);
+}
+
+/* Caixa de busca padronizada em todas as páginas (44px mobile / 40px desktop) */
+.nx-search-input {
+  height: 44px;
+  padding-left: 2.5rem;
+  padding-right: 0.875rem;
+  border-radius: 0.75rem;
+  background-color: var(--nx-bg);
+  border: 1px solid var(--nx-border-strong);
+  font-size: 15px;
+  color: var(--nx-text);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nx-search-input::placeholder {
+  color: var(--nx-subtle);
+}
+
+.nx-search-input:focus {
+  outline: none;
+  border-color: var(--nx-primary);
+  box-shadow: 0 0 0 3px var(--nx-primary-soft);
+}
+
+@media (min-width: 640px) {
+  .nx-search-input {
+    height: 40px;
+    font-size: 12.5px;
+  }
+}
+
+/* Modal 2 colunas (Serviços e Produtos com palco de mídia) */
+.nx-modal-main--2col {
+  width: min(920px, calc(100vw - 32px));
+  max-width: 920px;
 }
 
 :root {
@@ -117,32 +206,79 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
-/* Scrollbar personalizada estilo Neoxy (flutuante e arredondada) */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--nx-border-strong) transparent;
+/* Padronização global de ícones (lucide-react) — espessura uniforme 1.75px em toda a plataforma */
+svg.lucide {
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Oculta scrollbar em faixas horizontais de pílulas no mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Scrollbar personalizada oficial NEO (pílula flutuante sem setas nativas + destaque NEO Volt) */
+html {
+  scroll-behavior: smooth;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--nx-border-strong) transparent;
+  }
 }
 
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 6px 0;
+  background: var(--nx-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: var(--nx-border-strong);
+  background: rgba(17, 17, 19, 0.24);
   border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-  transition: background-color 0.2s ease;
+  border: 2.5px solid var(--nx-bg);
+  background-clip: padding-box;
+  transition: background 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--nx-volt-lime);
+  background: linear-gradient(180deg, #DBFF02 0%, #BDFE01 100%);
+  border: 2px solid var(--nx-bg);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: #D4FF00;
+  border: 2px solid var(--nx-bg);
+}
+
+:root.dark ::-webkit-scrollbar-track {
+  background: #050506;
+}
+
+:root.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.20);
+  border: 2.5px solid #050506;
+}
+
+:root.dark ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #FFFD65 0%, #D4FF00 50%, #BDFE01 100%);
+  border: 2px solid #050506;
 }
 
 ::-webkit-scrollbar-corner {
@@ -405,8 +541,8 @@ html {
   padding: 1.25px;
   background: radial-gradient(
     280px circle at var(--nx-mx, -500px) var(--nx-my, -500px),
-    rgba(132, 204, 22, 0.78),
-    rgba(17, 17, 19, 0.24) 42%,
+    rgba(132, 204, 22, 0.34),
+    rgba(17, 17, 19, 0.14) 44%,
     transparent 74%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -424,8 +560,8 @@ html {
 .nx-spotlight-card--dark::before {
   background: radial-gradient(
     300px circle at var(--nx-mx, -500px) var(--nx-my, -500px),
-    rgba(212, 255, 0, 0.82),
-    rgba(255, 255, 255, 0.36) 38%,
+    rgba(212, 255, 0, 0.38),
+    rgba(255, 255, 255, 0.18) 40%,
     transparent 72%
   );
 }
@@ -440,8 +576,8 @@ html {
   border-radius: inherit;
   background: radial-gradient(
     420px circle at var(--nx-mx, 50%) var(--nx-my, 0%),
-    rgba(212, 255, 0, 0.13),
-    rgba(255, 253, 101, 0.05) 42%,
+    rgba(212, 255, 0, 0.055),
+    rgba(255, 253, 101, 0.022) 42%,
     transparent 72%
   );
   opacity: 0;
@@ -456,8 +592,8 @@ html {
 .nx-spotlight-card--dark::after {
   background: radial-gradient(
     440px circle at var(--nx-mx, 50%) var(--nx-my, 0%),
-    rgba(212, 255, 0, 0.095),
-    rgba(255, 255, 255, 0.032) 38%,
+    rgba(212, 255, 0, 0.042),
+    rgba(255, 255, 255, 0.016) 38%,
     transparent 70%
   );
 }
@@ -492,6 +628,104 @@ html {
     0 20px 44px rgba(0, 0, 0, 0.65),
     0 0 28px rgba(212, 255, 0, 0.06);
   transform: translateY(-2px);
+}
+
+/* ─── Iluminação Esculpida NEO para Agregadores de Links (.nx-linkhub-lit) ── */
+.nx-linkhub-lit {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nx-linkhub-lit--dark {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.058) 0%,
+    rgba(255, 255, 255, 0.014) 50%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 10px 24px rgba(0, 0, 0, 0.36),
+    0 2px 5px rgba(0, 0, 0, 0.24);
+}
+
+.nx-linkhub-lit--light {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(245, 248, 253, 0.72) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(15, 36, 71, 0.05),
+    0 6px 18px rgba(15, 36, 71, 0.07),
+    0 1px 3px rgba(15, 36, 71, 0.04);
+}
+
+.nx-linkhub-lit--accent {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0.02) 52%,
+    rgba(0, 0, 0, 0.10) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.40),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    0 10px 24px rgba(var(--lh-accent-rgb, 11, 122, 200), 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.nx-linkhub-lit::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: radial-gradient(
+    260px circle at var(--nx-mx, -500px) var(--nx-my, -500px),
+    rgba(var(--lh-accent-rgb, 212, 255, 0), 0.48),
+    rgba(255, 255, 255, 0.22) 42%,
+    transparent 74%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: var(--nx-spot-active, 0);
+  pointer-events: none;
+  z-index: 3;
+  transition: opacity 0.3s ease;
+}
+
+.nx-linkhub-lit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    360px circle at var(--nx-mx, 50%) var(--nx-my, 0%),
+    rgba(var(--lh-accent-rgb, 212, 255, 0), 0.075),
+    rgba(255, 255, 255, 0.02) 42%,
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.28s ease;
+}
+
+.nx-linkhub-lit:hover::after {
+  opacity: 1;
+}
+
+.nx-linkhub-lit > * {
+  position: relative;
+  z-index: 1;
 }
 
 /* ─── Bloco de Ícone Elevado com Bisel Especular (Fiel à Referência) ── */
@@ -540,10 +774,10 @@ html {
 .nx-spotlight-card:hover .nx-icon-tile,
 .nx-kpi-tile:hover .nx-icon-tile {
   transform: translateY(-1px) scale(1.03);
-  border-color: rgba(132, 204, 22, 0.55);
+  border-color: rgba(132, 204, 22, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 8px 20px rgba(189, 254, 1, 0.22),
+    0 8px 20px rgba(189, 254, 1, 0.11),
     0 2px 6px rgba(10, 10, 11, 0.06);
 }
 
@@ -654,20 +888,30 @@ html {
   border-color: var(--nx-primary);
 }
 
-/* Remove ugly native browser spin buttons on number inputs */
-.nx-field input[type='number']::-webkit-inner-spin-button,
-.nx-field input[type='number']::-webkit-outer-spin-button {
+/* Remove ugly native browser spin buttons on ALL number inputs globally */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-.nx-field input[type='number'] {
+input[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
 
 .nx-field--stepper input {
   padding-right: 36px;
+}
+
+.nx-inline-stepper-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nx-inline-stepper-wrap input {
+  padding-right: 34px !important;
 }
 
 .nx-num-stepper {
@@ -949,14 +1193,14 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 38px;
+  height: 40px;
   padding: 0 13px;
   background: var(--nx-surface);
   color: var(--nx-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   border: 1.5px solid var(--nx-border-strong);
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.2s, color 0.2s, background 0.2s;
   white-space: nowrap;
@@ -989,13 +1233,13 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
+  height: 40px;
   width: 34px;
   background: var(--nx-primary-soft);
   border: 1.5px solid var(--nx-primary);
   border-left: 1px solid var(--nx-border-strong);
-  border-top-right-radius: 8px;
-  border-bottom-right-radius: 8px;
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
   color: var(--nx-primary);
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s;
@@ -1135,7 +1379,7 @@ html {
 .nx-modal-main {
   background: var(--nx-surface);
   border: 1px solid var(--nx-border-strong);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
   width: 660px;
   max-width: 94vw;
@@ -1145,8 +1389,53 @@ html {
   z-index: 2;
   flex-direction: column;
   overflow-y: auto;
+  overflow-x: hidden;
   max-height: 92svh;
   animation: nxScaleIn 0.2s ease;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.34) transparent;
+}
+
+.nx-modal-main::-webkit-scrollbar,
+.nx-card-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nx-modal-main::-webkit-scrollbar-track,
+.nx-card-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 14px 0;
+}
+
+.nx-modal-main::-webkit-scrollbar-thumb,
+.nx-card-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.32);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.nx-modal-main::-webkit-scrollbar-thumb:hover,
+.nx-card-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.54);
+}
+
+:root.dark .nx-modal-main::-webkit-scrollbar-thumb,
+:root.dark .nx-card-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.28);
+}
+
+:root.dark .nx-modal-main::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-card-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(161, 161, 170, 0.48);
+}
+
+.nx-card-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.30) transparent;
 }
 
 .nx-modal-main--wide {
@@ -1251,19 +1540,93 @@ html {
   color: var(--nx-primary-fg);
 }
 
+@keyframes nxSheetUp {
+  from {
+    opacity: 0.72;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 900px) {
   .nx-modal-box {
     flex-direction: column;
-    overflow-y: auto;
+    overflow: visible;
   }
   .nx-modal-side-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: 100%;
-    margin-left: 0;
-    margin-top: -200px;
+    max-width: 100vw;
+    min-height: 74svh;
+    max-height: 88svh;
+    margin: 0;
+    border-radius: 26px 26px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.42);
+    z-index: 10020;
+    display: none;
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .nx-modal-side-panel.open {
-    margin-left: 0;
-    margin-top: 12px;
+    display: flex;
+    margin: 0;
+    opacity: 1;
+    visibility: visible;
+    animation: nxSheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Adaptação nativa Bottom Sheet iOS para todos os modais do Dashboard no mobile (< 768px) */
+@media (max-width: 767px) {
+  .nx-modal-backdrop {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .nx-modal-box {
+    width: 100%;
+    max-width: 100vw;
+    max-height: 92svh;
+    align-items: stretch;
+  }
+
+  .nx-modal-main,
+  .nx-modal-main--wide,
+  .nx-modal-main--2col {
+    width: 100%;
+    max-width: 100vw;
+    max-height: 90svh;
+    border-radius: 26px 26px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+    animation: nxSheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nx-modal-main .nx-field input,
+  .nx-modal-main .nx-field textarea,
+  .nx-modal-main .nx-field select {
+    font-size: 16px;
+  }
+
+  .nx-btn-sort {
+    justify-content: center;
+  }
+
+  .nx-sort-dropdown {
+    max-width: calc(100vw - 24px);
   }
 }
 
@@ -1754,13 +2117,13 @@ html {
   }
 }
 
-/* ─── Texto Neon Rotativo do Hero (Sem background, degradê direto no texto) ── */
+/* ─── Texto Neon Rotativo do Hero (Mesmo tom NEO Volt vibrante no Claro e Escuro) ── */
 .nx-rotating-neon {
-  background-image: linear-gradient(125deg, #6EA100 0%, #98D600 48%, #547A00 100%);
+  background-image: linear-gradient(125deg, #FFFD65 0%, #D4FF00 46%, #BDFE01 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 10px rgba(152, 214, 0, 0.24));
+  filter: drop-shadow(0 1px 1px rgba(10, 10, 11, 0.14)) drop-shadow(0 2px 12px rgba(212, 255, 0, 0.26));
 }
 
 :root.dark .nx-rotating-neon {
@@ -1794,6 +2157,21 @@ html {
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 20px 48px -10px rgba(0, 0, 0, 0.78),
     0 0 20px -6px rgba(212, 255, 0, 0.12);
+}
+
+/* ─── Bolinha de Notificação sobre Ícones (Borda Branca/Preta Cutout) ─── */
+.nx-notif-dot {
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+:root.dark .nx-notif-dot {
+  border-color: #0E0E10;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.nx-notif-dot-primary {
+  border: 2px solid var(--nx-primary);
 }
 
 

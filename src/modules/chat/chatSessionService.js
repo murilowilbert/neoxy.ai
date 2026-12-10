@@ -2,7 +2,7 @@ const prisma = require('../../database/prisma');
 const { logger } = require('../../config');
 
 class ChatSessionService {
-  async getOrCreateSession(tenantId, customerPhone) {
+  async getOrCreateSession(tenantId, customerPhone, customerName = null) {
     let session = await prisma.chatSession.findUnique({
       where: {
         tenantId_customerPhone: {
@@ -17,13 +17,54 @@ class ChatSessionService {
         data: {
           tenantId,
           customerPhone,
+          customerName: customerName || null,
           state: 'IDLE',
           lastInteraction: new Date()
         }
       });
+    } else if (customerName && !session.customerName) {
+      session = await prisma.chatSession.update({
+        where: {
+          tenantId_customerPhone: {
+            tenantId,
+            customerPhone
+          }
+        },
+        data: { customerName }
+      });
     }
 
     return session;
+  }
+
+  async updateSessionState(tenantId, customerPhone, state, stateData = null) {
+    const serialized =
+      stateData === null || stateData === undefined
+        ? null
+        : typeof stateData === 'string'
+        ? stateData
+        : JSON.stringify(stateData);
+
+    return prisma.chatSession.upsert({
+      where: {
+        tenantId_customerPhone: {
+          tenantId,
+          customerPhone
+        }
+      },
+      update: {
+        state: String(state || 'IDLE'),
+        stateData: serialized,
+        lastInteraction: new Date()
+      },
+      create: {
+        tenantId,
+        customerPhone,
+        state: String(state || 'IDLE'),
+        stateData: serialized,
+        lastInteraction: new Date()
+      }
+    });
   }
 
   async isSessionPaused(session) {

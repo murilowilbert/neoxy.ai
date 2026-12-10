@@ -72,6 +72,10 @@
   z-index: 1;
 }
 
+.drift-wall__tile--tall {
+  height: calc(var(--dw-tile-h, 142px) * 2 + var(--dw-gap, 18px));
+}
+
 .drift-wall__tile.is-active,
 .drift-wall__tile:focus-visible {
   transform: translate3d(0, 0, var(--dw-lift, 92px)) scale(var(--dw-hover-scale, 1.22));

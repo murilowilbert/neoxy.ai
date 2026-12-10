@@ -11,6 +11,11 @@
     "prisma:push": "prisma db push",
     "prisma:seed": "node prisma/seed.js",
     "test:chat": "node scripts/simulate_chat.js",
+    "test:humanizer": "node scripts/test_humanizer.js",
+    "test:agenda": "node scripts/test_agenda_module.js",
+    "test:links": "node scripts/test_linkhub_module.js",
+    "test:uiux": "node scripts/ui_ux_audit.js",
+    "security:audit": "node scripts/security_audit.js",
     "chat": "node scripts/interactive_chat.js",
     "web:install": "npm --prefix web install",
     "web:build": "npm --prefix web run build"

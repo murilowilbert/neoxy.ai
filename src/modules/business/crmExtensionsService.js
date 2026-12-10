@@ -295,7 +295,7 @@ async function listContacts(tenantId, search = '', filter = 'all') {
 
   const contacts = await prisma.whatsAppContact.findMany({
     where,
-    orderBy: [{ aiBlocked: 'desc' }, { lastMessageAt: 'desc' }, { createdAt: 'desc' }]
+    orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }]
   });
 
   return contacts.map(formatContact);
@@ -321,6 +321,12 @@ async function upsertContact(tenantId, data) {
     pushName: data.pushName ? String(data.pushName).trim() : undefined,
     avatarUrl: data.avatarUrl ? String(data.avatarUrl).trim() : undefined,
     aiBlocked: data.aiBlocked !== undefined ? Boolean(data.aiBlocked) : undefined,
+    canUseAgendaCommand:
+      data.canUseAgendaCommand !== undefined ? Boolean(data.canUseAgendaCommand) : undefined,
+    contactRole:
+      data.contactRole && ['CUSTOMER', 'STAFF', 'ADMIN'].includes(String(data.contactRole).toUpperCase())
+        ? String(data.contactRole).toUpperCase()
+        : undefined,
     tags: JSON.stringify(tagsArr),
     notes: data.notes !== undefined ? (data.notes ? String(data.notes).trim() : null) : undefined,
     source: data.source || 'manual'
@@ -338,6 +344,8 @@ async function upsertContact(tenantId, data) {
       pushName: payload.pushName || null,
       avatarUrl: payload.avatarUrl || null,
       aiBlocked: Boolean(data.aiBlocked),
+      canUseAgendaCommand: Boolean(data.canUseAgendaCommand),
+      contactRole: payload.contactRole || (data.canUseAgendaCommand ? 'STAFF' : 'CUSTOMER'),
       tags: payload.tags || '[]',
       notes: payload.notes || null,
       source: data.source || 'manual'
@@ -358,6 +366,44 @@ async function toggleContactAiBlock(tenantId, phoneRaw, aiBlocked) {
       tenantId,
       phone,
       aiBlocked: Boolean(aiBlocked),
+      source: 'whatsapp'
+    }
+  });
+
+  return formatContact(updated);
+}
+
+async function toggleContactAgendaCommand(tenantId, idOrPhone, canUseAgendaCommand, contactRole = null) {
+  const enabled = Boolean(canUseAgendaCommand);
+  const existingById = await prisma.whatsAppContact.findFirst({
+    where: { id: String(idOrPhone), tenantId }
+  });
+
+  if (existingById) {
+    const updated = await prisma.whatsAppContact.update({
+      where: { id: existingById.id },
+      data: {
+        canUseAgendaCommand: enabled,
+        contactRole: contactRole || (enabled ? 'STAFF' : 'CUSTOMER')
+      }
+    });
+    return formatContact(updated);
+  }
+
+  const phone = normalizePhone(idOrPhone);
+  if (!phone) throw new Error('Contato não encontrado neste estabelecimento.');
+
+  const updated = await prisma.whatsAppContact.upsert({
+    where: { tenantId_phone: { tenantId, phone } },
+    update: {
+      canUseAgendaCommand: enabled,
+      contactRole: contactRole || (enabled ? 'STAFF' : 'CUSTOMER')
+    },
+    create: {
+      tenantId,
+      phone,
+      canUseAgendaCommand: enabled,
+      contactRole: contactRole || (enabled ? 'STAFF' : 'CUSTOMER'),
       source: 'whatsapp'
     }
   });
@@ -636,8 +682,15 @@ async function upsertPromotion(tenantId, data) {
   };
 
   if (data.id) {
+    const owned = await prisma.promotion.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Promoção não encontrada ou sem permissão para este estabelecimento.');
+    }
     const updated = await prisma.promotion.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: payload
     });
     return formatPromotion(updated);
@@ -757,8 +810,15 @@ async function upsertQuickReply(tenantId, data) {
   };
 
   if (data.id) {
+    const owned = await prisma.quickReply.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Resposta rápida não encontrada ou sem permissão para este estabelecimento.');
+    }
     return prisma.quickReply.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: payload
     });
   }
@@ -1134,6 +1194,7 @@ module.exports = {
   listContacts,
   upsertContact,
   toggleContactAiBlock,
+  toggleContactAgendaCommand,
   deleteContact,
   syncContactsFromWhatsApp,
   isPhoneAiBlocked,

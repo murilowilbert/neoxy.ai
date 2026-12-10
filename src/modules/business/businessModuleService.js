@@ -2,6 +2,7 @@ const prisma = require('../../database/prisma');
 const XLSX = require('xlsx');
 const axios = require('axios');
 const crmExtensions = require('./crmExtensionsService');
+const { assertSafePublicUrl, validateSafeExternalUrl } = require('../../middleware/security');
 
 function parseJsonSafe(raw, fallback) {
   if (!raw) return fallback;
@@ -28,10 +29,48 @@ function toNullableFloat(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+function isVideoMediaUrl(url) {
+  if (!url) return false;
+  return /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(String(url)) || String(url).startsWith('data:video/');
+}
+
+function phoneMatchKeys(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return [];
+  const keys = new Set([digits]);
+  if (digits.startsWith('55') && digits.length >= 12) {
+    const local = digits.slice(2);
+    keys.add(local);
+    if (local.length === 11 && local[2] === '9') {
+      keys.add(`${local.slice(0, 2)}${local.slice(3)}`);
+      keys.add(`55${local.slice(0, 2)}${local.slice(3)}`);
+    } else if (local.length === 10) {
+      keys.add(`${local.slice(0, 2)}9${local.slice(2)}`);
+      keys.add(`55${local.slice(0, 2)}9${local.slice(2)}`);
+    }
+  } else if (digits.length === 10 || digits.length === 11) {
+    keys.add(`55${digits}`);
+    if (digits.length === 11 && digits[2] === '9') {
+      keys.add(`${digits.slice(0, 2)}${digits.slice(3)}`);
+      keys.add(`55${digits.slice(0, 2)}${digits.slice(3)}`);
+    } else if (digits.length === 10) {
+      keys.add(`${digits.slice(0, 2)}9${digits.slice(2)}`);
+      keys.add(`55${digits.slice(0, 2)}9${digits.slice(2)}`);
+    }
+  }
+  return Array.from(keys);
+}
+
 function formatService(s) {
   if (!s) return s;
+  const parsedGallery = parseJsonSafe(s.mediaGallery, null);
+  const fallbackGallery = [s.imageUrl, s.videoUrl].filter(Boolean);
+  const mediaGallery = Array.isArray(parsedGallery)
+    ? parsedGallery.filter(Boolean)
+    : fallbackGallery;
   return {
     ...s,
+    mediaGallery,
     variants: parseJsonSafe(s.variants, []),
     availableLocationIds: parseJsonSafe(s.availableLocationIds, [])
   };
@@ -148,10 +187,24 @@ async function listCatalogItems(tenantId, search = '', limit = 200) {
 
 async function upsertCatalogItem(tenantId, data) {
   const code = String(data.code || `ITEM-${Date.now()}`).trim();
-  const imageUrl = data.imageUrl ? String(data.imageUrl).trim() : null;
-  const videoUrl = data.videoUrl ? String(data.videoUrl).trim() : null;
-  const mediaGalleryJson = Array.isArray(data.mediaGallery)
-    ? JSON.stringify(data.mediaGallery.filter(Boolean))
+  const hasGalleryInput = Array.isArray(data.mediaGallery);
+  const safeGallery = hasGalleryInput
+    ? Array.from(
+        new Set(
+          data.mediaGallery
+            .map((u) => validateSafeExternalUrl(u, { allowRelative: true }))
+            .filter(Boolean)
+        )
+      )
+    : null;
+  const imageUrl = hasGalleryInput
+    ? safeGallery.find((u) => !isVideoMediaUrl(u)) || null
+    : validateSafeExternalUrl(data.imageUrl, { allowRelative: true });
+  const videoUrl = hasGalleryInput
+    ? safeGallery.find((u) => isVideoMediaUrl(u)) || null
+    : validateSafeExternalUrl(data.videoUrl, { allowRelative: true });
+  const mediaGalleryJson = hasGalleryInput
+    ? JSON.stringify(safeGallery)
     : typeof data.mediaGallery === 'string' && data.mediaGallery.trim()
     ? data.mediaGallery
     : null;
@@ -184,8 +237,15 @@ async function upsertCatalogItem(tenantId, data) {
   };
 
   if (data.id) {
+    const owned = await prisma.catalogItem.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Produto não encontrado ou sem permissão para este estabelecimento.');
+    }
     const updated = await prisma.catalogItem.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: payload
     });
     return formatCatalogItem(updated);
@@ -208,13 +268,15 @@ async function upsertCatalogItem(tenantId, data) {
 }
 
 function normalizeImportedRow(rawRow, idx) {
-  const map = {};
+  const map = Object.create(null);
   for (const [k, v] of Object.entries(rawRow || {})) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     const key = String(k)
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9]/g, '');
+    if (!key || key === 'proto' || key === 'constructor' || key === 'prototype') continue;
     map[key] = v;
   }
 
@@ -264,7 +326,10 @@ async function importCatalogItems(tenantId, { fileName = '', fileBase64 = '', ro
       ? String(fileBase64).split(',')[1]
       : String(fileBase64);
     const buffer = Buffer.from(cleanBase64, 'base64');
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
+    if (buffer.length > 5 * 1024 * 1024) {
+      throw new Error('Planilha excede o limite de segurança de 5 MB.');
+    }
+    const workbook = XLSX.read(buffer, { type: 'buffer', sheetRows: 5000 });
     const firstSheet = workbook.SheetNames[0];
     if (firstSheet) {
       rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { defval: '' });
@@ -298,16 +363,19 @@ async function importCatalogItems(tenantId, { fileName = '', fileBase64 = '', ro
 async function syncCatalogPrices(tenantId, { providerUrl, apiKey, items } = {}) {
   let incomingRows = Array.isArray(items) ? items : [];
 
-  // 1. Se foi informada uma URL de provedor externo (ERP / PDV / Planilha CSV ou JSON), busca de lá
+  // 1. Se foi informada uma URL de provedor externo (ERP / PDV / Planilha CSV ou JSON), busca de lá (com proteção Anti-SSRF)
   if (providerUrl && String(providerUrl).trim()) {
+    const safeProviderUrl = await assertSafePublicUrl(String(providerUrl).trim());
     const headers = {};
     if (apiKey) {
       headers['Authorization'] = `Bearer ${apiKey}`;
       headers['x-api-key'] = apiKey;
     }
-    const resp = await axios.get(String(providerUrl).trim(), {
+    const resp = await axios.get(safeProviderUrl, {
       headers,
       timeout: 12000,
+      maxRedirects: 0,
+      maxContentLength: 10 * 1024 * 1024,
       responseType: 'arraybuffer'
     });
 
@@ -445,8 +513,15 @@ async function createOrUpdateProfessional(tenantId, data) {
   };
 
   if (data.id) {
+    const owned = await prisma.professional.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Profissional não encontrado ou sem permissão para este estabelecimento.');
+    }
     return prisma.professional.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: payload
     });
   }
@@ -462,6 +537,126 @@ async function createOrUpdateProfessional(tenantId, data) {
 async function deleteProfessional(tenantId, professionalId) {
   return prisma.professional.deleteMany({
     where: { id: professionalId, tenantId }
+  });
+}
+
+/**
+ * Clients / CRM Cadastro de Clientes (CPF/CNPJ, Razão Social, Nome Fantasia, Representante, Endereço, Telefone, E-mail, Foto)
+ */
+async function listClients(tenantId, search = '') {
+  const where = { tenantId };
+  if (search && String(search).trim()) {
+    const q = String(search).trim();
+    where.OR = [
+      { tradeName: { contains: q } },
+      { legalName: { contains: q } },
+      { representativeName: { contains: q } },
+      { document: { contains: q } },
+      { phone: { contains: q } },
+      { email: { contains: q } },
+      { address: { contains: q } }
+    ];
+  }
+  const [clients, waContacts] = await Promise.all([
+    prisma.client.findMany({
+      where,
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }]
+    }),
+    prisma.whatsAppContact.findMany({
+      where: { tenantId },
+      select: { phone: true, name: true, pushName: true, avatarUrl: true }
+    })
+  ]);
+
+  const waByKey = new Map();
+  for (const c of waContacts) {
+    for (const k of phoneMatchKeys(c.phone)) {
+      if (!waByKey.has(k)) waByKey.set(k, c);
+    }
+  }
+
+  return clients.map((client) => {
+    const candidatePhone = client.linkedContactPhone || client.phone;
+    let matchedContact = null;
+    for (const k of phoneMatchKeys(candidatePhone)) {
+      if (waByKey.has(k)) {
+        matchedContact = waByKey.get(k);
+        break;
+      }
+    }
+    const isWhatsAppLinked = Boolean(client.whatsappLinked || matchedContact);
+    const liveAvatar =
+      !client.customAvatar && matchedContact?.avatarUrl
+        ? matchedContact.avatarUrl
+        : client.avatarUrl || matchedContact?.avatarUrl || null;
+
+    return {
+      ...client,
+      avatarUrl: liveAvatar,
+      isWhatsAppLinked,
+      whatsappAvatarUrl: matchedContact?.avatarUrl || null,
+      linkedContactName: matchedContact?.name || matchedContact?.pushName || null
+    };
+  });
+}
+
+async function createOrUpdateClient(tenantId, data) {
+  const tradeName = String(data.tradeName || data.legalName || data.representativeName || '').trim();
+  if (!tradeName) {
+    throw new Error('Informe o Nome Fantasia, Razão Social ou Nome do Cliente.');
+  }
+
+  const safeAvatarUrl =
+    data.avatarUrl !== undefined && data.avatarUrl !== null && String(data.avatarUrl).trim() !== ''
+      ? validateSafeExternalUrl(data.avatarUrl, { allowRelative: true })
+      : null;
+
+  const cleanLinkedPhone = data.linkedContactPhone
+    ? String(data.linkedContactPhone).replace(/\D/g, '')
+    : data.whatsappLinked && data.phone
+    ? String(data.phone).replace(/\D/g, '')
+    : null;
+
+  const payload = {
+    document: data.document ? String(data.document).trim() : null,
+    legalName: data.legalName ? String(data.legalName).trim() : null,
+    tradeName,
+    representativeName: data.representativeName ? String(data.representativeName).trim() : null,
+    address: data.address ? String(data.address).trim() : null,
+    phone: data.phone ? String(data.phone).trim() : null,
+    email: data.email ? String(data.email).trim() : null,
+    avatarUrl: safeAvatarUrl,
+    whatsappLinked: Boolean(data.whatsappLinked || cleanLinkedPhone),
+    linkedContactPhone: cleanLinkedPhone,
+    customAvatar: Boolean(data.customAvatar),
+    notes: data.notes ? String(data.notes).trim() : null
+  };
+
+  if (data.id) {
+    const owned = await prisma.client.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Cliente não encontrado ou sem permissão para este estabelecimento.');
+    }
+    return prisma.client.update({
+      where: { id: owned.id },
+      data: payload
+    });
+  }
+
+  return prisma.client.create({
+    data: {
+      tenantId,
+      ...payload
+    }
+  });
+}
+
+async function deleteClient(tenantId, clientId) {
+  return prisma.client.deleteMany({
+    where: { id: clientId, tenantId }
   });
 }
 
@@ -499,9 +694,42 @@ async function createOrUpdateService(tenantId, data) {
       ? JSON.stringify(data.availableLocationIds)
       : null;
 
+  const hasGalleryInput = Array.isArray(data.mediaGallery);
+  const safeGallery = hasGalleryInput
+    ? Array.from(
+        new Set(
+          data.mediaGallery
+            .map((u) => validateSafeExternalUrl(u, { allowRelative: true }))
+            .filter(Boolean)
+        )
+      )
+    : undefined;
+
+  const safeServiceImageUrl = hasGalleryInput
+    ? safeGallery.find((u) => !isVideoMediaUrl(u)) || null
+    : data.imageUrl !== undefined
+    ? validateSafeExternalUrl(data.imageUrl, { allowRelative: true })
+    : undefined;
+  const safeServiceVideoUrl = hasGalleryInput
+    ? safeGallery.find((u) => isVideoMediaUrl(u)) || null
+    : data.videoUrl !== undefined
+    ? validateSafeExternalUrl(data.videoUrl, { allowRelative: true })
+    : undefined;
+
+  const mediaGalleryJson = hasGalleryInput
+    ? JSON.stringify(safeGallery)
+    : undefined;
+
   if (data.id) {
+    const owned = await prisma.serviceItem.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Serviço não encontrado ou sem permissão para este estabelecimento.');
+    }
     const updated = await prisma.serviceItem.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: {
         sku: data.sku !== undefined ? (data.sku ? String(data.sku).trim() : null) : undefined,
         name: data.name,
@@ -511,8 +739,9 @@ async function createOrUpdateService(tenantId, data) {
         durationMinutes: Number(data.durationMinutes || 30),
         price: Number(data.price || 0),
         category: data.category || 'Serviços',
-        imageUrl: data.imageUrl !== undefined ? (data.imageUrl ? String(data.imageUrl).trim() : null) : undefined,
-        videoUrl: data.videoUrl !== undefined ? (data.videoUrl ? String(data.videoUrl).trim() : null) : undefined,
+        imageUrl: safeServiceImageUrl,
+        videoUrl: safeServiceVideoUrl,
+        mediaGallery: mediaGalleryJson,
         variants: variantsJson,
         availableLocationIds: availableLocationIdsJson,
         returnCycleDays,
@@ -533,8 +762,9 @@ async function createOrUpdateService(tenantId, data) {
       durationMinutes: Number(data.durationMinutes || 30),
       price: Number(data.price || 0),
       category: data.category || 'Serviços',
-      imageUrl: data.imageUrl ? String(data.imageUrl).trim() : null,
-      videoUrl: data.videoUrl ? String(data.videoUrl).trim() : null,
+      imageUrl: safeServiceImageUrl ?? null,
+      videoUrl: safeServiceVideoUrl ?? null,
+      mediaGallery: mediaGalleryJson ?? JSON.stringify([safeServiceImageUrl, safeServiceVideoUrl].filter(Boolean)),
       variants: variantsJson,
       availableLocationIds: availableLocationIdsJson,
       returnCycleDays,
@@ -565,7 +795,21 @@ async function listAppointments(tenantId) {
 async function createOrUpdateAppointment(tenantId, data) {
   let serviceObj = null;
   if (data.serviceId) {
-    serviceObj = await prisma.serviceItem.findUnique({ where: { id: data.serviceId } });
+    serviceObj = await prisma.serviceItem.findFirst({
+      where: { id: String(data.serviceId), tenantId }
+    });
+    if (!serviceObj) {
+      throw new Error('Serviço informado não pertence a este estabelecimento.');
+    }
+  }
+  if (data.professionalId) {
+    const profObj = await prisma.professional.findFirst({
+      where: { id: String(data.professionalId), tenantId },
+      select: { id: true }
+    });
+    if (!profObj) {
+      throw new Error('Profissional informado não pertence a este estabelecimento.');
+    }
   }
 
   const scheduledDate = data.scheduledAt ? new Date(data.scheduledAt) : new Date();
@@ -598,13 +842,29 @@ async function createOrUpdateAppointment(tenantId, data) {
       ? Number(serviceObj.durationMinutes)
       : null;
 
+  const allowedConfStatuses = ['PENDING', 'AWAITING_REPLY', 'CONFIRMED', 'DECLINED', 'NO_RESPONSE'];
+  const confirmationStatus =
+    data.confirmationStatus && allowedConfStatuses.includes(String(data.confirmationStatus).toUpperCase())
+      ? String(data.confirmationStatus).toUpperCase()
+      : undefined;
+
+  const allowedSources = ['PANEL', 'WHATSAPP_BOT', 'WHATSAPP_CMD'];
+  const source =
+    data.source && allowedSources.includes(String(data.source).toUpperCase())
+      ? String(data.source).toUpperCase()
+      : undefined;
+
   const payload = {
-    customerName: data.customerName,
-    customerPhone: data.customerPhone,
+    customerName: String(data.customerName || '').trim() || 'Cliente',
+    customerPhone: String(data.customerPhone || '').trim(),
+    title: data.title !== undefined ? (String(data.title || '').trim() || null) : undefined,
+    address: data.address !== undefined ? (String(data.address || '').trim() || null) : undefined,
     serviceId: data.serviceId || null,
     professionalId: data.professionalId || null,
     scheduledAt: scheduledDate,
     status: data.status || 'CONFIRMED',
+    ...(confirmationStatus ? { confirmationStatus } : {}),
+    ...(source ? { source } : {}),
     variantLabel: data.variantLabel || null,
     agreedPrice,
     agreedDuration,
@@ -614,10 +874,19 @@ async function createOrUpdateAppointment(tenantId, data) {
     notes: data.notes || null
   };
 
+  Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k]);
+
   let saved;
   if (data.id) {
+    const owned = await prisma.appointment.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Agendamento não encontrado ou sem permissão para este estabelecimento.');
+    }
     saved = await prisma.appointment.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: payload,
       include: { service: true, professional: true }
     });
@@ -625,6 +894,8 @@ async function createOrUpdateAppointment(tenantId, data) {
     saved = await prisma.appointment.create({
       data: {
         tenantId,
+        confirmationStatus: confirmationStatus || 'PENDING',
+        source: source || 'PANEL',
         ...payload
       },
       include: { service: true, professional: true }
@@ -683,8 +954,15 @@ async function listDocuments(tenantId) {
 
 async function createOrUpdateDocument(tenantId, data) {
   if (data.id) {
+    const owned = await prisma.documentSubmission.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Documento não encontrado ou sem permissão para este estabelecimento.');
+    }
     return prisma.documentSubmission.update({
-      where: { id: data.id },
+      where: { id: owned.id },
       data: {
         title: data.title,
         docType: data.docType || 'BOLETO',
@@ -801,6 +1079,9 @@ module.exports = {
   listProfessionals,
   createOrUpdateProfessional,
   deleteProfessional,
+  listClients,
+  createOrUpdateClient,
+  deleteClient,
   listServices,
   createOrUpdateService,
   deleteService,

@@ -58,9 +58,12 @@ model Tenant {
   appointments     Appointment[]
   documents        DocumentSubmission[]
   contacts         WhatsAppContact[]
+  clients          Client[]
   promotions       Promotion[]
   quickReplies     QuickReply[]
   demandTrackers   DemandTracker[]
+  linkHubPage      LinkHubPage?
+  linkHubEvents    LinkHubEvent[]
 }
 
 model TenantWhatsAppSession {
@@ -185,6 +188,7 @@ model ServiceItem {
   category             String?
   imageUrl             String?       // Foto demonstrativa do serviço
   videoUrl             String?       // Vídeo demonstrativo para o bot enviar no WhatsApp
+  mediaGallery         String?       // JSON array de URLs extras de fotos/vídeos do serviço
   variants             String?       // JSON array: [{"label":"Porte P","durationMinutes":45,"price":55}]
   availableLocationIds String?       // JSON array de IDs das unidades onde está disponível (null = todas)
   returnCycleDays      Int?          // Ciclo de retorno sugerido em dias (ex: 15, 30, 180)
@@ -198,29 +202,37 @@ model ServiceItem {
 }
 
 model Appointment {
-  id               String        @id @default(uuid())
-  tenantId         String
-  tenant           Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  serviceId        String?
-  service          ServiceItem?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  professionalId   String?
-  professional     Professional? @relation(fields: [professionalId], references: [id], onDelete: SetNull)
-  customerName     String
-  customerPhone    String
-  scheduledAt      DateTime
-  status           String        @default("CONFIRMED") // "CONFIRMED" | "IN_PROGRESS" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED"
-  variantLabel     String?       // ex: "Porte G (acima de 25kg)"
-  agreedPrice      Float?        // Valor acordado conforme variação/porte
-  agreedDuration   Int?          // Duração acordada em minutos
-  checkinChecklist String?       // JSON array de itens conferidos na entrada + vistoria
-  returnDueAt      DateTime?     // Data programada para lembrete de retorno
-  returnNotified   Boolean       @default(false)
-  notes            String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  id                    String        @id @default(uuid())
+  tenantId              String
+  tenant                Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  serviceId             String?
+  service               ServiceItem?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  professionalId        String?
+  professional          Professional? @relation(fields: [professionalId], references: [id], onDelete: SetNull)
+  title                 String?       // Título livre do compromisso/serviço (ex: "Desentupimento pia cozinha")
+  address               String?       // Local/endereço do serviço (visitas externas, obras, atendimento domiciliar)
+  customerName          String
+  customerPhone         String
+  scheduledAt           DateTime
+  status                String        @default("CONFIRMED") // "CONFIRMED" | "IN_PROGRESS" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED"
+  confirmationStatus    String        @default("PENDING") // "PENDING" | "AWAITING_REPLY" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE"
+  confirmationSentAt    DateTime?     // Momento do disparo da pergunta de confirmação no WhatsApp
+  confirmedAt           DateTime?     // Momento em que o cliente respondeu Sim/Não
+  confirmationReplyText String?       // Trecho da resposta recebida do cliente
+  source                String        @default("PANEL") // "PANEL" | "WHATSAPP_BOT" | "WHATSAPP_CMD"
+  variantLabel          String?       // ex: "Porte G (acima de 25kg)"
+  agreedPrice           Float?        // Valor acordado conforme variação/porte
+  agreedDuration        Int?          // Duração acordada em minutos
+  checkinChecklist      String?       // JSON array de itens conferidos na entrada + vistoria
+  returnDueAt           DateTime?     // Data programada para lembrete de retorno
+  returnNotified        Boolean       @default(false)
+  notes                 String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
 
   @@index([tenantId, scheduledAt])
   @@index([tenantId, customerPhone])
+  @@index([tenantId, confirmationStatus])
 }
 
 model DocumentSubmission {
@@ -256,20 +268,22 @@ model AuthSlide {
 }
 
 model WhatsAppContact {
-  id            String    @id @default(uuid())
-  tenantId      String
-  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  phone         String
-  name          String?
-  pushName      String?
-  avatarUrl     String?   // URL da foto de perfil do WhatsApp
-  aiBlocked     Boolean   @default(false) // Se true, a IA ignora mensagens deste contato
-  tags          String?   // JSON array de etiquetas: ["VIP", "Fornecedor", "Família"]
-  notes         String?
-  source        String    @default("whatsapp") // "whatsapp" | "evolution_sync" | "manual" | "csv"
-  lastMessageAt DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                  String    @id @default(uuid())
+  tenantId            String
+  tenant              Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  phone               String
+  name                String?
+  pushName            String?
+  avatarUrl           String?   // URL da foto de perfil do WhatsApp
+  aiBlocked           Boolean   @default(false) // Se true, a IA ignora mensagens deste contato
+  canUseAgendaCommand Boolean   @default(false) // Se true, o contato pode usar !agenda no WhatsApp para marcar serviços
+  contactRole         String    @default("CUSTOMER") // "CUSTOMER" | "STAFF"
+  tags                String?   // JSON array de etiquetas: ["VIP", "Fornecedor", "Família"]
+  notes               String?
+  source              String    @default("whatsapp") // "whatsapp" | "evolution_sync" | "manual" | "csv"
+  lastMessageAt       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@unique([tenantId, phone])
   @@index([tenantId, aiBlocked])
@@ -332,3 +346,123 @@ model DemandTracker {
   @@index([tenantId, searchCount])
 }
 
+model SystemNotification {
+  id             String             @id @default(uuid())
+  title          String
+  message        String
+  category       String             @default("NEWS") // "NEWS" | "ALERT" | "MAINTENANCE" | "TIP"
+  targetTenantId String?            // null = todos os clientes (broadcast global)
+  adminOnly      Boolean            @default(false) // true = visível apenas para SUPER_ADMIN (ex: novos leads)
+  linkTab        String?            // Aba opcional para abrir ao clicar (ex: "whatsapp_sync", "ai_settings")
+  createdById    String?
+  createdByName  String?
+  active         Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  reads          NotificationRead[]
+
+  @@index([active, createdAt])
+  @@index([targetTenantId])
+}
+
+model ServiceLead {
+  id            String   @id @default(uuid())
+  name          String
+  company       String?
+  niche         String
+  interests     String   // JSON array de serviços selecionados
+  otherInterest String?
+  phone         String
+  email         String
+  message       String?
+  status        String   @default("NEW") // "NEW" | "CONTACTED" | "CLOSED"
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model NotificationRead {
+  id             String             @id @default(uuid())
+  notificationId String
+  notification   SystemNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  readAt         DateTime           @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId])
+}
+
+
+
+
+model Client {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document           String?  // CPF ou CNPJ
+  legalName          String?  // Razão Social
+  tradeName          String   // Nome Fantasia ou Nome do Cliente
+  representativeName String?  // Nome do Representante / Contato principal
+  address            String?  // Endereço completo
+  phone              String?  // Telefone / WhatsApp
+  email              String?  // E-mail
+  avatarUrl          String?  // Foto de perfil (vinculada do WhatsApp ou manual)
+  whatsappLinked     Boolean  @default(false) // Indica se está vinculado a um contato do WhatsApp
+  linkedContactPhone String?  // Telefone normalizado do contato WhatsApp vinculado
+  customAvatar       Boolean  @default(false) // True quando o usuário subiu foto manual personalizada
+  notes              String?  // Observações gerais
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, phone])
+  @@index([tenantId, document])
+}
+
+model LinkHubPage {
+  id                 String         @id @default(uuid())
+  tenantId           String         @unique
+  tenant             Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug               String         @unique // Rota pública: /<slug>/links e /neo/<slug>/links
+  customDomain       String?        @unique // Domínio próprio opcional: ex. "brasaemalte.com.br"
+  customDomainStatus String         @default("NONE") // "NONE" | "PENDING_DNS" | "ACTIVE"
+  title              String
+  subtitle           String?
+  logoText           String?
+  avatarUrl          String?
+  themeJson          String         // JSON da paleta própria da marca
+  blocksJson         String         // JSON modular de blocos (hero_carousel, coupon_ticket, featured_card, bento_grid, action_links, hours, social)
+  hideNeoBranding    Boolean        @default(false)
+  active             Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  events             LinkHubEvent[]
+
+  @@index([slug])
+  @@index([customDomain])
+}
+
+model LinkHubEvent {
+  id            String      @id @default(uuid())
+  pageId        String
+  page          LinkHubPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  tenantId      String
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  eventType     String      // "VIEW" | "CLICK" | "COUPON_COPY" | "DURATION"
+  blockId       String?
+  blockLabel    String?
+  targetUrl     String?
+  visitorHash   String      // SHA-256 anônimo (LGPD) para visitantes únicos
+  referrer      String?
+  sourceChannel String      @default("direct") // "instagram" | "whatsapp" | "google" | "tiktok" | "direct" | "other"
+  deviceType    String      @default("MOBILE_ANDROID") // "MOBILE_IOS" | "MOBILE_ANDROID" | "DESKTOP"
+  durationMs    Int?
+  createdAt     DateTime    @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([pageId, eventType, createdAt])
+  @@index([pageId, blockId])
+}

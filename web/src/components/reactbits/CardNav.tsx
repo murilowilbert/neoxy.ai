@@ -248,9 +248,10 @@ const CardNav = ({
     ...palette,
     '--cn-max': `${maxWidth}px`,
     '--cn-bar': '64px',
-    '--cn-inset': '8px',
-    '--cn-gap': '8px',
+    '--cn-inset': '10px',
+    '--cn-gap': '10px',
     '--cn-radius': '32px',
+    '--cn-open-radius': '28px',
     '--cn-logo': '22px',
     '--cn-card': `${cardHeight}px`
   };
@@ -286,7 +287,11 @@ const CardNav = ({
     const render = () => {
       const s = settingsRef.current;
       state.bar = parseFloat(getComputedStyle(panel).getPropertyValue('--cn-bar')) || 64;
+      const pClamped = clamp(state.p, 0, 1.05);
       panel.style.height = `${state.bar + Math.max(0, state.p) * state.height}px`;
+      // Interpolação contínua e concêntrica do border-radius sincronizada com a mola (32px -> 28px)
+      const smoothRadius = 32 - clamp(pClamped, 0, 1) * 4;
+      panel.style.borderRadius = `${smoothRadius.toFixed(2)}px`;
       const cards = cardRefs.current.filter((card): card is HTMLDivElement => card !== null);
       const count = cards.length;
       const lag = count > 1 ? Math.min(s.stagger, 0.7 / (count - 1)) : 0;
@@ -303,7 +308,7 @@ const CardNav = ({
           card.style.opacity = `${e}`;
           card.style.filter = e < 0.999 ? `blur(${(1 - e) * 6}px)` : '';
         } else {
-          card.style.transform = `translateY(${(1 - e) * 26}px) scale(${0.97 + 0.03 * e})`;
+          card.style.transform = `translateY(${(1 - e) * 18}px) scale(${0.98 + 0.02 * e})`;
           card.style.opacity = `${e}`;
           card.style.filter = '';
         }
@@ -499,33 +504,41 @@ const CardNav = ({
     >
       <nav ref={panelRef} className={PANEL} aria-label={ariaLabel}>
         <div ref={barRef} className={BAR}>
-          <button
-            ref={menuRef}
-            type="button"
-            className={MENU}
-            data-icon-only={menuLabel ? undefined : ''}
-            aria-expanded={open}
-            aria-controls={contentId}
-            aria-label={menuLabel ? undefined : open ? menuCloseText : menuOpenText}
-            onClick={() => setOpen(!open)}
-          >
-            <span className={BURGER} aria-hidden="true">
-              <span className={LINE_TOP} />
-              <span className={LINE_BOTTOM} />
-            </span>
-            {menuLabel && (
-              <span className={MENU_LABEL}>
-                <span className={WORD_OPEN} aria-hidden={open}>
-                  {menuOpenText}
-                </span>
-                <span className={WORD_CLOSE} aria-hidden={!open}>
-                  {menuCloseText}
-                </span>
+          <div className="card-nav__left">
+            <button
+              ref={menuRef}
+              type="button"
+              className={MENU}
+              data-icon-only={menuLabel && !narrow ? undefined : ''}
+              aria-expanded={open}
+              aria-controls={contentId}
+              aria-label={open ? menuCloseText : menuOpenText}
+              onClick={() => setOpen(!open)}
+            >
+              <span className={BURGER} aria-hidden="true">
+                <span className={LINE_TOP} />
+                <span className={LINE_BOTTOM} />
               </span>
-            )}
-          </button>
+              {menuLabel && (
+                <span className={MENU_LABEL}>
+                  <span className={WORD_OPEN} aria-hidden={open}>
+                    {menuOpenText}
+                  </span>
+                  <span className={WORD_CLOSE} aria-hidden={!open}>
+                    {menuCloseText}
+                  </span>
+                </span>
+              )}
+            </button>
 
-          {logo && (
+            {logo && narrow && (
+              <LinkComponent href={logoHref} className={LOGO} aria-label={logoAlt}>
+                {typeof logo === 'string' ? <img src={logo} alt="" draggable={false} /> : logo}
+              </LinkComponent>
+            )}
+          </div>
+
+          {logo && !narrow && (
             <LinkComponent href={logoHref} className={LOGO} aria-label={logoAlt}>
               {typeof logo === 'string' ? <img src={logo} alt="" draggable={false} /> : logo}
             </LinkComponent>

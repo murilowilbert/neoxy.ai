@@ -1,0 +1,1086 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  MapPin,
+  Plus,
+  Search,
+  Send,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  HelpCircle,
+  Edit3,
+  Trash2,
+  FileDown,
+  Users,
+  List,
+  CalendarDays,
+  MessageSquare,
+  Phone
+} from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+import JellyRadio from '../reactbits/JellyRadio';
+
+export interface AgendaFeaturesConfig {
+  manualAgenda: boolean;
+  autoConfirmation: boolean;
+  clientSelfBooking: boolean;
+  whatsappCommand: boolean;
+  confirmationLeadHours: number;
+}
+
+export interface AgendaAppointmentItem {
+  id: string;
+  title?: string | null;
+  address?: string | null;
+  customerName: string;
+  customerPhone: string;
+  serviceId?: string | null;
+  professionalId?: string | null;
+  scheduledAt: string;
+  status: string;
+  confirmationStatus?: string | null;
+  confirmationSentAt?: string | null;
+  confirmedAt?: string | null;
+  confirmationReplyText?: string | null;
+  source?: string | null;
+  variantLabel?: string | null;
+  agreedPrice?: number | null;
+  agreedDuration?: number | null;
+  notes?: string | null;
+  checkinChecklist?: string[];
+  service?: {
+    id: string;
+    name: string;
+    price?: number;
+    durationMinutes?: number;
+  } | null;
+  professional?: {
+    id: string;
+    name: string;
+    commissionPct?: number;
+  } | null;
+}
+
+interface AgendaViewTabProps {
+  tenantSlug: string;
+  appointments: AgendaAppointmentItem[];
+  agendaFeatures: AgendaFeaturesConfig;
+  loading: boolean;
+  onRefresh: () => Promise<void>;
+  onCreateNew: (presetDateIso?: string) => void;
+  onEdit: (appt: AgendaAppointmentItem) => void;
+  onDelete: (appt: AgendaAppointmentItem) => void;
+  onVoucher: (appt: AgendaAppointmentItem) => void;
+  onAdvanceStage: (appt: AgendaAppointmentItem, targetStatus?: string) => void;
+  onOpenContacts: () => void;
+  onNotify: (msg: string) => void;
+}
+
+type ConfirmationFilter = 'ALL' | 'CONFIRMED' | 'AWAITING_REPLY' | 'DECLINED' | 'PENDING_OR_NONE';
+
+const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const MONTH_NAMES = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro'
+];
+
+function toLocalDateKey(d: Date | string): string {
+  const dt = typeof d === 'string' ? new Date(d) : d;
+  if (Number.isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatTime(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '--:--';
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDateShort(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '--/--';
+  return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getConfirmationMeta(status?: string | null) {
+  const s = String(status || 'PENDING').toUpperCase();
+  if (s === 'CONFIRMED') {
+    return {
+      key: 'CONFIRMED',
+      label: 'Confirmado',
+      shortLabel: 'Confirmado',
+      dotClass: 'bg-emerald-500',
+      badgeClass:
+        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+      Icon: CheckCircle2
+    };
+  }
+  if (s === 'AWAITING_REPLY') {
+    return {
+      key: 'AWAITING_REPLY',
+      label: 'Aguardando resposta',
+      shortLabel: 'Aguardando',
+      dotClass: 'bg-amber-500',
+      badgeClass:
+        'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30',
+      Icon: Clock
+    };
+  }
+  if (s === 'DECLINED') {
+    return {
+      key: 'DECLINED',
+      label: 'Desconfirmado',
+      shortLabel: 'Desconfirmado',
+      dotClass: 'bg-rose-500',
+      badgeClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
+      Icon: XCircle
+    };
+  }
+  if (s === 'NO_RESPONSE') {
+    return {
+      key: 'NO_RESPONSE',
+      label: 'Sem resposta',
+      shortLabel: 'Sem resposta',
+      dotClass: 'bg-orange-500',
+      badgeClass:
+        'bg-orange-500/12 text-orange-700 dark:text-orange-300 border-orange-500/30',
+      Icon: AlertCircle
+    };
+  }
+  return {
+    key: 'PENDING',
+    label: 'Aguardando envio',
+    shortLabel: 'Pendente',
+    dotClass: 'bg-zinc-400 dark:bg-zinc-500',
+    badgeClass:
+      'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]',
+    Icon: HelpCircle
+  };
+}
+
+function getSourceLabel(source?: string | null) {
+  const s = String(source || 'PANEL').toUpperCase();
+  if (s === 'WHATSAPP_CMD') return '!agenda WhatsApp';
+  if (s === 'WHATSAPP_BOT') return 'Autoagendamento IA';
+  return 'Painel';
+}
+
+export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
+  tenantSlug,
+  appointments,
+  agendaFeatures,
+  loading,
+  onRefresh,
+  onCreateNew,
+  onEdit,
+  onDelete,
+  onVoucher,
+  onAdvanceStage,
+  onOpenContacts,
+  onNotify
+}) => {
+  const today = useMemo(() => new Date(), []);
+  const todayKey = useMemo(() => toLocalDateKey(today), [today]);
+
+  const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
+  const [statusFilter, setStatusFilter] = useState<ConfirmationFilter>('ALL');
+  const [search, setSearch] = useState('');
+
+  const [monthCursor, setMonthCursor] = useState<Date>(
+    () => new Date(today.getFullYear(), today.getMonth(), 1)
+  );
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(todayKey);
+  const [calendarScope, setCalendarScope] = useState<'day' | 'upcoming'>('upcoming');
+
+  const [sendingConfId, setSendingConfId] = useState<string | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+
+  // Contadores por status de confirmação
+  const counts = useMemo(() => {
+    let confirmed = 0;
+    let awaiting = 0;
+    let declined = 0;
+    let pendingOrNone = 0;
+    for (const a of appointments) {
+      const s = String(a.confirmationStatus || 'PENDING').toUpperCase();
+      if (s === 'CONFIRMED') confirmed++;
+      else if (s === 'AWAITING_REPLY') awaiting++;
+      else if (s === 'DECLINED') declined++;
+      else pendingOrNone++;
+    }
+    return {
+      all: appointments.length,
+      confirmed,
+      awaiting,
+      declined,
+      pendingOrNone
+    };
+  }, [appointments]);
+
+  // Lista filtrada por busca + status
+  const filteredAppointments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return appointments
+      .filter((a) => {
+        const s = String(a.confirmationStatus || 'PENDING').toUpperCase();
+        if (statusFilter === 'CONFIRMED' && s !== 'CONFIRMED') return false;
+        if (statusFilter === 'AWAITING_REPLY' && s !== 'AWAITING_REPLY') return false;
+        if (statusFilter === 'DECLINED' && s !== 'DECLINED') return false;
+        if (statusFilter === 'PENDING_OR_NONE' && s !== 'PENDING' && s !== 'NO_RESPONSE') {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          String(a.customerName || '').toLowerCase().includes(q) ||
+          String(a.customerPhone || '').toLowerCase().includes(q) ||
+          String(a.title || '').toLowerCase().includes(q) ||
+          String(a.service?.name || '').toLowerCase().includes(q) ||
+          String(a.address || '').toLowerCase().includes(q) ||
+          String(a.notes || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+  }, [appointments, statusFilter, search]);
+
+  // Agrupamento por data (YYYY-MM-DD) para os dots no calendário
+  const byDayMap = useMemo(() => {
+    const map = new Map<string, AgendaAppointmentItem[]>();
+    for (const appt of filteredAppointments) {
+      const key = toLocalDateKey(appt.scheduledAt);
+      if (!key) continue;
+      const arr = map.get(key) || [];
+      arr.push(appt);
+      map.set(key, arr);
+    }
+    return map;
+  }, [filteredAppointments]);
+
+  // Células do calendário mensal (Desktop)
+  const monthCells = useMemo(() => {
+    const year = monthCursor.getFullYear();
+    const month = monthCursor.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ key: string; date: Date; inMonth: boolean }> = [];
+
+    for (let i = firstWeekday - 1; i >= 0; i--) {
+      const d = new Date(year, month, -i);
+      cells.push({ key: toLocalDateKey(d), date: d, inMonth: false });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(year, month, day);
+      cells.push({ key: toLocalDateKey(d), date: d, inMonth: true });
+    }
+    while (cells.length % 7 !== 0) {
+      const nextOffset = cells.length - (firstWeekday + daysInMonth) + 1;
+      const d = new Date(year, month + 1, nextOffset);
+      cells.push({ key: toLocalDateKey(d), date: d, inMonth: false });
+    }
+    return cells;
+  }, [monthCursor]);
+
+  // Faixa de 14 dias deslizável no Mobile
+  const mobileDayStrip = useMemo(() => {
+    const list: Array<{ key: string; date: Date; weekday: string; dayNum: number }> = [];
+    for (let offset = -2; offset <= 11; offset++) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+      list.push({
+        key: toLocalDateKey(d),
+        date: d,
+        weekday: WEEKDAY_SHORT[d.getDay()],
+        dayNum: d.getDate()
+      });
+    }
+    return list;
+  }, [today]);
+
+  const calendarDisplayedAppointments = useMemo(() => {
+    if (calendarScope === 'day') {
+      return byDayMap.get(selectedDayKey) || [];
+    }
+    return filteredAppointments;
+  }, [calendarScope, selectedDayKey, byDayMap, filteredAppointments]);
+
+  async function handleSendConfirmation(appt: AgendaAppointmentItem) {
+    if (!appt.customerPhone) {
+      onNotify('Cadastre o telefone WhatsApp deste cliente para enviar a confirmação.');
+      return;
+    }
+    setSendingConfId(appt.id);
+    try {
+      const res = await apiFetch(
+        `/api/tenants/${tenantSlug}/appointments/${appt.id}/send-confirmation`,
+        { method: 'POST' }
+      );
+      await onRefresh();
+      onNotify(
+        res.deliveredViaWhatsApp
+          ? `Pedido de confirmação enviado no WhatsApp de ${appt.customerName}.`
+          : `Confirmação registrada no histórico de ${appt.customerName} (aguardando resposta Sim/Não).`
+      );
+    } catch (err: any) {
+      onNotify(err.message || 'Erro ao enviar confirmação.');
+    } finally {
+      setSendingConfId(null);
+    }
+  }
+
+  async function handleQuickConfirmationStatus(
+    appt: AgendaAppointmentItem,
+    nextStatus: 'CONFIRMED' | 'DECLINED' | 'NO_RESPONSE'
+  ) {
+    setUpdatingStatusId(appt.id);
+    try {
+      await apiFetch(
+        `/api/tenants/${tenantSlug}/appointments/${appt.id}/confirmation-status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ confirmationStatus: nextStatus })
+        }
+      );
+      await onRefresh();
+      const label =
+        nextStatus === 'CONFIRMED'
+          ? 'Confirmado'
+          : nextStatus === 'DECLINED'
+          ? 'Desconfirmado'
+          : 'Sem resposta';
+      onNotify(`Status de ${appt.customerName} atualizado para "${label}".`);
+    } catch (err: any) {
+      onNotify(err.message || 'Erro ao atualizar status.');
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  }
+
+  function renderAppointmentCard(appt: AgendaAppointmentItem) {
+    const conf = getConfirmationMeta(appt.confirmationStatus);
+    const ConfIcon = conf.Icon;
+    const duration = Number(appt.agreedDuration || appt.service?.durationMinutes || 60);
+    const serviceLabel = appt.title || appt.service?.name || 'Serviço agendado';
+    const isSending = sendingConfId === appt.id;
+    const isUpdating = updatingStatusId === appt.id;
+
+    return (
+      <div
+        key={appt.id}
+        data-testid={`agenda-card-${appt.id}`}
+        className="nx-card-interactive !rounded-2xl overflow-hidden flex flex-col justify-between"
+      >
+        <div className="p-4 sm:p-5 space-y-3">
+          {/* Linha superior: Data/Hora + Badge de Confirmação WhatsApp */}
+          <div className="flex items-start justify-between gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2">
+              <div className="px-2.5 py-1 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs font-bold text-[var(--nx-text)] tabular-data inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                <span>
+                  {formatDateShort(appt.scheduledAt)} · {formatTime(appt.scheduledAt)}
+                </span>
+                <span className="text-[10.5px] font-medium text-[var(--nx-muted)]">
+                  ({duration}m)
+                </span>
+              </div>
+
+              <span className="px-2 py-0.5 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[10px] font-semibold text-[var(--nx-muted)]">
+                {getSourceLabel(appt.source)}
+              </span>
+            </div>
+
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${conf.badgeClass}`}
+            >
+              <ConfIcon className="w-3.5 h-3.5 shrink-0" />
+              {conf.label}
+            </span>
+          </div>
+
+          {/* Título do serviço + Cliente */}
+          <div>
+            <h4 className="text-[15px] font-bold text-[var(--nx-text)] leading-snug">
+              {serviceLabel}
+            </h4>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--nx-muted)]">
+              <span className="font-semibold text-[var(--nx-text)]">{appt.customerName}</span>
+              {appt.customerPhone && (
+                <span className="inline-flex items-center gap-1 tabular-data">
+                  <Phone className="w-3 h-3 text-[var(--nx-subtle)]" />
+                  {appt.customerPhone}
+                </span>
+              )}
+              {appt.professional?.name && (
+                <span className="inline-flex items-center gap-1">
+                  <Users className="w-3 h-3 text-[var(--nx-primary)]" />
+                  {appt.professional.name}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Endereço / Local */}
+          {appt.address && (
+            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] text-xs text-[var(--nx-text)]">
+              <MapPin className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0 mt-0.5" />
+              <span className="leading-snug">{appt.address}</span>
+            </div>
+          )}
+
+          {/* Resposta real recebida do cliente no WhatsApp */}
+          {appt.confirmationReplyText && (
+            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[11.5px] text-[var(--nx-muted)]">
+              <MessageSquare className="w-3.5 h-3.5 text-[var(--nx-text)] shrink-0 mt-0.5" />
+              <span>
+                Resposta no WhatsApp:{' '}
+                <strong className="text-[var(--nx-text)]">
+                  "{appt.confirmationReplyText}"
+                </strong>
+              </span>
+            </div>
+          )}
+
+          {appt.notes && (
+            <p className="text-xs text-[var(--nx-muted)] line-clamp-2">{appt.notes}</p>
+          )}
+        </div>
+
+        {/* Barra de ações (1 linha limpa e equilibrada no Mobile e Desktop) */}
+        <div className="px-3.5 sm:px-5 py-3 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/70 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {agendaFeatures.autoConfirmation && (
+              <button
+                type="button"
+                disabled={isSending || !appt.customerPhone}
+                onClick={() => handleSendConfirmation(appt)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-xl bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity active:scale-[0.98] whitespace-nowrap shrink-0"
+                title={
+                  appt.customerPhone
+                    ? 'Enviar mensagem pedindo confirmação (Sim/Não) no WhatsApp'
+                    : 'Sem telefone cadastrado'
+                }
+              >
+                <Send className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">
+                  {isSending
+                    ? '...'
+                    : appt.confirmationStatus === 'AWAITING_REPLY'
+                    ? 'Reenviar'
+                    : 'Enviar'}
+                </span>
+                <span className="hidden sm:inline">
+                  {isSending
+                    ? 'Enviando...'
+                    : appt.confirmationStatus === 'AWAITING_REPLY'
+                    ? 'Reenviar WhatsApp'
+                    : 'Confirmar no WhatsApp'}
+                </span>
+              </button>
+            )}
+
+            {conf.key !== 'CONFIRMED' && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => handleQuickConfirmationStatus(appt, 'CONFIRMED')}
+                className="inline-flex items-center justify-center gap-1 h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/20 transition-colors shrink-0"
+                title="Marcar manualmente como confirmado"
+                aria-label="Marcar como confirmado"
+              >
+                <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                <span className="hidden sm:inline">Confirmar</span>
+              </button>
+            )}
+
+            {conf.key !== 'DECLINED' && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => handleQuickConfirmationStatus(appt, 'DECLINED')}
+                className="inline-flex items-center justify-center h-9 w-9 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-500/20 transition-colors shrink-0"
+                title="Marcar como desconfirmado"
+                aria-label="Marcar como desconfirmado"
+              >
+                <XCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onVoucher(appt)}
+              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors"
+              title="Voucher / Comprovante"
+              aria-label="Voucher"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onEdit(appt)}
+              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors"
+              title="Editar compromisso"
+              aria-label="Editar compromisso"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(appt)}
+              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-error)] flex items-center justify-center transition-colors"
+              title="Excluir compromisso"
+              aria-label="Excluir compromisso"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up" data-testid="agenda-view-tab">
+      {/* Cabeçalho principal */}
+      <div className="nx-spotlight-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                  agendaFeatures.clientSelfBooking
+                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                    : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                }`}
+              >
+                {agendaFeatures.clientSelfBooking
+                  ? 'Autoagendamento IA Ativo'
+                  : 'Agenda Gerenciada pela Equipe'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--nx-muted)]">
+              {agendaFeatures.autoConfirmation
+                ? `Confirmação automática no WhatsApp ${agendaFeatures.confirmationLeadHours}h antes do serviço com alertas no sino.`
+                : 'Organize compromissos, horários e acompanhe cada atendimento.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <JellyRadio
+              ariaLabel="Modo de visualização da agenda"
+              size="sm"
+              radius={10}
+              gap={4}
+              swell={0.08}
+              barge={2}
+              shrink={0.02}
+              value={viewMode}
+              onChange={(v) => setViewMode(v as 'calendar' | 'table')}
+              items={[
+                {
+                  value: 'calendar',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarDays className="w-3.5 h-3.5" />
+                      Calendário
+                    </span>
+                  )
+                },
+                {
+                  value: 'table',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <List className="w-3.5 h-3.5" />
+                      Tabela
+                    </span>
+                  )
+                }
+              ]}
+            />
+
+            <button
+              type="button"
+              onClick={() => onCreateNew(selectedDayKey)}
+              className="nx-btn-primary h-11 sm:h-10 px-4 text-xs flex-1 sm:flex-none justify-center"
+              data-testid="agenda-new-btn"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Novo Serviço</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Busca + Filtros de status de confirmação (espaçamento equilibrado sem esmagar a busca) */}
+        <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+          <div className="relative w-full xl:w-[300px] xl:shrink-0">
+            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              inputMode="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar cliente, endereço ou telefone..."
+              className="nx-search-input w-full"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1">
+            {[
+              { key: 'ALL' as const, label: 'Todos', count: counts.all, dot: 'bg-zinc-400' },
+              {
+                key: 'CONFIRMED' as const,
+                label: 'Confirmados',
+                count: counts.confirmed,
+                dot: 'bg-emerald-500'
+              },
+              {
+                key: 'AWAITING_REPLY' as const,
+                label: 'Aguardando',
+                count: counts.awaiting,
+                dot: 'bg-amber-500'
+              },
+              {
+                key: 'DECLINED' as const,
+                label: 'Desconfirmados',
+                count: counts.declined,
+                dot: 'bg-rose-500'
+              },
+              {
+                key: 'PENDING_OR_NONE' as const,
+                label: 'Sem resposta',
+                count: counts.pendingOrNone,
+                dot: 'bg-orange-500'
+              }
+            ].map((pill) => {
+              const active = statusFilter === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.key)}
+                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold border whitespace-nowrap transition-colors shrink-0 ${
+                    active
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${pill.dot}`} />
+                  <span>{pill.label}</span>
+                  <span className="tabular-data opacity-80">({pill.count})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* VISÃO 1: CALENDÁRIO + TIMELINE DO DIA */}
+      {viewMode === 'calendar' && (
+        <div className="space-y-4">
+          {/* Mobile (< md): Faixa horizontal de dias deslizável */}
+          <div className="md:hidden space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-bold text-[var(--nx-text)]">
+                {calendarScope === 'upcoming'
+                  ? `Todos os compromissos (${filteredAppointments.length})`
+                  : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
+                }
+                className="text-xs font-semibold text-[var(--nx-primary)]"
+              >
+                {calendarScope === 'upcoming' ? 'Filtrar por dia' : 'Ver todos'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+              {mobileDayStrip.map((d) => {
+                const dayAppts = byDayMap.get(d.key) || [];
+                const isSelected = calendarScope === 'day' && selectedDayKey === d.key;
+                const isToday = d.key === todayKey;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDayKey(d.key);
+                      setCalendarScope('day');
+                    }}
+                    className={`min-w-[56px] min-h-[66px] px-2 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 shrink-0 transition-all active:scale-95 ${
+                      isSelected
+                        ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                        : isToday
+                        ? 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-primary)]'
+                        : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                    }`}
+                  >
+                    <span className="text-[10px] font-semibold uppercase opacity-75">
+                      {d.weekday}
+                    </span>
+                    <span className="text-base font-bold tabular-data leading-none">
+                      {d.dayNum}
+                    </span>
+                    <div className="flex items-center gap-0.5 h-2">
+                      {dayAppts.slice(0, 3).map((a) => (
+                        <span
+                          key={a.id}
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            getConfirmationMeta(a.confirmationStatus).dotClass
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Grid Desktop (Calendário mensal à esquerda + Lista do dia à direita) */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+            {/* Calendário Mensal (Desktop md+) */}
+            <div className="hidden md:block md:col-span-5 nx-spotlight-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-bold text-[var(--nx-text)]">
+                  {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
+                      setSelectedDayKey(todayKey);
+                      setCalendarScope('day');
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
+                  >
+                    Hoje
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMonthCursor(
+                        new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1)
+                      )
+                    }
+                    className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center hover:border-[var(--nx-primary)]"
+                    aria-label="Mês anterior"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMonthCursor(
+                        new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1)
+                      )
+                    }
+                    className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center hover:border-[var(--nx-primary)]"
+                    aria-label="Próximo mês"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {WEEKDAY_SHORT.map((wd) => (
+                  <div
+                    key={wd}
+                    className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--nx-subtle)] py-1"
+                  >
+                    {wd}
+                  </div>
+                ))}
+
+                {monthCells.map((cell) => {
+                  const dayAppts = byDayMap.get(cell.key) || [];
+                  const isSelected = calendarScope === 'day' && selectedDayKey === cell.key;
+                  const isToday = cell.key === todayKey;
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDayKey(cell.key);
+                        setCalendarScope('day');
+                      }}
+                      className={`h-11 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
+                        isSelected
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] font-bold'
+                          : isToday
+                          ? 'bg-[var(--nx-primary-soft)] text-[var(--nx-text)] border-[var(--nx-primary)] font-bold'
+                          : cell.inMonth
+                          ? 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-transparent hover:border-[var(--nx-border-strong)]'
+                          : 'bg-transparent text-[var(--nx-subtle)] opacity-45 border-transparent'
+                      }`}
+                    >
+                      <span className="text-xs tabular-data leading-none">
+                        {cell.date.getDate()}
+                      </span>
+                      <div className="flex items-center gap-0.5 h-1.5">
+                        {dayAppts.slice(0, 3).map((a) => (
+                          <span
+                            key={a.id}
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              getConfirmationMeta(a.confirmationStatus).dotClass
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Legenda de cores */}
+              <div className="pt-3 border-t border-[var(--nx-border)] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[var(--nx-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Confirmado
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  Aguardando
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  Desconfirmado
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
+                  Pendente
+                </span>
+              </div>
+            </div>
+
+            {/* Stream de compromissos (Desktop direita + Mobile completo) */}
+            <div className="md:col-span-7 space-y-4">
+              <div className="hidden md:flex items-center justify-between px-0.5">
+                <div className="text-sm font-bold text-[var(--nx-text)]">
+                  {calendarScope === 'upcoming'
+                    ? `Todos os compromissos (${calendarDisplayedAppointments.length})`
+                    : `Compromissos de ${selectedDayKey.split('-').reverse().join('/')} (${calendarDisplayedAppointments.length})`}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
+                    }
+                    className="px-3 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
+                  >
+                    {calendarScope === 'upcoming' ? 'Filtrar pelo dia selecionado' : 'Mostrar todos'}
+                  </button>
+                </div>
+              </div>
+
+              {loading && calendarDisplayedAppointments.length === 0 ? (
+                <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-muted)]">
+                  Carregando agenda...
+                </div>
+              ) : calendarDisplayedAppointments.length === 0 ? (
+                <div className="nx-spotlight-card p-10 text-center space-y-3">
+                  <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-60" />
+                  <div className="text-sm font-bold text-[var(--nx-text)]">
+                    {calendarScope === 'day'
+                      ? 'Nenhum compromisso neste dia'
+                      : 'Nenhum compromisso encontrado'}
+                  </div>
+                  <p className="text-xs text-[var(--nx-muted)] max-w-sm mx-auto">
+                    {calendarScope === 'day'
+                      ? 'Selecione outro dia no calendário, clique em "Mostrar todos" ou cadastre um novo serviço.'
+                      : 'Adicione um serviço manualmente ou use o comando !agenda no WhatsApp.'}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {calendarScope === 'day' && appointments.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCalendarScope('upcoming')}
+                        className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)]"
+                      >
+                        Mostrar todos ({appointments.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onCreateNew(selectedDayKey)}
+                      className="nx-btn-primary px-4 py-2 text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Novo Serviço
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VISÃO 2: TABELA (Desktop) / LISTA COMPLETA (Mobile) */}
+      {viewMode === 'table' && (
+        <>
+          {/* Mobile cards */}
+          <div className="md:hidden space-y-3">
+            {filteredAppointments.length === 0 ? (
+              <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
+                Nenhum compromisso encontrado neste filtro.
+              </div>
+            ) : (
+              filteredAppointments.map((appt) => renderAppointmentCard(appt))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block nx-spotlight-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] text-[11px] uppercase tracking-wider">
+                    <th className="py-3 px-4 font-semibold">Data & Hora</th>
+                    <th className="py-3 px-4 font-semibold">Cliente</th>
+                    <th className="py-3 px-4 font-semibold">Serviço & Local</th>
+                    <th className="py-3 px-4 font-semibold">Confirmação WhatsApp</th>
+                    <th className="py-3 px-4 font-semibold">Origem</th>
+                    <th className="py-3 px-4 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--nx-border)]">
+                  {filteredAppointments.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-[var(--nx-subtle)]">
+                        Nenhum compromisso encontrado neste filtro.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAppointments.map((appt) => {
+                      const conf = getConfirmationMeta(appt.confirmationStatus);
+                      const ConfIcon = conf.Icon;
+                      const duration = Number(
+                        appt.agreedDuration || appt.service?.durationMinutes || 60
+                      );
+                      const serviceLabel = appt.title || appt.service?.name || 'Serviço agendado';
+                      const isSending = sendingConfId === appt.id;
+
+                      return (
+                        <tr
+                          key={appt.id}
+                          className="hover:bg-[var(--nx-surface-alt)]/50 transition-colors"
+                        >
+                          <td className="py-3.5 px-4 whitespace-nowrap tabular-data">
+                            <div className="font-bold text-[var(--nx-text)]">
+                              {formatDateShort(appt.scheduledAt)} · {formatTime(appt.scheduledAt)}
+                            </div>
+                            <div className="text-[11px] text-[var(--nx-subtle)]">
+                              {duration} min
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-[var(--nx-text)]">
+                              {appt.customerName}
+                            </div>
+                            <div className="text-[11px] text-[var(--nx-muted)] tabular-data">
+                              {appt.customerPhone || 'Sem telefone'}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 max-w-[260px]">
+                            <div className="font-semibold text-[var(--nx-text)] truncate">
+                              {serviceLabel}
+                            </div>
+                            {appt.address && (
+                              <div className="text-[11px] text-[var(--nx-muted)] truncate flex items-center gap-1 mt-0.5">
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                {appt.address}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${conf.badgeClass}`}
+                              >
+                                <ConfIcon className="w-3 h-3" />
+                                {conf.label}
+                              </span>
+                              {appt.confirmationReplyText && (
+                                <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[190px]">
+                                  "{appt.confirmationReplyText}"
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-[var(--nx-muted)]">
+                            {getSourceLabel(appt.source)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {agendaFeatures.autoConfirmation && (
+                                <button
+                                  type="button"
+                                  disabled={isSending || !appt.customerPhone}
+                                  onClick={() => handleSendConfirmation(appt)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-[11px] font-bold hover:opacity-90 disabled:opacity-40"
+                                  title="Enviar confirmação no WhatsApp"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  {isSending ? '...' : 'WhatsApp'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onEdit(appt)}
+                                className="p-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
+                                title="Editar"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDelete(appt)}
+                                className="p-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-error)]"
+                                title="Excluir"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default AgendaViewTab;

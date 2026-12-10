@@ -1,5 +1,6 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const promptFactory = require('./promptFactory');
+const { humanizeWhatsAppReply } = require('./humanizerFilter');
 const { geminiApiKey, logger } = require('../../config');
 
 class AIService {
@@ -41,7 +42,8 @@ class AIService {
     imageParts = [],
     audioParts = [],
     documentParts = [],
-    activePromotions = []
+    activePromotions = [],
+    availabilityContext = ''
   }) {
     const MAX_RETRIES = 3;
     let delay = 1500;
@@ -56,7 +58,8 @@ class AIService {
         hasAudio: audioParts.length > 0,
         hasDocuments: documentParts.length > 0
       },
-      activePromotions
+      activePromotions,
+      availabilityContext
     );
 
     const model = this.getModel(tenant);
@@ -139,7 +142,8 @@ class AIService {
         sendVcard: false,
         sendReview: false,
         poll: null,
-        docExtract: null
+        docExtract: null,
+        bookAppointment: null
       };
     }
 
@@ -199,6 +203,27 @@ class AIService {
       }
     }
 
+    // Extração estruturada de autoagendamento: [BOOK_APPOINTMENT:{...}]
+    let bookAppointment = null;
+    const bookMatch = rawText.match(/\[BOOK_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    if (bookMatch) {
+      try {
+        const parsed = JSON.parse(bookMatch[1]);
+        if (parsed && typeof parsed === 'object' && parsed.date && parsed.time) {
+          bookAppointment = {
+            customerName: parsed.customerName ? String(parsed.customerName).trim() : '',
+            serviceName: parsed.serviceName ? String(parsed.serviceName).trim() : '',
+            date: String(parsed.date).trim(),
+            time: String(parsed.time).trim(),
+            durationMinutes: parsed.durationMinutes ? Number(parsed.durationMinutes) : null,
+            address: parsed.address ? String(parsed.address).trim() : ''
+          };
+        }
+      } catch {
+        bookAppointment = null;
+      }
+    }
+
     // Extrai códigos de fotos recomendados pela IA: {{COD:12345}}
     const photoRegex = /\{\{COD:([^\}]+)\}\}/g;
     const photoCodes = [];
@@ -227,10 +252,15 @@ class AIService {
       .replace(/\[REACT:[^\]]+\]/gi, '')
       .replace(/\[POLL:[^\]]+\]/gi, '')
       .replace(/\[DOC_EXTRACT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[BOOK_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+
+    if (!isNoResponse && cleanText) {
+      cleanText = humanizeWhatsAppReply(cleanText);
+    }
 
     return {
       text: cleanText,
@@ -245,7 +275,8 @@ class AIService {
       sendVcard,
       sendReview,
       poll,
-      docExtract
+      docExtract,
+      bookAppointment
     };
   }
 }

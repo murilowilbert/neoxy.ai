@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useId } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LayoutDashboard,
   Package,
@@ -50,11 +51,16 @@ import {
   PhoneOff,
   Eye,
   MessageCircle,
-  Building2
+  Building2,
+  SlidersHorizontal,
+  Globe
 } from 'lucide-react';
 import { apiFetch, setToken } from '../lib/api';
+import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
+import NotificationsPopover from '../components/NotificationsPopover';
+import GlobalSearchPopover, { SearchableItem } from '../components/GlobalSearchPopover';
 import { MediaFieldBox } from '../components/MediaFieldBox';
 import NeoxyLogo from '../components/NeoxyLogo';
 import { OverviewAnalyticsPanel, TenantAnalytics } from '../components/dashboard/OverviewAnalyticsPanel';
@@ -75,10 +81,19 @@ import {
   WhatsAppSyncPreferences
 } from '../components/dashboard/WhatsAppSyncTab';
 import { DemandInsightsTab } from '../components/dashboard/DemandInsightsTab';
+import { AgendaViewTab, AgendaFeaturesConfig } from '../components/dashboard/AgendaViewTab';
+import { ClientsTab, ClientItem } from '../components/dashboard/ClientsTab';
+import { WebLinksTab } from '../components/dashboard/WebLinksTab';
 import { FeatureMotionTooltip, FeatureDemoId } from '../components/FeatureMotionTooltip';
-import { NumberField } from '../components/NumberField';
+import { NumberField, CompactNumberInput } from '../components/NumberField';
 import JellyRadio from '../components/reactbits/JellyRadio';
 import { CustomSelect } from '../components/CustomSelect';
+import { CustomDatePicker } from '../components/CustomDatePicker';
+import { CustomTimePicker } from '../components/CustomTimePicker';
+import {
+  WhatsAppContactsSidePanel,
+  WhatsAppPickerButton
+} from '../components/WhatsAppContactPickerPopover';
 import { CardGridSkeleton, TableSkeleton, ChatReplySkeleton } from '../components/Skeleton';
 
 interface DashboardPageProps {
@@ -100,46 +115,13 @@ interface ServiceVariant {
   price: number;
 }
 
-const DEFAULT_SERVICE_TEMPLATES: InstructionTemplate[] = [
-  {
-    id: 'tpl-1',
-    name: 'Carteira de vacinação',
-    instruction: 'Obrigatório apresentar carteira de vacinação atualizada (V8/V10 e Antirrábica) no check-in.'
-  },
-  {
-    id: 'tpl-2',
-    name: 'Tolerância 10 min',
-    instruction: 'Tolerância máxima de 10 minutos de atraso para não comprometer os próximos horários da agenda.'
-  },
-  {
-    id: 'tpl-3',
-    name: 'Sinal 30% PIX',
-    instruction: 'Procedimento mediante confirmação de sinal de 30% via PIX ou pagamento integral na recepção.'
-  },
-  {
-    id: 'tpl-4',
-    name: 'Jejum prévio 4h',
-    instruction: 'Recomendado jejum alimentar de 4 horas e hídrico de 2 horas antes do atendimento.'
-  },
-  {
-    id: 'tpl-5',
-    name: 'Avaliação de pelagem',
-    instruction: 'Valores sujeitos a confirmação presencial caso haja necessidade de desembolo técnico ou tosa higiênica extra.'
-  },
-  {
-    id: 'tpl-6',
-    name: 'Retirada em até 1h',
-    instruction: 'Avisaremos pelo WhatsApp assim que o atendimento entrar na etapa Pronto para Retirada.'
-  }
-];
+const DEFAULT_SERVICE_TEMPLATES: InstructionTemplate[] = [];
 
 const DEFAULT_CHECKIN_ITEMS: string[] = [
-  'Carteira de vacinação em dia conferida',
-  'Pertences entregues na recepção (guia / coleira)',
-  'Sem ectoparasitas aparentes na inspeção',
-  'Pelagem com nós leves (desembolo autorizado)',
-  'Alergia ou pele sensível informada pelo cliente',
-  'Autorizado uso de perfume / finalizador'
+  'Endereço e acesso confirmados',
+  'Cliente confirmado via WhatsApp',
+  'Equipe e materiais conferidos',
+  'Atendimento concluído'
 ];
 
 const OS_STAGES = [
@@ -165,6 +147,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [stockActionsSheetOpen, setStockActionsSheetOpen] = useState(false);
 
   // Chave API Gemini (IA & Visão de Fotos)
   const [aiKeyStatus, setAiKeyStatus] = useState<{ configured: boolean; masked: string }>({
@@ -210,7 +193,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [catalog, setCatalog] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [professionals, setProfessionals] = useState<any[]>([]);
+  const [clients, setClients] = useState<ClientItem[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
+  const [agendaFeatures, setAgendaFeatures] = useState<AgendaFeaturesConfig>({
+    manualAgenda: true,
+    autoConfirmation: true,
+    clientSelfBooking: false,
+    whatsappCommand: true,
+    confirmationLeadHours: 24
+  });
+  const [contactPickerQuery, setContactPickerQuery] = useState('');
+  const [savingAgendaAdminSlug, setSavingAgendaAdminSlug] = useState<string | null>(null);
   const [documents, setDocuments] = useState<any[]>([]);
   const [inboxSessions, setInboxSessions] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<TenantAnalytics | null>(null);
@@ -223,6 +216,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     whatsapp: true,
     catalog: false,
     services: false,
+    people: true,
+    web: true,
     profile: false
   });
   const [simPhone, setSimPhone] = useState('5551988887777');
@@ -244,10 +239,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [sortOpen, setSortOpen] = useState(false);
   const sortWrapRef = useRef<HTMLDivElement>(null);
 
-  // Templates de Instruções (Smart Chips + Gaveta Lateral do MedPet)
+  // Templates de Observações (Pílulas + Gaveta Lateral — vazio por padrão para todas as empresas)
   const [templates, setTemplates] = useState<InstructionTemplate[]>(() => {
     try {
-      const saved = localStorage.getItem('neoxy_service_templates');
+      const saved = localStorage.getItem('neoxy_obs_templates_v2');
       return saved ? JSON.parse(saved) : DEFAULT_SERVICE_TEMPLATES;
     } catch {
       return DEFAULT_SERVICE_TEMPLATES;
@@ -268,6 +263,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     returnCycleDays: string;
     imageUrl: string;
     videoUrl: string;
+    mediaGallery: string[];
     description: string;
     variants: ServiceVariant[];
     availableLocationIds: string[];
@@ -276,12 +272,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     name: '',
     unit: 'serviço',
     brand: '',
-    category: 'Estética & Banho',
+    category: 'Serviços',
     durationMinutes: '60',
     price: '',
-    returnCycleDays: '15',
+    returnCycleDays: '',
     imageUrl: '',
     videoUrl: '',
+    mediaGallery: [],
     description: '',
     variants: [],
     availableLocationIds: []
@@ -303,6 +300,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [apptModalOpen, setApptModalOpen] = useState(false);
   const [editingAppt, setEditingAppt] = useState<any | null>(null);
   const [apptForm, setApptForm] = useState<{
+    title: string;
+    address: string;
     customerName: string;
     customerPhone: string;
     serviceId: string;
@@ -314,21 +313,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     status: string;
     notes: string;
     checkinChecklist: string[];
+    sendConfirmationNow: boolean;
   }>({
+    title: '',
+    address: '',
     customerName: '',
     customerPhone: '',
     serviceId: '',
     professionalId: '',
     variantLabel: '',
     agreedPrice: '',
-    agreedDuration: '',
+    agreedDuration: '60',
     scheduledAt: '',
     status: 'CONFIRMED',
     notes: '',
-    checkinChecklist: []
+    checkinChecklist: [],
+    sendConfirmationNow: false
   });
   const [customChecklistInput, setCustomChecklistInput] = useState('');
-  const [apptSidePanelOpen, setApptSidePanelOpen] = useState(false);
+  const [apptSidePanelMode, setApptSidePanelMode] = useState<'none' | 'models' | 'contacts'>('none');
 
   // Estado compartilhado da Gaveta Lateral de Templates
   const [templateSearch, setTemplateSearch] = useState('');
@@ -376,6 +379,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     heightCm: '',
     imageUrl: '',
     videoUrl: '',
+    mediaGallery: [] as string[],
     description: '',
     availableLocationIds: [] as string[]
   });
@@ -545,7 +549,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   function saveTemplatesToStorage(updated: InstructionTemplate[]) {
     setTemplates(updated);
     try {
-      localStorage.setItem('neoxy_service_templates', JSON.stringify(updated));
+      localStorage.setItem('neoxy_obs_templates_v2', JSON.stringify(updated));
     } catch {}
   }
 
@@ -566,11 +570,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setLoading(true);
     try {
       const mods: string[] = parseModules(selectedTenant?.enabledModules);
-      const [mRes, inboxRes, anRes, ctRes, prRes, qrRes, rdRes, waRes] = await Promise.all([
+      const [mRes, inboxRes, anRes, ctRes, cliRes, prRes, qrRes, rdRes, waRes] = await Promise.all([
         apiFetch(`/api/tenants/${slug}/metrics`),
         apiFetch(`/api/tenants/${slug}/inbox`),
         apiFetch(`/api/tenants/${slug}/analytics`).catch(() => ({ analytics: null })),
         apiFetch(`/api/tenants/${slug}/contacts`).catch(() => ({ contacts: [] })),
+        apiFetch(`/api/tenants/${slug}/clients`).catch(() => ({ clients: [] })),
         apiFetch(`/api/tenants/${slug}/promotions`).catch(() => ({ promotions: [] })),
         apiFetch(`/api/tenants/${slug}/quick-replies`).catch(() => ({ quickReplies: [] })),
         apiFetch(`/api/tenants/${slug}/radar`).catch(() => ({ radar: [] })),
@@ -615,6 +620,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setInboxSessions(inboxRes.sessions || []);
       setAnalytics(anRes.analytics || null);
       setContacts(ctRes.contacts || []);
+      setClients(cliRes.clients || []);
       setPromotions(prRes.promotions || []);
       setQuickReplies(qrRes.quickReplies || []);
       setRadarItems(rdRes.radar || []);
@@ -642,6 +648,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       if (mods.includes('appointments')) {
         const aRes = await apiFetch(`/api/tenants/${slug}/appointments`);
         setAppointments(aRes.appointments || []);
+        if (aRes.agendaFeatures) {
+          setAgendaFeatures(aRes.agendaFeatures);
+        }
       } else {
         setAppointments([]);
       }
@@ -780,18 +789,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       name: typeof prefillName === 'string' ? prefillName : '',
       unit: 'serviço',
       brand: '',
-      category: 'Estética & Banho',
+      category: 'Serviços',
       durationMinutes: '60',
       price: '',
-      returnCycleDays: '15',
+      returnCycleDays: '',
       imageUrl: '',
       videoUrl: '',
+      mediaGallery: [],
       description: '',
-      variants: [
-        { label: 'Porte P (até 8kg)', durationMinutes: 45, price: 55 },
-        { label: 'Porte M (8 a 20kg)', durationMinutes: 60, price: 75 },
-        { label: 'Porte G (acima de 20kg)', durationMinutes: 90, price: 110 }
-      ],
+      variants: [],
       availableLocationIds: []
     });
     setSrvSidePanelOpen(false);
@@ -800,6 +806,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   function openEditService(srv: any) {
     setEditingService(srv);
+    const gallery =
+      Array.isArray(srv.mediaGallery) && srv.mediaGallery.length > 0
+        ? srv.mediaGallery.filter(Boolean)
+        : [srv.imageUrl, srv.videoUrl].filter(Boolean);
     setSrvForm({
       sku: srv.sku || '',
       name: srv.name || '',
@@ -811,6 +821,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       returnCycleDays: srv.returnCycleDays ? String(srv.returnCycleDays) : '',
       imageUrl: srv.imageUrl || '',
       videoUrl: srv.videoUrl || '',
+      mediaGallery: gallery,
       description: srv.description || '',
       variants: Array.isArray(srv.variants) ? srv.variants : [],
       availableLocationIds: Array.isArray(srv.availableLocationIds) ? srv.availableLocationIds : []
@@ -842,9 +853,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           category: srvForm.category,
           durationMinutes: Number(srvForm.durationMinutes || 30),
           price: Number(srvForm.price || 0),
-          returnCycleDays: srvForm.returnCycleDays ? Number(srvForm.returnCycleDays) : null,
+          returnCycleDays: null,
           imageUrl: srvForm.imageUrl || null,
           videoUrl: srvForm.videoUrl || null,
+          mediaGallery: srvForm.mediaGallery,
           variants: cleanVariants,
           availableLocationIds: srvForm.availableLocationIds,
           description: srvForm.description
@@ -867,16 +879,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     variant?: ServiceVariant;
     customerName?: string;
     customerPhone?: string;
+    presetDateIso?: string;
   }) {
     setEditingAppt(null);
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    tomorrow.setHours(10, 0, 0, 0);
-    const localIso = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000)
+    let baseDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (options?.presetDateIso && /^\d{4}-\d{2}-\d{2}$/.test(options.presetDateIso)) {
+      const [y, m, d] = options.presetDateIso.split('-').map(Number);
+      baseDate = new Date(y, m - 1, d, 10, 0, 0, 0);
+    } else {
+      baseDate.setHours(10, 0, 0, 0);
+    }
+    const localIso = new Date(baseDate.getTime() - baseDate.getTimezoneOffset() * 60000)
       .toISOString()
       .slice(0, 16);
 
     const targetService =
-      services.find((s) => s.id === options?.serviceId) || services[0] || null;
+      services.find((s) => s.id === options?.serviceId) || null;
     const defaultVariant =
       options?.variant ||
       (Array.isArray(targetService?.variants) && targetService.variants.length > 0
@@ -884,6 +902,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         : null);
 
     setApptForm({
+      title: targetService?.name || '',
+      address: '',
       customerName: options?.customerName || '',
       customerPhone: options?.customerPhone || '',
       serviceId: targetService?.id || '',
@@ -902,10 +922,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       scheduledAt: localIso,
       status: 'CONFIRMED',
       notes: '',
-      checkinChecklist: ['Carteira de vacinação em dia conferida']
+      checkinChecklist: [],
+      sendConfirmationNow: false
     });
+    setContactPickerQuery('');
     setCustomChecklistInput('');
-    setApptSidePanelOpen(false);
+    setApptSidePanelMode('none');
     setApptModalOpen(true);
   }
 
@@ -917,6 +939,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       .slice(0, 16);
 
     setApptForm({
+      title: appt.title || appt.service?.name || '',
+      address: appt.address || '',
       customerName: appt.customerName || '',
       customerPhone: appt.customerPhone || '',
       serviceId: appt.serviceId || '',
@@ -937,10 +961,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       scheduledAt: localIso,
       status: appt.status || 'CONFIRMED',
       notes: appt.notes || '',
-      checkinChecklist: Array.isArray(appt.checkinChecklist) ? appt.checkinChecklist : []
+      checkinChecklist: Array.isArray(appt.checkinChecklist) ? appt.checkinChecklist : [],
+      sendConfirmationNow: false
     });
+    setContactPickerQuery('');
     setCustomChecklistInput('');
-    setApptSidePanelOpen(false);
+    setApptSidePanelMode('none');
     setApptModalOpen(true);
   }
 
@@ -952,6 +978,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setApptForm((prev) => ({
       ...prev,
       serviceId,
+      title: srv ? srv.name : prev.title,
       variantLabel: firstVar ? firstVar.label : '',
       agreedPrice: firstVar ? String(firstVar.price) : srv ? String(srv.price) : prev.agreedPrice,
       agreedDuration: firstVar
@@ -987,25 +1014,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     e.preventDefault();
     if (!apptForm.customerName.trim() || !apptForm.scheduledAt) return;
     try {
-      await apiFetch(`/api/tenants/${selectedTenant.slug}/appointments`, {
+      const res = await apiFetch(`/api/tenants/${selectedTenant.slug}/appointments`, {
         method: 'POST',
         body: JSON.stringify({
           id: editingAppt?.id,
-          customerName: apptForm.customerName,
-          customerPhone: apptForm.customerPhone,
+          title: apptForm.title.trim() || null,
+          address: apptForm.address.trim() || null,
+          customerName: apptForm.customerName.trim(),
+          customerPhone: apptForm.customerPhone.trim(),
           serviceId: apptForm.serviceId || null,
           professionalId: apptForm.professionalId || null,
           variantLabel: apptForm.variantLabel || null,
           agreedPrice: apptForm.agreedPrice !== '' ? Number(apptForm.agreedPrice) : null,
-          agreedDuration: apptForm.agreedDuration !== '' ? Number(apptForm.agreedDuration) : null,
+          agreedDuration: apptForm.agreedDuration !== '' ? Number(apptForm.agreedDuration) : 60,
           scheduledAt: apptForm.scheduledAt,
           status: apptForm.status,
           notes: apptForm.notes,
-          checkinChecklist: apptForm.checkinChecklist
+          checkinChecklist: apptForm.checkinChecklist,
+          sendConfirmationNow: apptForm.sendConfirmationNow
         })
       });
       setApptModalOpen(false);
-      showToast(editingAppt ? 'Ordem de serviço atualizada.' : 'Agendamento registrado na grade.');
+      showToast(
+        res.confirmationSent
+          ? 'Serviço salvo e pedido de confirmação disparado no WhatsApp.'
+          : editingAppt
+          ? 'Compromisso atualizado na agenda.'
+          : 'Compromisso registrado na agenda.'
+      );
       loadTenantData(selectedTenant.slug);
     } catch (err: any) {
       showToast(err.message);
@@ -1207,6 +1243,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       heightCm: '',
       imageUrl: '',
       videoUrl: '',
+      mediaGallery: [],
       description: '',
       availableLocationIds: []
     });
@@ -1215,6 +1252,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   function openEditCatalog(item: any) {
     setEditingCatalog(item);
+    const gallery =
+      Array.isArray(item.mediaGallery) && item.mediaGallery.length > 0
+        ? item.mediaGallery.filter(Boolean)
+        : [item.imageUrl, item.videoUrl].filter(Boolean);
     setNewCatalog({
       code: item.code || '',
       ean: item.ean || '',
@@ -1230,6 +1271,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       heightCm: item.heightCm !== undefined && item.heightCm !== null ? String(item.heightCm) : '',
       imageUrl: item.imageUrl || '',
       videoUrl: item.videoUrl || '',
+      mediaGallery: gallery,
       description: item.description || '',
       availableLocationIds: Array.isArray(item.availableLocationIds) ? item.availableLocationIds : []
     });
@@ -1466,6 +1508,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       showToast(`Módulo "${moduleKey}" atualizado para ${tenant.name}.`);
     } catch (err: any) {
       showToast(err.message);
+    }
+  }
+
+  async function handleUpdateAdminAgendaFeatures(tenant: any, patch: Record<string, any>) {
+    setSavingAgendaAdminSlug(tenant.slug);
+    try {
+      const res = await apiFetch(`/api/admin/tenants/${tenant.slug}/agenda-features`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ...patch, enableModule: true })
+      });
+      if (selectedTenant?.slug === tenant.slug && res.agendaFeatures) {
+        setAgendaFeatures(res.agendaFeatures);
+      }
+      await onRefreshSession();
+      showToast(`Sub-funções da Agenda atualizadas para ${tenant.name}.`);
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao atualizar funções da agenda.');
+    } finally {
+      setSavingAgendaAdminSlug(null);
     }
   }
 
@@ -1735,10 +1796,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     : [];
 
   function renderMedPetToolbar(options: {
+    title?: string;
+    subtitle?: string;
+    viewToggle?: React.ReactNode;
     searchPlaceholder: string;
     filterOptions?: { key: string; label: string }[];
     primaryButtonLabel: string;
     onPrimaryClick: () => void;
+    secondaryActions?: Array<{
+      id: string;
+      label: string;
+      description: string;
+      icon: React.ReactNode;
+      onClick: () => void;
+    }>;
   }) {
     const activeFilterLabel =
       options.filterOptions?.find((f) => f.key === filterBy)?.label || 'Filtrar';
@@ -1750,161 +1821,521 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       'price-desc': 'Maior valor'
     };
 
+    const mobileSortShort: Record<string, string> = {
+      recent: 'Recentes',
+      'alpha-asc': 'A-Z',
+      'alpha-desc': 'Z-A',
+      'price-desc': 'Valor'
+    };
+
+    const hasFilters = Boolean(options.filterOptions && options.filterOptions.length > 0);
+    const hasSecondary = Boolean(options.secondaryActions && options.secondaryActions.length > 0);
+    const mobileActionCols =
+      hasFilters && hasSecondary ? 'grid-cols-3' : hasFilters || hasSecondary ? 'grid-cols-2' : 'grid-cols-1';
+
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="nx-sort-wrapper" ref={searchWrapRef}>
-          <button
-            type="button"
-            className={`nx-btn-sort ${searchQuery ? 'nx-btn-sort--active' : ''}`}
-            onClick={() => {
-              setSearchExpanded((o) => !o);
-              if (!searchExpanded) setTimeout(() => searchInputRef.current?.focus(), 50);
-            }}
-            aria-label="Pesquisar"
-          >
-            <Search className="w-4 h-4" />
-            {searchQuery ? <span className="max-w-[110px] truncate">{searchQuery}</span> : null}
-          </button>
-
-          {searchExpanded && (
-            <div className="nx-sort-dropdown" style={{ minWidth: '290px', padding: '8px' }}>
-              <div className="flex items-center gap-2 h-9 px-3 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)]">
-                <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] shrink-0" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  placeholder={options.searchPlaceholder}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-transparent text-xs text-[var(--nx-text)] outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+      <>
+        {/* VERSÃO MOBILE (< md): 3 linhas simétricas de ponta a ponta (zero espaço vazio) */}
+        <div className="md:hidden w-full space-y-3" data-testid="mobile-section-toolbar">
+          {/* Linha 1: Título à esquerda + CTA Principal NEO Volt à direita */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {options.title && (
+                <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight truncate">
+                  {options.title}
+                </h2>
+              )}
+              {options.subtitle && (
+                <p className="text-xs text-[var(--nx-muted)] line-clamp-1 mt-0.5">
+                  {options.subtitle}
+                </p>
+              )}
             </div>
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={options.onPrimaryClick}
+              className="nx-btn-primary h-11 px-4 text-xs shrink-0 active:scale-[0.98]"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{options.primaryButtonLabel}</span>
+            </button>
+          </div>
 
-        {options.filterOptions && options.filterOptions.length > 0 && (
-          <div className="nx-sort-wrapper" ref={filterWrapRef}>
-            {filterBy === 'all' ? (
-              <button
-                type="button"
-                className="nx-btn-sort"
-                onClick={() => setFilterOpen((o) => !o)}
-              >
-                <Filter className="w-3.5 h-3.5" />
-                Filtrar
-              </button>
-            ) : (
-              <div className="nx-filter-active-group">
+          {/* Linha 2: Busca inline direta em 1 toque (16px sem zoom iOS) + Alternador Visual */}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-2 h-11 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] focus-within:border-[var(--nx-primary)] focus-within:ring-2 focus-within:ring-[var(--nx-primary-ring)] transition-all">
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] shrink-0" />
+              <input
+                type="text"
+                inputMode="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={options.searchPlaceholder}
+                className="w-full min-w-0 bg-transparent text-[15px] text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] outline-none"
+              />
+              {searchQuery && (
                 <button
                   type="button"
-                  className="nx-btn-sort nx-btn-sort--active"
-                  onClick={() => setFilterOpen((o) => !o)}
-                >
-                  <Filter className="w-3.5 h-3.5" />
-                  {activeFilterLabel}
-                </button>
-                <button
-                  type="button"
-                  className="nx-btn-filter-clear"
-                  onClick={() => setFilterBy('all')}
-                  aria-label="Limpar filtro"
-                  title="Limpar filtro"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpar busca"
+                  className="w-6 h-6 rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] flex items-center justify-center shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
+              )}
+            </div>
+            {options.viewToggle && <div className="shrink-0">{options.viewToggle}</div>}
+          </div>
+
+          {/* Linha 3: Grade uniforme 100% largura (Filtrar | Ordenar | Estoque) */}
+          <div className={`grid ${mobileActionCols} gap-2 w-full`}>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => setFilterOpen(true)}
+                data-testid="mobile-toolbar-filter-btn"
+                className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98] ${
+                  filterBy !== 'all' ? 'nx-btn-sort--active' : ''
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {filterBy === 'all' ? 'Filtrar' : activeFilterLabel}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSortOpen(true)}
+              data-testid="mobile-toolbar-sort-btn"
+              className="nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98]"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{mobileSortShort[sortBy] || 'Ordenar'}</span>
+            </button>
+
+            {hasSecondary && (
+              <button
+                type="button"
+                onClick={() => setStockActionsSheetOpen(true)}
+                data-testid="mobile-toolbar-actions-btn"
+                className="nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98]"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Estoque</span>
+              </button>
+            )}
+          </div>
+
+          {/* Chip rápido para limpar filtro ativo em 1 toque */}
+          {filterBy !== 'all' && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--nx-primary-soft)] border border-[var(--nx-border)] text-xs">
+              <span className="font-semibold text-[var(--nx-text)] truncate">
+                Filtro: {activeFilterLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFilterBy('all')}
+                className="inline-flex items-center gap-1 font-semibold text-[var(--nx-text)] shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                Limpar
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Sheet Mobile: Filtrar */}
+          {filterOpen &&
+            hasFilters &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                className="md:hidden fixed inset-0 z-[9998] flex flex-col justify-end"
+                data-testid="mobile-filter-sheet"
+              >
+                <div
+                  onClick={() => setFilterOpen(false)}
+                  className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+                />
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Filtrar registros"
+                  className="relative z-10 w-full max-h-[75svh] rounded-t-[28px] bg-[var(--nx-surface)] border-t border-[var(--nx-border-strong)] shadow-[0_-18px_50px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden"
+                  style={{ paddingBottom: 'calc(18px + env(safe-area-inset-bottom))' }}
+                >
+                  <div className="pt-3 pb-2.5 px-4 border-b border-[var(--nx-border)] shrink-0">
+                    <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3" />
+                    <div className="flex items-center justify-between">
+                      <span className="text-base font-bold text-[var(--nx-text)]">Filtrar por</span>
+                      <button
+                        type="button"
+                        onClick={() => setFilterOpen(false)}
+                        className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-text)]"
+                        aria-label="Fechar filtro"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="overflow-y-auto p-3 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterBy('all');
+                        setFilterOpen(false);
+                      }}
+                      className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-semibold flex items-center justify-between ${
+                        filterBy === 'all'
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                      }`}
+                    >
+                      <span>Todos os registros</span>
+                      {filterBy === 'all' && <Check className="w-4 h-4" />}
+                    </button>
+                    {options.filterOptions!.map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => {
+                          setFilterBy(f.key);
+                          setFilterOpen(false);
+                        }}
+                        className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-medium flex items-center justify-between ${
+                          filterBy === f.key
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent font-semibold'
+                            : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                        }`}
+                      >
+                        <span className="truncate">{f.label}</span>
+                        {filterBy === f.key && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )}
+
+          {/* Bottom Sheet Mobile: Ordenar */}
+          {sortOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                className="md:hidden fixed inset-0 z-[9998] flex flex-col justify-end"
+                data-testid="mobile-sort-sheet"
+              >
+                <div
+                  onClick={() => setSortOpen(false)}
+                  className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+                />
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Ordenar registros"
+                  className="relative z-10 w-full rounded-t-[28px] bg-[var(--nx-surface)] border-t border-[var(--nx-border-strong)] shadow-[0_-18px_50px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden"
+                  style={{ paddingBottom: 'calc(18px + env(safe-area-inset-bottom))' }}
+                >
+                  <div className="pt-3 pb-2.5 px-4 border-b border-[var(--nx-border)]">
+                    <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3" />
+                    <div className="flex items-center justify-between">
+                      <span className="text-base font-bold text-[var(--nx-text)]">Ordenar por</span>
+                      <button
+                        type="button"
+                        onClick={() => setSortOpen(false)}
+                        className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-text)]"
+                        aria-label="Fechar ordenação"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="p-3 space-y-1.5">
+                    {[
+                      { key: 'recent', label: 'Data / Horário' },
+                      { key: 'alpha-asc', label: 'Nome (A-Z)' },
+                      { key: 'alpha-desc', label: 'Nome (Z-A)' },
+                      { key: 'price-desc', label: 'Maior valor (R$)' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setSortBy(opt.key as any);
+                          setSortOpen(false);
+                        }}
+                        className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-medium flex items-center justify-between ${
+                          sortBy === opt.key
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent font-semibold'
+                            : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {sortBy === opt.key && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )}
+
+          {/* Bottom Sheet Mobile: Ações de Estoque (Importar Planilha / Atualizar Preços PDV) */}
+          {stockActionsSheetOpen &&
+            hasSecondary &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                className="md:hidden fixed inset-0 z-[9998] flex flex-col justify-end"
+                data-testid="mobile-stock-actions-sheet"
+              >
+                <div
+                  onClick={() => setStockActionsSheetOpen(false)}
+                  className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+                />
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Ações de estoque"
+                  className="relative z-10 w-full rounded-t-[28px] bg-[var(--nx-surface)] border-t border-[var(--nx-border-strong)] shadow-[0_-18px_50px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden"
+                  style={{ paddingBottom: 'calc(18px + env(safe-area-inset-bottom))' }}
+                >
+                  <div className="pt-3 pb-2.5 px-4 border-b border-[var(--nx-border)]">
+                    <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3" />
+                    <div className="flex items-center justify-between">
+                      <span className="text-base font-bold text-[var(--nx-text)]">
+                        Ações de estoque
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStockActionsSheetOpen(false)}
+                        className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-text)]"
+                        aria-label="Fechar ações"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="p-3.5 space-y-2.5">
+                    {options.secondaryActions!.map((act) => (
+                      <button
+                        key={act.id}
+                        type="button"
+                        onClick={() => {
+                          setStockActionsSheetOpen(false);
+                          act.onClick();
+                        }}
+                        className="w-full p-4 rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] flex items-center gap-3.5 text-left active:scale-[0.99] transition-transform"
+                      >
+                        <span className="w-11 h-11 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-border)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
+                          {act.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[var(--nx-text)]">
+                            {act.label}
+                          </div>
+                          <div className="text-xs text-[var(--nx-muted)] mt-0.5 leading-snug">
+                            {act.description}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )}
+        </div>
+
+        {/* VERSÃO DESKTOP (md+): Barra horizontal original 100% preservada */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-4 w-full">
+          <div className="flex items-center gap-3 min-w-0">
+            <div>
+              {options.title && (
+                <h2 className="text-lg font-bold text-[var(--nx-text)]">{options.title}</h2>
+              )}
+              {options.subtitle && (
+                <p className="text-xs text-[var(--nx-muted)]">{options.subtitle}</p>
+              )}
+            </div>
+            {options.viewToggle}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {hasSecondary && (
+              <>
+                {options.secondaryActions!.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={act.onClick}
+                    className="nx-btn-sort"
+                  >
+                    {act.icon}
+                    {act.label}
+                  </button>
+                ))}
+                <div className="h-6 w-px bg-[var(--nx-border)] mx-0.5" />
+              </>
+            )}
+
+            <div className="nx-sort-wrapper" ref={searchWrapRef}>
+              <button
+                type="button"
+                className={`nx-btn-sort ${searchQuery ? 'nx-btn-sort--active' : ''}`}
+                onClick={() => {
+                  setSearchExpanded((o) => !o);
+                  if (!searchExpanded) setTimeout(() => searchInputRef.current?.focus(), 50);
+                }}
+                aria-label="Pesquisar"
+              >
+                <Search className="w-4 h-4" />
+                {searchQuery ? <span className="max-w-[110px] truncate">{searchQuery}</span> : null}
+              </button>
+
+              {searchExpanded && (
+                <div className="nx-sort-dropdown" style={{ minWidth: '290px', padding: '8px' }}>
+                  <div className="flex items-center gap-2 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)]">
+                    <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] shrink-0" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      placeholder={options.searchPlaceholder}
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full bg-transparent text-xs text-[var(--nx-text)] outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          searchInputRef.current?.focus();
+                        }}
+                        className="text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {hasFilters && (
+              <div className="nx-sort-wrapper" ref={filterWrapRef}>
+                {filterBy === 'all' ? (
+                  <button
+                    type="button"
+                    className="nx-btn-sort"
+                    onClick={() => setFilterOpen((o) => !o)}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    Filtrar
+                  </button>
+                ) : (
+                  <div className="nx-filter-active-group">
+                    <button
+                      type="button"
+                      className="nx-btn-sort nx-btn-sort--active"
+                      onClick={() => setFilterOpen((o) => !o)}
+                    >
+                      <Filter className="w-3.5 h-3.5" />
+                      {activeFilterLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="nx-btn-filter-clear"
+                      onClick={() => setFilterBy('all')}
+                      aria-label="Limpar filtro"
+                      title="Limpar filtro"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {filterOpen && (
+                  <ul className="nx-sort-dropdown">
+                    <li>
+                      <button
+                        type="button"
+                        className={`nx-sort-option ${filterBy === 'all' ? 'nx-sort-option--active' : ''}`}
+                        onClick={() => {
+                          setFilterBy('all');
+                          setFilterOpen(false);
+                        }}
+                      >
+                        Todos os registros
+                      </button>
+                    </li>
+                    {options.filterOptions!.map((f) => (
+                      <li key={f.key}>
+                        <button
+                          type="button"
+                          className={`nx-sort-option ${filterBy === f.key ? 'nx-sort-option--active' : ''}`}
+                          onClick={() => {
+                            setFilterBy(f.key);
+                            setFilterOpen(false);
+                          }}
+                        >
+                          {f.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
 
-            {filterOpen && (
-              <ul className="nx-sort-dropdown">
-                <li>
-                  <button
-                    type="button"
-                    className={`nx-sort-option ${filterBy === 'all' ? 'nx-sort-option--active' : ''}`}
-                    onClick={() => {
-                      setFilterBy('all');
-                      setFilterOpen(false);
-                    }}
-                  >
-                    Todos os registros
-                  </button>
-                </li>
-                {options.filterOptions.map((f) => (
-                  <li key={f.key}>
-                    <button
-                      type="button"
-                      className={`nx-sort-option ${filterBy === f.key ? 'nx-sort-option--active' : ''}`}
-                      onClick={() => {
-                        setFilterBy(f.key);
-                        setFilterOpen(false);
-                      }}
-                    >
-                      {f.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="nx-sort-wrapper" ref={sortWrapRef}>
+              <button
+                type="button"
+                className="nx-btn-sort"
+                onClick={() => setSortOpen((o) => !o)}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                {sortLabels[sortBy]}
+              </button>
+
+              {sortOpen && (
+                <ul className="nx-sort-dropdown">
+                  {[
+                    { key: 'recent', label: 'Data / Horário' },
+                    { key: 'alpha-asc', label: 'Nome (A-Z)' },
+                    { key: 'alpha-desc', label: 'Nome (Z-A)' },
+                    { key: 'price-desc', label: 'Maior valor (R$)' }
+                  ].map((opt) => (
+                    <li key={opt.key}>
+                      <button
+                        type="button"
+                        className={`nx-sort-option ${sortBy === opt.key ? 'nx-sort-option--active' : ''}`}
+                        onClick={() => {
+                          setSortBy(opt.key as any);
+                          setSortOpen(false);
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={options.onPrimaryClick}
+              className="nx-btn-primary h-10 px-4 text-xs"
+            >
+              <Plus className="w-4 h-4" />
+              {options.primaryButtonLabel}
+            </button>
           </div>
-        )}
-
-        <div className="nx-sort-wrapper" ref={sortWrapRef}>
-          <button
-            type="button"
-            className="nx-btn-sort"
-            onClick={() => setSortOpen((o) => !o)}
-          >
-            <ArrowUpDown className="w-3.5 h-3.5" />
-            {sortLabels[sortBy]}
-          </button>
-
-          {sortOpen && (
-            <ul className="nx-sort-dropdown">
-              {[
-                { key: 'recent', label: 'Data / Horário' },
-                { key: 'alpha-asc', label: 'Nome (A-Z)' },
-                { key: 'alpha-desc', label: 'Nome (Z-A)' },
-                { key: 'price-desc', label: 'Maior valor (R$)' }
-              ].map((opt) => (
-                <li key={opt.key}>
-                  <button
-                    type="button"
-                    className={`nx-sort-option ${sortBy === opt.key ? 'nx-sort-option--active' : ''}`}
-                    onClick={() => {
-                      setSortBy(opt.key as any);
-                      setSortOpen(false);
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
-
-        <button
-          type="button"
-          onClick={options.onPrimaryClick}
-          className="nx-btn-primary h-[38px] px-4 text-xs"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {options.primaryButtonLabel}
-        </button>
-      </div>
+      </>
     );
   }
 
@@ -1921,46 +2352,58 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     );
 
     return (
-      <div className={`nx-modal-side-panel ${isOpen ? 'open' : ''}`}>
-        <div className="p-4 border-b border-[var(--nx-border)] flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-[var(--nx-text)]">Instruções Salvas</h3>
-            <p className="text-[11px] text-[var(--nx-subtle)]">Clique para inserir ou remover</p>
-          </div>
-          <button
-            type="button"
+      <>
+        {isOpen && (
+          <div
             onClick={onClose}
-            className="p-1 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            aria-hidden="true"
+            className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
+          />
+        )}
+        <div className={`nx-modal-side-panel ${isOpen ? 'open' : ''}`}>
+          <div className="min-[901px]:hidden pt-3 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
+          </div>
+          <div className="px-5 py-3.5 sm:py-4 border-b border-[var(--nx-border)] flex items-center justify-between shrink-0">
+            <div>
+              <h3 className="text-sm font-bold text-[var(--nx-text)]">Modelos Salvos</h3>
+              <p className="text-[11px] text-[var(--nx-subtle)] mt-0.5">Clique para inserir ou remover</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 sm:w-8 sm:h-8 rounded-full sm:rounded-lg bg-[var(--nx-surface-alt)] sm:bg-transparent flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+              aria-label="Fechar modelos salvos"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
         <div className="flex-1 overflow-y-auto">
           {creatingTemplate ? (
-            <div className="p-4 space-y-3">
+            <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-muted)] mb-1">
-                  Título curto do chip (ex: Jejum 4h)
+                <label className="block text-xs font-semibold text-[var(--nx-muted)] mb-1.5">
+                  Título curto do modelo (ex: Confirmar acesso)
                 </label>
                 <input
                   type="text"
                   value={newTemplateTitle}
                   onChange={(e) => setNewTemplateTitle(e.target.value)}
-                  placeholder="Ex: Carteira de vacinação"
-                  className="w-full px-3 py-2 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-primary)]"
+                  placeholder="Ex: Confirmar portaria ou endereço"
+                  className="w-full h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-primary)]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-muted)] mb-1">
-                  Texto completo da recomendação
+                <label className="block text-xs font-semibold text-[var(--nx-muted)] mb-1.5">
+                  Texto completo da observação
                 </label>
                 <textarea
                   rows={5}
                   value={newTemplateText}
                   onChange={(e) => setNewTemplateText(e.target.value)}
-                  placeholder="Digite a orientação que será inserida no serviço ou agendamento..."
-                  className="w-full px-3 py-2 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-primary)]"
+                  placeholder="Digite a observação padrão para inserir rapidamente..."
+                  className="w-full p-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-primary)] resize-none"
                 />
               </div>
             </div>
@@ -1973,7 +2416,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     type="text"
                     value={templateSearch}
                     onChange={(e) => setTemplateSearch(e.target.value)}
-                    placeholder="Buscar instrução..."
+                    placeholder="Buscar modelo..."
                     className="w-full bg-transparent text-xs text-[var(--nx-text)] outline-none"
                   />
                 </div>
@@ -2027,7 +2470,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 })}
                 {matchingTemplates.length === 0 && (
                   <li className="p-6 text-center text-xs text-[var(--nx-subtle)]">
-                    Nenhuma instrução encontrada.
+                    Nenhuma observação padrão salva ainda.
                   </li>
                 )}
               </ul>
@@ -2035,7 +2478,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           )}
         </div>
 
-        <div className="p-3 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-end gap-2.5">
           {creatingTemplate ? (
             <>
               <button
@@ -2046,14 +2489,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   setNewTemplateTitle('');
                   setNewTemplateText('');
                 }}
-                className="px-3 py-1.5 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-md"
+                className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] border border-[var(--nx-border-strong)] rounded-full transition-colors"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleSaveTemplate}
-                className="nx-btn-primary px-3 py-1.5 text-xs"
+                className="nx-btn-primary px-4 py-2 text-xs"
               >
                 Salvar modelo
               </button>
@@ -2062,91 +2505,185 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setCreatingTemplate(true)}
-              className="w-full py-2 text-xs font-medium text-[var(--nx-primary)] border border-dashed border-[var(--nx-primary)] rounded-md hover:bg-[var(--nx-primary-soft)] transition-colors flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 text-xs font-semibold text-[var(--nx-primary)] border border-dashed border-[var(--nx-primary)] rounded-xl hover:bg-[var(--nx-primary-soft)] transition-colors flex items-center justify-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
-              Nova Instrução Padrão
+              Novo Modelo Padrão
             </button>
           )}
         </div>
-      </div>
+        </div>
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col md:flex-row transition-colors">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-[var(--nx-text)] text-[var(--nx-bg)] text-xs font-medium shadow-lg border border-[var(--nx-border-strong)] animate-fade-up">
+        <div className="fixed bottom-24 md:bottom-5 left-4 right-4 md:left-auto md:right-5 z-50 px-4 py-3 rounded-xl bg-[var(--nx-text)] text-[var(--nx-bg)] text-xs font-medium shadow-lg border border-[var(--nx-border-strong)] animate-fade-up text-center md:text-left">
           {toast}
         </div>
       )}
 
-      {/* SIDEBAR ERP COLAPSÁVEL (FIXA NA VIEWPORT SEM SCROLLAR PARA SAIR) */}
-      <aside
-        className={`w-full ${
-          sidebarCollapsed ? 'md:w-[74px]' : 'md:w-64'
-        } md:sticky md:top-0 md:h-screen bg-[var(--nx-surface)] border-b md:border-b-0 md:border-r border-[var(--nx-border)] flex flex-col justify-between shrink-0 transition-all duration-200`}
+      {/* TOPO COMPACTO ESTILO APP NATIVO MOBILE (< md) — apenas logo NEO no canto + utilidades */}
+      <header
+        data-testid="mobile-dashboard-topbar"
+        className="md:hidden sticky top-0 z-30 bg-[var(--nx-surface)]/90 backdrop-blur-xl border-b border-[var(--nx-border)] px-4 py-3 flex items-center justify-between gap-2"
       >
-        <div className={`${sidebarCollapsed ? 'p-3' : 'p-4 sm:p-5'} flex-1 overflow-y-auto min-h-0`}>
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          aria-label="NEO — Ir para Resumo"
+          className="inline-flex items-center active:opacity-80 transition-opacity shrink-0"
+        >
+          <NeoxyLogo variant="lockup" height={17} />
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <GlobalSearchPopover
+            enabledModules={enabledModules}
+            isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+            catalog={catalog}
+            services={services}
+            contacts={contacts}
+            quickReplies={quickReplies}
+            onSelectResult={(item: SearchableItem) => {
+              if (item.expandMenu) {
+                setExpandedMenus((prev) => ({ ...prev, [item.expandMenu!]: true }));
+              }
+              setActiveTab(item.tab);
+              if (item.prefillSearch) {
+                setSearchQuery(item.prefillSearch);
+                setSearchExpanded(true);
+              }
+            }}
+          />
+          <NotificationsPopover
+            isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+            selectedTenantSlug={selectedTenant?.slug}
+            tenants={tenants}
+            onNavigateTab={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onToast={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(null), 3500);
+            }}
+          />
+          <ThemeToggle />
+        </div>
+      </header>
+
+      {/* SIDEBAR ERP COLAPSÁVEL (APENAS DESKTOP md+ — NO MOBILE USA DOCK INFERIOR NATIVO) */}
+      <aside
+        className={`hidden md:flex w-full ${
+          sidebarCollapsed ? 'md:w-[74px]' : 'md:w-64'
+        } md:sticky md:top-0 md:h-screen bg-[var(--nx-surface)] border-r border-[var(--nx-border)] flex-col justify-between shrink-0 transition-all duration-200`}
+      >
+        <div
+          className={`${
+            sidebarCollapsed ? 'p-3' : 'pl-4 sm:pl-5 pr-2.5 sm:pr-3.5 py-4 sm:py-5'
+          } flex-1 overflow-y-auto min-h-0 nx-sidebar-scroll`}
+        >
           <div
-            className={`flex items-center ${
-              sidebarCollapsed ? 'flex-col gap-3' : 'justify-between'
-            } mb-4 pb-4 border-b border-[var(--nx-border)]`}
+            className={`${
+              sidebarCollapsed ? 'flex flex-col items-center gap-2.5' : 'space-y-3'
+            } mb-4 pb-3.5 border-b border-[var(--nx-border)]`}
           >
+            {/* Linha 1: Logo NEO (sem texto "Operação") + Minimizar sidebar */}
             <div
-              className="flex items-center gap-2.5 cursor-pointer"
-              onClick={() => setActiveTab('overview')}
-              title={sidebarCollapsed ? 'NEO — Resumo' : undefined}
+              className={`flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
+              }`}
             >
-              {sidebarCollapsed ? (
-                <div className="w-9 h-9 rounded-xl nx-volt-badge flex items-center justify-center shadow-sm shrink-0">
-                  <NeoxyLogo variant="cube" height={20} tone="black" />
-                </div>
-              ) : (
-                <div className="flex flex-col">
-                  <NeoxyLogo variant="lockup" height={15} />
-                  <span className="text-[10px] text-[var(--nx-subtle)] mt-1">Operação</span>
-                </div>
+              <div
+                className="flex items-center cursor-pointer"
+                onClick={() => setActiveTab('overview')}
+                title={sidebarCollapsed ? 'NEO — Resumo' : 'NEO — Resumo'}
+              >
+                {sidebarCollapsed ? (
+                  <div className="w-9 h-9 rounded-xl nx-volt-badge flex items-center justify-center shadow-sm shrink-0">
+                    <NeoxyLogo variant="cube" height={20} tone="black" />
+                  </div>
+                ) : (
+                  <NeoxyLogo variant="lockup" height={16} />
+                )}
+              </div>
+
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(true)}
+                  className="hidden md:flex h-8 w-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center shrink-0"
+                  title="Minimizar menu lateral"
+                  aria-label="Minimizar menu lateral"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
               )}
             </div>
 
-            <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2' : 'gap-1.5'}`}>
-              <LanguageToggle />
-              <ThemeToggle />
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed((c) => !c)}
-                className="hidden md:flex h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center"
-                title={sidebarCollapsed ? 'Expandir menu lateral' : 'Minimizar menu lateral'}
-                aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Minimizar menu lateral'}
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen className="w-4 h-4" />
-                ) : (
-                  <PanelLeftClose className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {!sidebarCollapsed && tenants.length > 0 && (
-            <div className="mb-5">
-              <CustomSelect
-                variant="compact"
-                value={selectedTenant?.slug || ''}
-                onChange={(slug) => {
-                  const found = tenants.find((t) => t.slug === slug);
-                  if (found) {
-                    setSelectedTenant(found);
-                    setActiveTab('overview');
+            {/* Linha 2: Barra de utilidades compacta — Lupa, Sino, Idioma e Tema */}
+            <div
+              className={`flex items-center ${
+                sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-1.5'
+              }`}
+            >
+              <GlobalSearchPopover
+                enabledModules={enabledModules}
+                isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+                catalog={catalog}
+                services={services}
+                contacts={contacts}
+                quickReplies={quickReplies}
+                onSelectResult={(item: SearchableItem) => {
+                  if (item.expandMenu) {
+                    setExpandedMenus((prev) => ({ ...prev, [item.expandMenu!]: true }));
+                  }
+                  setActiveTab(item.tab);
+                  if (item.prefillSearch) {
+                    setSearchQuery(item.prefillSearch);
+                    setSearchExpanded(true);
                   }
                 }}
-                options={tenants.map((t) => ({ value: t.slug, label: t.name }))}
-                className="w-full"
-                buttonClassName="w-full py-2 bg-[var(--nx-bg)]"
               />
+              <NotificationsPopover
+                isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+                selectedTenantSlug={selectedTenant?.slug}
+                tenants={tenants}
+                onNavigateTab={(tab) => {
+                  if (['inbox', 'contacts', 'quickreplies', 'radar'].includes(tab)) {
+                    setExpandedMenus((prev) => ({ ...prev, whatsapp: true }));
+                  } else if (['catalog', 'catalog_popular', 'catalog_opportunities'].includes(tab)) {
+                    setExpandedMenus((prev) => ({ ...prev, catalog: true }));
+                  } else if (['services', 'services_popular', 'services_opportunities'].includes(tab)) {
+                    setExpandedMenus((prev) => ({ ...prev, services: true }));
+                  } else if (['whatsapp_sync', 'ai_settings', 'settings', 'profile_hours'].includes(tab)) {
+                    setExpandedMenus((prev) => ({ ...prev, profile: true }));
+                  }
+                  setActiveTab(tab);
+                }}
+                onToast={(msg) => {
+                  setToast(msg);
+                  setTimeout(() => setToast(null), 3500);
+                }}
+              />
+              <LanguageToggle />
+              <ThemeToggle />
+              {sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(false)}
+                  className="hidden md:flex h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center shrink-0"
+                  title="Expandir menu lateral"
+                  aria-label="Expandir menu lateral"
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Navegação Adaptativa com Submenus Expansíveis */}
           <nav className="space-y-1.5">
@@ -2186,7 +2723,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
                 } rounded-lg text-xs font-medium transition-colors ${
-                  ['inbox', 'contacts', 'quickreplies', 'radar'].includes(activeTab)
+                  ['inbox', 'contacts'].includes(activeTab)
                     ? sidebarCollapsed
                       ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                       : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
@@ -2194,7 +2731,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 }`}
               >
                 <span className="flex items-center gap-2.5">
-                  <MessageSquare className="w-4 h-4 shrink-0" />
+                  <span className="relative inline-flex shrink-0">
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    {sidebarCollapsed && metrics?.handoffSessions > 0 && (
+                      <span
+                        className={`${
+                          ['inbox', 'contacts'].includes(activeTab)
+                            ? 'nx-notif-dot-primary'
+                            : 'nx-notif-dot'
+                        } absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500`}
+                        title={`${metrics.handoffSessions} atendimento(s) aguardando humano`}
+                      />
+                    )}
+                  </span>
                   {!sidebarCollapsed && <span>WhatsApp</span>}
                 </span>
                 {!sidebarCollapsed && (
@@ -2221,17 +2770,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       key: 'contacts',
                       label: 'Contatos & Filtro IA',
                       count: contacts.length
-                    },
-                    {
-                      key: 'quickreplies',
-                      label: 'Respostas & Gatilhos',
-                      count: quickReplies.length
-                    },
-                    {
-                      key: 'radar',
-                      label: 'Radar de Follow-up',
-                      count: radarItems.length,
-                      alert: radarItems.length > 0
                     }
                   ].map((sub) => (
                     <button
@@ -2247,11 +2785,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <span>{sub.label}</span>
                       <span
                         className={`text-[10px] tabular-data ${
-                          activeTab === sub.key
-                            ? 'opacity-90'
-                            : sub.alert
-                            ? 'px-1.5 py-0.5 rounded bg-[var(--nx-amber-bg)] text-[var(--nx-amber)] font-semibold'
-                            : 'opacity-70'
+                          activeTab === sub.key ? 'opacity-90' : 'opacity-70'
                         }`}
                       >
                         {sub.count}
@@ -2462,28 +2996,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
 
-            {/* Módulos Operacionais (Agenda, Equipe, Retornos, Documentos) */}
+            {/* Módulos Operacionais (Agenda e Documentos — sem Retornos) */}
             {[
               {
                 key: 'appointments',
                 label: 'Agenda & OS',
                 icon: Calendar,
                 count: appointments.length,
-                show: enabledModules.includes('appointments')
-              },
-              {
-                key: 'professionals',
-                label: 'Equipe',
-                icon: Users,
-                count: professionals.length,
-                show: enabledModules.includes('services')
-              },
-              {
-                key: 'returns',
-                label: 'Retornos',
-                icon: Repeat,
-                count: dueReturnsCount > 0 ? dueReturnsCount : returnAppointments.length,
-                alert: dueReturnsCount > 0,
                 show: enabledModules.includes('appointments')
               },
               {
@@ -2514,23 +3033,151 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="relative inline-flex shrink-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                      </span>
                       {!sidebarCollapsed && <span>{item.label}</span>}
                     </span>
                     {!sidebarCollapsed && item.count !== undefined && (
-                      <span
-                        className={`text-[11px] tabular-data ${
-                          item.alert
-                            ? 'px-1.5 py-0.5 rounded bg-[var(--nx-amber-bg)] text-[var(--nx-amber)] font-semibold text-[10px]'
-                            : 'opacity-80'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
+                      <span className="text-[11px] tabular-data opacity-80">{item.count}</span>
                     )}
                   </button>
                 );
               })}
+
+            {/* Grupo Expansível: Pessoas (Equipe & Clientes) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (sidebarCollapsed) {
+                    setActiveTab(enabledModules.includes('services') ? 'professionals' : 'clients');
+                  } else {
+                    setExpandedMenus((prev) => ({ ...prev, people: !prev.people }));
+                  }
+                }}
+                title="Pessoas"
+                aria-label="Pessoas"
+                data-testid="sidebar-people-group"
+                className={`w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
+                } rounded-lg text-xs font-medium transition-colors ${
+                  ['professionals', 'clients'].includes(activeTab)
+                    ? sidebarCollapsed
+                      ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                      : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                    : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Users className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span>Pessoas</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-[11px] tabular-data opacity-80">
+                      {(enabledModules.includes('services') ? professionals.length : 0) + clients.length}
+                    </span>
+                    {expandedMenus.people ? (
+                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                    )}
+                  </span>
+                )}
+              </button>
+
+              {!sidebarCollapsed && expandedMenus.people && (
+                <div className="nx-submenu-rail">
+                  {enabledModules.includes('services') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('professionals')}
+                      data-testid="sidebar-people-team"
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                        activeTab === 'professionals'
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      <span>Equipe</span>
+                      <span className="text-[10px] tabular-data opacity-80">
+                        {professionals.length}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('clients')}
+                    data-testid="sidebar-people-clients"
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                      activeTab === 'clients'
+                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <span>Clientes</span>
+                    <span className="text-[10px] tabular-data opacity-80">{clients.length}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Grupo Expansível: Web (Links & Presença Digital) */}
+            {enabledModules.includes('web_links') && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sidebarCollapsed) {
+                      setActiveTab('web_links');
+                    } else {
+                      setExpandedMenus((prev) => ({ ...prev, web: !prev.web }));
+                    }
+                  }}
+                  title="Web"
+                  aria-label="Web"
+                  data-testid="sidebar-web-group"
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
+                  } rounded-lg text-xs font-medium transition-colors ${
+                    activeTab === 'web_links'
+                      ? sidebarCollapsed
+                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                        : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                      : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Globe className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && <span>Web</span>}
+                  </span>
+                  {!sidebarCollapsed &&
+                    (expandedMenus.web ? (
+                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                    ))}
+                </button>
+
+                {!sidebarCollapsed && expandedMenus.web && (
+                  <div className="nx-submenu-rail">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('web_links')}
+                      data-testid="sidebar-web-links"
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                        activeTab === 'web_links'
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      <span>Links</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Grupo Expansível: Configurações */}
             <div>
@@ -2556,17 +3203,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                 }`}
               >
-                <span className="flex items-center gap-2.5 relative">
-                  <Settings className="w-4 h-4 shrink-0" />
+                <span className="flex items-center gap-2.5">
+                  <span className="relative inline-flex shrink-0">
+                    <Settings className="w-4 h-4 shrink-0" />
+                    {whatsappSyncStatus && !whatsappSyncStatus.isConnected && (
+                      <span
+                        className={`${
+                          sidebarCollapsed &&
+                          ['settings', 'ai_settings', 'profile_hours', 'whatsapp_sync'].includes(activeTab)
+                            ? 'nx-notif-dot-primary'
+                            : 'nx-notif-dot'
+                        } absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500`}
+                        title="WhatsApp não sincronizado"
+                      />
+                    )}
+                  </span>
                   {!sidebarCollapsed && <span>Configurações</span>}
-                  {whatsappSyncStatus && !whatsappSyncStatus.isConnected && (
-                    <span
-                      className={`w-2 h-2 rounded-full bg-amber-500 ${
-                        sidebarCollapsed ? 'absolute -top-0.5 -right-0.5' : ''
-                      }`}
-                      title="WhatsApp não sincronizado"
-                    />
-                  )}
                 </span>
                 {!sidebarCollapsed &&
                   (expandedMenus.profile ? (
@@ -2688,10 +3340,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </aside>
 
-      {/* ÁREA DE TRABALHO PRINCIPAL */}
-      <main className="flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto nx-main-scroll w-full max-w-[1680px] mx-auto">
+      {/* ÁREA DE TRABALHO PRINCIPAL (pb-28 no mobile para respiro limpo acima da dock inferior) */}
+      <main className="flex-1 min-w-0 px-4 py-4 pb-28 sm:p-8 md:pb-8 overflow-y-auto nx-main-scroll w-full max-w-[1680px] mx-auto">
+        <MobileSubTabStrip
+          activeTab={activeTab}
+          enabledModules={enabledModules}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+
         {selectedTenant && activeTab === 'overview' && (
-          <header className="sticky top-3 z-30 nx-liquid-glass rounded-2xl px-5 py-3.5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <header className="md:sticky md:top-3 z-20 nx-liquid-glass rounded-2xl px-4 py-3.5 sm:px-5 mb-5 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-xl sm:text-2xl font-bold text-[var(--nx-text)] truncate">
@@ -2705,16 +3366,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     : 'Escritório & Consultoria'}
                 </span>
               </div>
-              <p className="text-xs text-[var(--nx-muted)] mt-0.5 tabular-data truncate">
+              <p className="hidden sm:block text-xs text-[var(--nx-muted)] mt-0.5 tabular-data truncate">
                 Identificador: {selectedTenant.slug} / Módulos habilitados: {enabledModules.join(', ')}
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div
+              className={`grid ${
+                enabledModules.includes('appointments') ? 'grid-cols-2' : 'grid-cols-1'
+              } sm:flex items-center gap-2 w-full sm:w-auto shrink-0`}
+            >
               {enabledModules.includes('appointments') && (
                 <button
                   onClick={() => openCreateAppt()}
-                  className="nx-btn-primary px-4 py-2 text-xs"
+                  className="nx-btn-primary h-10 sm:h-auto px-4 py-2 text-xs w-full sm:w-auto active:scale-[0.98]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Novo Agendamento
@@ -2722,7 +3387,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               )}
               <button
                 onClick={() => loadTenantData(selectedTenant.slug)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 h-10 sm:h-auto px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors w-full sm:w-auto active:scale-[0.98]"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                 Atualizar
@@ -3059,279 +3724,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {/* ABA 2: AGENDA & RASTREIO DE ORDEM DE SERVIÇO EM 4 ETAPAS (FEATURES 1, 2, 3, 5) */}
-        {activeTab === 'appointments' && (
-          <div className="space-y-6 animate-fade-up">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">
-                  Agenda, Check-in de Recepção & Rastreio de OS (4 Etapas)
-                </h2>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  Acompanhe cada atendimento desde o check-in até o aviso automático de "Pronto para Retirada" no WhatsApp.
-                </p>
-              </div>
-
-              {renderMedPetToolbar({
-                searchPlaceholder: 'Buscar cliente, profissional, serviço, protocolo...',
-                filterOptions: [
-                  { key: 'CONFIRMED', label: '1. Agendados' },
-                  { key: 'IN_PROGRESS', label: '2. Em Execução (Check-in)' },
-                  { key: 'READY_FOR_PICKUP', label: '3. Prontos p/ Retirada' },
-                  { key: 'COMPLETED', label: '4. Finalizados' }
-                ],
-                primaryButtonLabel: 'Novo Agendamento',
-                onPrimaryClick: () => openCreateAppt()
-              })}
-            </div>
-
-            {loading && filteredAppointments.length === 0 ? (
-              <CardGridSkeleton count={4} columns={2} withMedia={false} />
-            ) : filteredAppointments.length === 0 ? (
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-2xl p-12 text-center space-y-3">
-                <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-50" />
-                <div className="text-base font-bold text-[var(--nx-text)]">
-                  Nenhum agendamento encontrado
-                </div>
-                <p className="text-sm text-[var(--nx-muted)]">
-                  Crie um novo agendamento ou limpe os filtros ativos.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => openCreateAppt()}
-                  className="nx-btn-primary px-5 py-2.5 text-sm"
-                >
-                  <Plus className="w-4 h-4" />
-                  Criar Agendamento
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredAppointments.map((appt) => {
-                  const protocolCode = `OS-${appt.id.slice(-4).toUpperCase()}`;
-                  const currentStageObj =
-                    OS_STAGES.find((s) => s.key === appt.status) || OS_STAGES[0];
-                  const checklist: string[] = Array.isArray(appt.checkinChecklist)
-                    ? appt.checkinChecklist
-                    : [];
-                  const effectivePrice = Number(appt.agreedPrice ?? appt.service?.price ?? 0);
-                  const effectiveDuration = Number(
-                    appt.agreedDuration ?? appt.service?.durationMinutes ?? 60
-                  );
-
-                  return (
-                    <div
-                      key={appt.id}
-                      className="nx-card-interactive flex flex-col justify-between overflow-hidden animate-fade-up"
-                    >
-                      <div className="p-5">
-                        {/* Topo do Card com Status + Protocolo + Botões-Pílula Elásticos */}
-                        <div className="flex items-center justify-between gap-2 mb-3">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                appt.status === 'COMPLETED'
-                                  ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
-                                  : appt.status === 'READY_FOR_PICKUP'
-                                  ? 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border border-[var(--nx-accent-border)]'
-                                  : appt.status === 'IN_PROGRESS'
-                                  ? 'bg-[var(--nx-amber-bg)] text-[var(--nx-amber)]'
-                                  : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]'
-                              }`}
-                            >
-                              ● {currentStageObj.label}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-[var(--nx-surface-alt)] text-[11px] font-semibold text-[var(--nx-primary)] tabular-data">
-                              #{protocolCode}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setVoucherAppt(appt)}
-                              className="nx-icon-btn-pill nx-icon-btn-pill--pdf"
-                              aria-label="Comprovante PDF e Vistoria"
-                            >
-                              <FileDown className="w-3.5 h-3.5" />
-                              <span className="nx-icon-btn-pill-text">Voucher / Check-in</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setNotifyAppt(appt);
-                                setNotifyEmail('');
-                                setNotifySent(false);
-                              }}
-                              className="nx-icon-btn-pill nx-icon-btn-pill--whatsapp"
-                              aria-label="Notificar Cliente"
-                            >
-                              <Mail className="w-3.5 h-3.5" />
-                              <span className="nx-icon-btn-pill-text">Enviar Aviso</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Cliente e Horário */}
-                        <h3 className="text-base font-bold text-[var(--nx-text)] mb-1">
-                          {appt.customerName}
-                        </h3>
-                        <div className="flex items-center justify-between text-xs text-[var(--nx-muted)] mb-3 tabular-data">
-                          <span>WhatsApp: {appt.customerPhone}</span>
-                          <span className="font-semibold text-[var(--nx-text)]">
-                            {new Date(appt.scheduledAt).toLocaleString('pt-BR', {
-                              dateStyle: 'short',
-                              timeStyle: 'short'
-                            })}
-                          </span>
-                        </div>
-
-                        {/* Barra Visual de Rastreio em 4 Etapas (Feature 5) */}
-                        <div className="mb-3 p-2.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)]">
-                          <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--nx-subtle)] mb-1.5">
-                            <span>RASTREIO DA ORDEM DE SERVIÇO</span>
-                            <span className="tabular-data">Etapa {currentStageObj.step} de 4</span>
-                          </div>
-                          <div className="grid grid-cols-4 gap-1">
-                            {OS_STAGES.map((st) => {
-                              const isCurrent = appt.status === st.key;
-                              const isPassed = currentStageObj.step >= st.step;
-                              return (
-                                <button
-                                  key={st.key}
-                                  type="button"
-                                  onClick={() => handleSetApptStage(appt, st.key)}
-                                  title={`Mudar para ${st.label}`}
-                                  className={`py-1 px-1 rounded text-[10px] font-semibold transition-all text-center truncate ${
-                                    isCurrent
-                                      ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] shadow-sm'
-                                      : isPassed
-                                      ? 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]'
-                                      : 'bg-[var(--nx-surface)] text-[var(--nx-subtle)] hover:text-[var(--nx-text)]'
-                                  }`}
-                                >
-                                  {st.shortLabel}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Serviço + Porte/Complexidade + Profissional Alocado (Features 1 & 2) */}
-                        <div className="px-3 py-2.5 rounded-md bg-[var(--nx-bg)] border border-[var(--nx-border)] text-xs mb-3 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[var(--nx-text)]">
-                              {appt.service?.name || 'Atendimento Geral'}
-                            </span>
-                            <span className="font-bold text-[var(--nx-primary)] tabular-data">
-                              R$ {effectivePrice.toFixed(2)} / {effectiveDuration} min
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-[var(--nx-muted)]">
-                            {appt.variantLabel && (
-                              <span className="px-2 py-0.5 rounded bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-medium">
-                                Porte / Opção: {appt.variantLabel}
-                              </span>
-                            )}
-                            {appt.professional && (
-                              <span className="inline-flex items-center gap-1 font-medium text-[var(--nx-text)]">
-                                <Users className="w-3 h-3 text-[var(--nx-primary)]" />
-                                {appt.professional.name} ({appt.professional.commissionPct}%)
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Resumo do Checklist de Entrada / Anamnese (Feature 3) */}
-                        <div className="mb-2.5">
-                          <div className="flex items-center justify-between text-[11px] font-medium text-[var(--nx-muted)] mb-1">
-                            <span className="inline-flex items-center gap-1">
-                              <ClipboardList className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                              Checklist de Entrada (Vistoria):
-                            </span>
-                            <span className="tabular-data font-semibold text-[var(--nx-text)]">
-                              {checklist.length} {checklist.length === 1 ? 'item conferido' : 'itens conferidos'}
-                            </span>
-                          </div>
-                          {checklist.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {checklist.slice(0, 3).map((item, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-0.5 rounded text-[10px] bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border border-[var(--nx-accent-border)]"
-                                >
-                                  {item}
-                                </span>
-                              ))}
-                              {checklist.length > 3 && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]">
-                                  +{checklist.length - 3}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-[var(--nx-subtle)]">
-                              Nenhum item marcado no check-in ainda.
-                            </p>
-                          )}
-                        </div>
-
-                        <p className="text-xs text-[var(--nx-muted)] leading-relaxed border-t border-[var(--nx-border)] pt-2 line-clamp-2">
-                          {appt.notes || 'Sem observações adicionais.'}
-                        </p>
-                      </div>
-
-                      {/* Ações Inferiores do Card (Avançar Etapa / Editar / Excluir) */}
-                      <div className="grid grid-cols-3 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-medium">
-                        <button
-                          type="button"
-                          onClick={() => handleSetApptStage(appt)}
-                          className="py-2.5 px-2 flex items-center justify-center gap-1.5 text-[var(--nx-primary)] hover:bg-[var(--nx-primary-soft)] transition-colors font-semibold"
-                        >
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {appt.status === 'CONFIRMED'
-                              ? 'Iniciar Check-in'
-                              : appt.status === 'IN_PROGRESS'
-                              ? 'Pronto p/ Retirada'
-                              : appt.status === 'READY_FOR_PICKUP'
-                              ? 'Confirmar Entrega'
-                              : 'Reabrir OS'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditAppt(appt)}
-                          className="py-2.5 px-2 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Editar / Vistoria
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget({ type: 'appointment', item: appt })}
-                          className="py-2.5 px-2 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Excluir
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+        {/* ABA 2: AGENDA INTELIGENTE & CONFIRMAÇÃO VIA WHATSAPP */}
+        {activeTab === 'appointments' && selectedTenant && (
+          <AgendaViewTab
+            tenantSlug={selectedTenant.slug}
+            appointments={appointments}
+            agendaFeatures={agendaFeatures}
+            loading={loading}
+            onRefresh={() => loadTenantData(selectedTenant.slug)}
+            onCreateNew={(presetDateIso) => openCreateAppt({ presetDateIso })}
+            onEdit={(appt) => openEditAppt(appt)}
+            onDelete={(appt) => setDeleteTarget({ type: 'appointment', item: appt })}
+            onVoucher={(appt) => setVoucherAppt(appt)}
+            onAdvanceStage={(appt, st) => handleSetApptStage(appt, st)}
+            onOpenContacts={() => setActiveTab('contacts')}
+            onNotify={(msg) => showToast(msg)}
+          />
         )}
 
         {/* ABA 3: SERVIÇOS */}
         {activeTab === 'services' && (
           <div className="space-y-5 animate-fade-up">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">Serviços</h2>
+            {renderMedPetToolbar({
+              title: 'Serviços',
+              viewToggle: (
                 <JellyRadio
                   ariaLabel="Modo de visualização de serviços"
                   value={serviceViewMode}
@@ -3369,17 +3785,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                   ]}
                 />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                {renderMedPetToolbar({
-                  searchPlaceholder: 'Buscar serviço, categoria, SKU...',
-                  filterOptions: serviceCategories.map((c) => ({ key: c, label: c })),
-                  primaryButtonLabel: 'Novo Serviço',
-                  onPrimaryClick: openCreateService
-                })}
-              </div>
-            </div>
+              ),
+              searchPlaceholder: 'Buscar serviço, categoria, SKU...',
+              filterOptions: serviceCategories.map((c) => ({ key: c, label: c })),
+              primaryButtonLabel: 'Novo Serviço',
+              onPrimaryClick: openCreateService
+            })}
 
             {loading && filteredServices.length === 0 ? (
               serviceViewMode === 'list' ? (
@@ -3394,8 +3805,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <CardGridSkeleton count={4} columns={2} />
               )
             ) : serviceViewMode === 'list' ? (
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-2xl overflow-hidden">
-                <table className="w-full text-left border-collapse">
+              <>
+                {/* Cards limpos no mobile (< md) sem precisar rolar tabela */}
+                <div className="md:hidden space-y-2.5">
+                  {filteredServices.map((srv) => (
+                    <div
+                      key={`mob-srv-${srv.id}`}
+                      className="nx-card-interactive p-3.5 !rounded-2xl flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-sm font-bold text-[var(--nx-text)] truncate">
+                          {srv.name}
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap text-xs text-[var(--nx-muted)]">
+                          <span>{srv.category || 'Serviços'}</span>
+                          <span>·</span>
+                          <span className="font-bold text-[var(--nx-volt-ink)] tabular-data">
+                            R$ {Number(srv.activePromotion ? srv.effectivePrice : srv.price).toFixed(2)}
+                          </span>
+                          <span className="tabular-data">({srv.durationMinutes}m)</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditService(srv)}
+                          aria-label={`Editar ${srv.name}`}
+                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'service', item: srv })}
+                          aria-label={`Excluir ${srv.name}`}
+                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-2xl overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left border-collapse">
                   <thead>
                     <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
                       <th className="py-3 px-4">SKU / Cód.</th>
@@ -3473,6 +3926,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             ) : serviceViewMode === 'compact' ? (
               <div
                 className={`grid ${
@@ -3606,41 +4060,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </div>
                         </div>
                       )}
-                      <div className="p-5">
-                        <div className="flex items-center justify-between gap-2 mb-3.5 flex-wrap">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]">
-                              ● Ativo
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border border-[var(--nx-volt-border)]">
-                              {srv.category || 'Serviços'}
-                            </span>
-                            {srv.returnCycleDays && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-amber-bg)] text-[var(--nx-amber)] tabular-data">
-                                Retorno: {srv.returnCycleDays} dias
-                              </span>
-                            )}
-                          </div>
-
-                          {enabledModules.includes('appointments') && (
-                            <button
-                              type="button"
-                              onClick={() => openCreateAppt({ serviceId: srv.id })}
-                              className="nx-icon-btn-pill nx-icon-btn-pill--blue"
-                            >
-                              <Calendar className="w-3.5 h-3.5" />
-                              <span className="nx-icon-btn-pill-text">Agendar este</span>
-                            </button>
-                          )}
+                      <div className="p-5 flex-1 flex flex-col">
+                        <div className="flex items-center gap-1.5 mb-3 flex-wrap">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]">
+                            ● Ativo
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border border-[var(--nx-volt-border)]">
+                            {srv.category || 'Serviços'}
+                          </span>
                         </div>
 
-                        <div className="flex items-start justify-between gap-4 mb-3">
+                        <div className="flex items-start justify-between gap-4 mb-3.5">
                           <div className="min-w-0">
-                            <h3 className="text-[20px] leading-snug font-bold tracking-tight text-[var(--nx-text)]">
+                            <h3 className="text-base leading-snug font-bold tracking-tight text-[var(--nx-text)]">
                               {srv.name}
                             </h3>
-                            {(srv.sku || srv.brand) && (
-                              <div className="text-[14px] font-medium text-[var(--nx-muted)] mt-0.5">
+                            {(srv.sku || srv.brand || srv.unit) && (
+                              <div className="text-xs font-medium text-[var(--nx-muted)] mt-1">
                                 {[srv.sku, srv.brand, srv.unit].filter(Boolean).join(' · ')}
                               </div>
                             )}
@@ -3649,34 +4085,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             {srv.activePromotion ? (
                               <>
                                 <div className="flex items-baseline justify-end gap-1.5">
-                                  <span className="text-[18px] font-bold text-[var(--nx-accent)] tabular-data">
+                                  <span className="text-base sm:text-[17px] font-bold text-[var(--nx-accent)] tabular-data">
                                     R$ {Number(srv.effectivePrice).toFixed(2)}
                                   </span>
                                   <span className="px-1.5 py-0.5 rounded-full bg-[var(--nx-amber-bg)] text-[var(--nx-amber)] text-[10px] font-bold tabular-data">
                                     -{srv.discountPct}%
                                   </span>
                                 </div>
-                                <span className="block text-xs line-through text-[var(--nx-subtle)] tabular-data">
+                                <span className="block text-[11px] line-through text-[var(--nx-subtle)] tabular-data">
                                   R$ {Number(srv.price).toFixed(2)}
                                 </span>
                               </>
                             ) : (
-                              <span className="text-[18px] font-bold text-[var(--nx-volt-ink)] tabular-data">
+                              <span className="text-base sm:text-[17px] font-bold text-[var(--nx-volt-ink)] tabular-data">
                                 R$ {Number(srv.price).toFixed(2)}
                               </span>
                             )}
-                            <span className="block text-xs text-[var(--nx-muted)] tabular-data">
+                            <span className="block text-[11px] text-[var(--nx-muted)] tabular-data mt-0.5">
                               Base: {srv.durationMinutes} min
                             </span>
                           </div>
                         </div>
 
                         {srvVariants.length > 0 && (
-                          <div className="mb-3 p-2.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)]">
-                            <div className="text-[10px] font-semibold uppercase text-[var(--nx-subtle)] mb-1.5">
+                          <div className="mb-3.5 p-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)]">
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--nx-subtle)] mb-2">
                               Variações de Porte / Complexidade (Clique para agendar)
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               {srvVariants.map((v, i) => (
                                 <button
                                   key={i}
@@ -3684,12 +4120,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                   onClick={() =>
                                     openCreateAppt({ serviceId: srv.id, variant: v })
                                   }
-                                  className="p-2 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] hover:bg-[var(--nx-primary-soft)] text-left transition-colors"
+                                  className="p-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] hover:bg-[var(--nx-primary-soft)] text-left transition-colors"
                                 >
                                   <div className="text-[11px] font-semibold text-[var(--nx-text)] truncate">
                                     {v.label}
                                   </div>
-                                  <div className="text-[11px] font-bold text-[var(--nx-primary)] tabular-data mt-0.5">
+                                  <div className="text-[11.5px] font-bold text-[var(--nx-primary)] tabular-data mt-0.5">
                                     R$ {Number(v.price).toFixed(2)}
                                   </div>
                                   <div className="text-[10px] text-[var(--nx-subtle)] tabular-data">
@@ -3701,27 +4137,42 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </div>
                         )}
 
-                        <p className="text-xs text-[var(--nx-muted)] leading-relaxed border-t border-[var(--nx-border)] pt-2.5">
-                          {srv.description || 'Nenhuma recomendação pré-atendimento cadastrada.'}
+                        <p className="text-xs text-[var(--nx-muted)] leading-relaxed border-t border-[var(--nx-border)] pt-3 mt-auto">
+                          {srv.description || 'Nenhuma observação cadastrada.'}
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-2 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-medium">
+                      <div
+                        data-testid={`service-card-actions-${srv.id}`}
+                        className={`grid ${
+                          enabledModules.includes('appointments') ? 'grid-cols-3' : 'grid-cols-2'
+                        } divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-semibold`}
+                      >
                         <button
                           type="button"
                           onClick={() => openEditService(srv)}
-                          className="py-2.5 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                          className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Editar Características & Portes
+                          <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Editar</span>
                         </button>
+                        {enabledModules.includes('appointments') && (
+                          <button
+                            type="button"
+                            onClick={() => openCreateAppt({ serviceId: srv.id })}
+                            className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-volt-ink)] hover:bg-[var(--nx-volt-surface)] transition-colors"
+                          >
+                            <Calendar className="w-3.5 h-3.5 shrink-0" />
+                            <span>Agendar</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setDeleteTarget({ type: 'service', item: srv })}
-                          className="py-2.5 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
+                          className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Excluir
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Excluir</span>
                         </button>
                       </div>
                     </div>
@@ -3732,47 +4183,41 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {/* ABA 4: GRADE DE PROFISSIONAIS / RECURSOS E COMISSÕES (FEATURE 1) */}
+        {/* ABA 4: EQUIPE, PROFISSIONAIS & RECURSOS */}
         {activeTab === 'professionals' && (
           <div className="space-y-6 animate-fade-up">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <h2 className="text-lg font-bold text-[var(--nx-text)]">
-                  Grade de Profissionais, Boxes & Cálculo de Comissões
+                  Equipe, Profissionais & Recursos
                 </h2>
                 <p className="text-xs text-[var(--nx-muted)]">
-                  Vincule atendimentos a cada profissional ou recurso físico e acompanhe o repasse automático de comissão.
+                  Vincule atendimentos da agenda a cada profissional, técnico ou equipe responsável.
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={openCreateProf}
-                className="nx-btn-primary h-[38px] px-4 text-xs"
+                className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto px-4 text-xs"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 Novo Profissional / Recurso
               </button>
             </div>
 
-            {/* Faixa de Resumo Financeiro de Comissões */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-[var(--nx-border)]">
+            {/* Resumo operacional da equipe (sem comissões) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[var(--nx-border)]">
               <div className="p-4">
-                <div className="text-xs text-[var(--nx-subtle)] mb-1">Profissionais / Boxes ativos</div>
+                <div className="text-xs text-[var(--nx-subtle)] mb-1">Profissionais / Equipes ativas</div>
                 <div className="text-2xl font-bold text-[var(--nx-text)] tabular-data">
                   {professionals.length}
                 </div>
               </div>
               <div className="p-4">
-                <div className="text-xs text-[var(--nx-subtle)] mb-1">Receita vinculada à equipe</div>
+                <div className="text-xs text-[var(--nx-subtle)] mb-1">Atendimentos vinculados</div>
                 <div className="text-2xl font-bold text-[var(--nx-text)] tabular-data">
-                  R$ {totalTeamRevenue.toFixed(2)}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-[var(--nx-subtle)] mb-1">Total de comissões apuradas</div>
-                <div className="text-2xl font-bold text-[var(--nx-accent)] tabular-data">
-                  R$ {totalTeamCommission.toFixed(2)}
+                  {professionals.reduce((acc, p) => acc + Number(p.appointmentsCount || 0), 0)}
                 </div>
               </div>
             </div>
@@ -3788,9 +4233,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]">
                         {prof.role}
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] tabular-data">
-                        Comissão: {Number(prof.commissionPct).toFixed(0)}%
-                      </span>
                     </div>
 
                     <h3 className="text-base font-bold text-[var(--nx-text)] mb-0.5">
@@ -3802,56 +4244,71 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                     <div className="p-3 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2 text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-[var(--nx-muted)]">Ordens atribuídas:</span>
+                        <span className="text-[var(--nx-muted)]">Atendimentos atribuídos:</span>
                         <strong className="text-[var(--nx-text)] tabular-data">
-                          {prof.appointmentsCount ?? 0} atendimentos
+                          {prof.appointmentsCount ?? 0}
                         </strong>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[var(--nx-muted)]">Produção bruta:</span>
-                        <strong className="text-[var(--nx-text)] tabular-data">
-                          R$ {Number(prof.totalRevenue || 0).toFixed(2)}
-                        </strong>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-[var(--nx-border)] pt-1.5">
-                        <span className="font-semibold text-[var(--nx-text)]">Comissão a pagar:</span>
-                        <strong className="text-sm font-bold text-[var(--nx-accent)] tabular-data">
-                          R$ {Number(prof.totalCommission || 0).toFixed(2)}
-                        </strong>
-                      </div>
+                      {prof.phone && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--nx-muted)]">Contato:</span>
+                          <strong className="text-[var(--nx-text)] tabular-data">
+                            {prof.phone}
+                          </strong>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-medium">
-                    <button
-                      type="button"
-                      onClick={() => openCreateAppt({ professionalId: prof.id })}
-                      className="py-2.5 flex items-center justify-center gap-1 text-[var(--nx-primary)] hover:bg-[var(--nx-primary-soft)] transition-colors"
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                      Agendar
-                    </button>
+                  <div className="grid grid-cols-3 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-semibold">
                     <button
                       type="button"
                       onClick={() => openEditProf(prof)}
-                      className="py-2.5 flex items-center justify-center gap-1 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Editar
+                      <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateAppt({ professionalId: prof.id })}
+                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-volt-ink)] hover:bg-[var(--nx-volt-surface)] transition-colors"
+                    >
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span>Agendar</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget({ type: 'professional', item: prof })}
-                      className="py-2.5 flex items-center justify-center gap-1 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
+                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Remover
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Excluir</span>
                     </button>
                   </div>
                 </div>
               ))}
             </div>
           </div>
+        )}
+
+        {/* ABA 4B: PESSOAS -> CLIENTES */}
+        {activeTab === 'clients' && selectedTenant && (
+          <ClientsTab
+            tenantSlug={selectedTenant.slug}
+            clients={clients}
+            contacts={contacts}
+            onRefresh={() => loadTenantData(selectedTenant.slug)}
+            onNotify={(msg) => showToast(msg)}
+          />
+        )}
+
+        {/* ABA 4C: WEB -> LINKS (AGREGADOR MOBILE-FIRST & INSIGHTS) */}
+        {activeTab === 'web_links' && selectedTenant && (
+          <WebLinksTab
+            tenantSlug={selectedTenant.slug}
+            onNotify={(msg) => showToast(msg)}
+          />
         )}
 
         {/* ABA 5: CICLO DE RETORNO & RECORRÊNCIA AUTOMÁTICA (FEATURE 4) */}
@@ -3869,7 +4326,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => openCreateAppt()}
-                className="nx-btn-primary h-[38px] px-4 text-xs"
+                className="nx-btn-primary h-11 sm:h-[38px] w-full sm:w-auto px-4 text-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Novo Agendamento
@@ -3881,8 +4338,71 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 Nenhum ciclo de retorno programado até o momento.
               </div>
             ) : (
-              <div className="nx-spotlight-card overflow-hidden">
-                <table className="w-full text-left border-collapse">
+              <>
+                <div className="md:hidden space-y-3">
+                  {returnAppointments.map((appt) => {
+                    const dueTime = appt.returnDueAt
+                      ? new Date(appt.returnDueAt).getTime()
+                      : Date.now();
+                    const isOverdue = dueTime <= Date.now();
+                    return (
+                      <div key={`mob-ret-${appt.id}`} className="nx-card-interactive p-4 !rounded-2xl space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[var(--nx-text)] truncate">
+                              {appt.customerName || 'Cliente'}
+                            </div>
+                            <div className="text-xs text-[var(--nx-muted)] tabular-data">
+                              {appt.customerPhone}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
+                              isOverdue
+                                ? 'bg-[var(--nx-error-bg)] text-[var(--nx-error)]'
+                                : 'bg-[var(--nx-amber-bg)] text-[var(--nx-amber)]'
+                            }`}
+                          >
+                            {isOverdue ? 'Vencido' : 'Próximo'}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--nx-muted)] flex items-center justify-between">
+                          <span className="truncate">{appt.service?.name || 'Procedimento'}</span>
+                          <span className="tabular-data font-semibold text-[var(--nx-text)] shrink-0">
+                            {appt.returnDueAt ? new Date(appt.returnDueAt).toLocaleDateString('pt-BR') : '-'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSendReturnReminder(appt)}
+                            className="h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center justify-center gap-1.5"
+                          >
+                            <Bell className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openCreateAppt({
+                                serviceId: appt.serviceId,
+                                professionalId: appt.professionalId,
+                                customerName: appt.customerName,
+                                customerPhone: appt.customerPhone
+                              })
+                            }
+                            className="nx-btn-primary h-10 px-3 text-xs"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>Reagendar</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block nx-spotlight-card overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left border-collapse">
                   <thead>
                     <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
                       <th className="py-3 px-4">Cliente / WhatsApp</th>
@@ -3981,6 +4501,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         )}
@@ -3988,9 +4509,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* ABA 6: CATÁLOGO DE PRODUTOS */}
         {activeTab === 'catalog' && (
           <div className="space-y-5 animate-fade-up">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">Catálogo</h2>
+            {renderMedPetToolbar({
+              title: 'Catálogo',
+              viewToggle: (
                 <JellyRadio
                   ariaLabel="Modo de visualização do catálogo"
                   value={catalogViewMode}
@@ -4028,43 +4549,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                   ]}
                 />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
+              ),
+              searchPlaceholder: 'Buscar SKU, EAN, produto, marca...',
+              filterOptions: catalogCategories.map((c) => ({ key: c, label: c })),
+              primaryButtonLabel: 'Novo Produto',
+              onPrimaryClick: openCreateCatalog,
+              secondaryActions: [
+                {
+                  id: 'import',
+                  label: 'Importar',
+                  description: 'Subir planilha CSV ou Excel com produtos, preços e estoque em lote.',
+                  icon: <Upload className="w-4 h-4" />,
+                  onClick: () => {
                     setImportResult(null);
                     setImportModalOpen(true);
-                  }}
-                  className="nx-btn-sort"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Importar
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
+                  }
+                },
+                {
+                  id: 'sync-prices',
+                  label: 'Atualizar Preços',
+                  description: 'Sincronizar valores e disponibilidade direto da API do seu PDV ou ERP.',
+                  icon: <RefreshCw className={`w-4 h-4 ${syncLoading ? 'animate-spin' : ''}`} />,
+                  onClick: () => {
                     setSyncResult(null);
                     setSyncModalOpen(true);
-                  }}
-                  className="nx-btn-sort"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncLoading ? 'animate-spin' : ''}`} />
-                  Atualizar Preços
-                </button>
-
-                <div className="hidden sm:block h-6 w-px bg-[var(--nx-border)] mx-0.5" />
-
-                {renderMedPetToolbar({
-                  searchPlaceholder: 'Buscar SKU, EAN, produto, marca...',
-                  filterOptions: catalogCategories.map((c) => ({ key: c, label: c })),
-                  primaryButtonLabel: 'Novo Produto',
-                  onPrimaryClick: openCreateCatalog
-                })}
-              </div>
-            </div>
+                  }
+                }
+              ]
+            })}
 
             {loading && filteredCatalog.length === 0 ? (
               catalogViewMode === 'list' ? (
@@ -4079,8 +4591,57 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <CardGridSkeleton count={6} columns={3} />
               )
             ) : catalogViewMode === 'list' ? (
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-2xl overflow-hidden">
-                <table className="w-full text-left border-collapse">
+              <>
+                {/* Cards limpos no mobile (< md) para visualização em lista sem rolagem lateral */}
+                <div className="md:hidden space-y-2.5" data-testid="catalog-mobile-list">
+                  {filteredCatalog.map((item) => (
+                    <div
+                      key={`mob-cat-${item.id}`}
+                      className="nx-card-interactive p-3 !rounded-2xl flex items-center gap-3"
+                    >
+                      <div className="w-14 h-14 rounded-xl bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] overflow-hidden shrink-0 flex items-center justify-center">
+                        {item.imageUrl ? (
+                          <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Package className="w-5 h-5 text-[var(--nx-subtle)] opacity-50" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[13.5px] font-bold text-[var(--nx-text)] line-clamp-1">
+                          {item.name}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs tabular-data">
+                          <span className="font-bold text-[var(--nx-volt-ink)]">
+                            R$ {Number(item.activePromotion ? item.effectivePrice : item.price).toFixed(2)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]">
+                            {item.stockQty} {item.unit || 'un'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditCatalog(item)}
+                          aria-label={`Editar ${item.name}`}
+                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'catalog', item })}
+                          aria-label={`Excluir ${item.name}`}
+                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-2xl overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left border-collapse">
                   <thead>
                     <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
                       <th className="py-3 px-4">SKU / EAN</th>
@@ -4165,6 +4726,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             ) : catalogViewMode === 'compact' ? (
               <div
                 className={`grid ${
@@ -4355,12 +4917,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </div>
                       </div>
 
-                      {/* Ações em pílula (Referência Imagem 5) */}
+                      {/* Ações em pílula padronizadas */}
                       <div className="flex items-center gap-2.5 pt-4 mt-4 border-t border-[var(--nx-border)]">
                         <button
                           type="button"
                           onClick={() => openEditCatalog(item)}
-                          className="nx-btn-secondary flex-1 py-2 px-3 text-sm"
+                          className="nx-btn-secondary flex-1 h-11 sm:h-10 px-3 text-xs font-semibold"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           Editar
@@ -4368,7 +4930,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <button
                           type="button"
                           onClick={() => setDeleteTarget({ type: 'catalog', item })}
-                          className="inline-flex items-center justify-center gap-1.5 flex-1 py-2 px-3 rounded-full text-sm font-semibold text-[var(--nx-error)] bg-[var(--nx-error-bg)] hover:opacity-90 transition-opacity"
+                          className="inline-flex items-center justify-center gap-1.5 flex-1 h-11 sm:h-10 px-3 rounded-full text-xs font-semibold text-[var(--nx-error)] bg-[var(--nx-error-bg)] hover:opacity-90 transition-opacity"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Excluir
@@ -4397,15 +4959,63 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => setDocModalOpen(true)}
-                className="nx-btn-primary px-4 py-2 text-xs"
+                className="nx-btn-primary h-11 sm:h-auto w-full sm:w-auto px-4 py-2 text-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Protocolar Documento
               </button>
             </div>
 
-            <div className="nx-spotlight-card overflow-hidden">
-              <table className="w-full text-left border-collapse">
+            {/* Cards nativos no mobile (< md) para Documentos / Boletos */}
+            <div className="md:hidden space-y-2.5" data-testid="documents-mobile-list">
+              {documents.map((doc) => (
+                <div key={`mob-doc-${doc.id}`} className="nx-card-interactive p-4 !rounded-2xl space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[var(--nx-text)] truncate">{doc.title}</div>
+                      <div className="text-xs text-[var(--nx-muted)] mt-0.5 truncate">
+                        {doc.docType} · {doc.customerName}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
+                        doc.status === 'PENDING'
+                          ? 'bg-[var(--nx-amber-bg)] text-[var(--nx-amber)]'
+                          : 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]'
+                      }`}
+                    >
+                      {doc.status === 'PENDING' ? 'Pendente' : 'Processado'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs tabular-data">
+                    <span className="font-bold text-[var(--nx-text)]">
+                      {doc.amount ? `R$ ${Number(doc.amount).toFixed(2)}` : 'Sem valor'}
+                    </span>
+                    <span className="text-[var(--nx-muted)]">Venc.: {doc.dueDate || '-'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDocStatus(doc)}
+                      className="flex-1 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)] active:scale-[0.98]"
+                    >
+                      Alternar status
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget({ type: 'document', item: doc })}
+                      aria-label={`Excluir ${doc.title}`}
+                      className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center shrink-0 active:scale-95"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block nx-spotlight-card overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
                     <th className="py-3 px-4">Documento</th>
@@ -4677,6 +5287,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       title: 'Recebimento de Contas, Boletos & Guias',
                       desc: 'Libera Documentos para triagem automática de guias, notas fiscais e comprovantes.',
                       icon: FileText
+                    },
+                    {
+                      key: 'web_links',
+                      title: 'Web · Agregador de Links & Insights',
+                      desc: 'Libera página mobile-first para bio do Instagram (com carrossel, cupom, domínio próprio e analytics).',
+                      icon: Globe
                     }
                   ].map((mod) => {
                     const isEnabled = enabledModules.includes(mod.key);
@@ -5076,8 +5692,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </p>
             </div>
 
-            <div className="nx-spotlight-card overflow-hidden">
-              <table className="w-full text-left border-collapse">
+            <div className="nx-spotlight-card overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
                     <th className="py-3 px-4">Estabelecimento</th>
@@ -5093,7 +5709,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     const mods: string[] = parseModules(t.enabledModules);
                     return (
                       <tr key={t.id}>
-                        <td className="py-3 px-4 font-semibold text-[var(--nx-text)]">{t.name}</td>
+                        <td className="py-3 px-4 font-semibold text-[var(--nx-text)]">
+                          <div className="flex items-center gap-2">
+                            <span>{t.name}</span>
+                            {selectedTenant?.id !== t.id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTenant(t);
+                                  setActiveTab('overview');
+                                }}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
+                              >
+                                Abrir
+                              </button>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-3 px-4 text-[var(--nx-muted)]">{t.businessType}</td>
                         {['stock', 'services', 'appointments', 'documents'].map((modKey) => {
                           const active = mods.includes(modKey);
@@ -5117,6 +5749,168 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* Controle Granular Modular da Agenda (Sub-funções por Empresa) */}
+            <div className="pt-4 space-y-3" data-testid="superadmin-agenda-flags">
+              <div>
+                <h3 className="text-base font-bold text-[var(--nx-text)]">
+                  Sub-funções Modulares da Agenda por Empresa
+                </h3>
+                <p className="text-xs text-[var(--nx-muted)]">
+                  Ative ou desative funções específicas dentro do módulo de Agenda para cada cliente (ex: Desentupidora só confirma pela equipe; Clínica permite autoagendamento pelo cliente).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {tenants.map((t) => {
+                  const tSettings = t.parsedSettings || t.settings || {};
+                  const af = {
+                    manualAgenda: tSettings.agendaFeatures?.manualAgenda !== false,
+                    autoConfirmation: tSettings.agendaFeatures?.autoConfirmation !== false,
+                    clientSelfBooking: Boolean(tSettings.agendaFeatures?.clientSelfBooking),
+                    whatsappCommand: tSettings.agendaFeatures?.whatsappCommand !== false,
+                    confirmationLeadHours: Number(tSettings.agendaFeatures?.confirmationLeadHours) || 24
+                  };
+                  const busy = savingAgendaAdminSlug === t.slug;
+
+                  return (
+                    <div
+                      key={`agenda-cfg-${t.id}`}
+                      className="nx-spotlight-card p-4 sm:p-5 space-y-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--nx-border)]">
+                        <div>
+                          <div className="text-sm font-bold text-[var(--nx-text)]">{t.name}</div>
+                          <div className="text-[11px] text-[var(--nx-muted)]">
+                            {af.clientSelfBooking
+                              ? 'Perfil atual: Clínica / Autoagendamento IA'
+                              : 'Perfil atual: Equipe / Desentupidora (sem autoagendamento)'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleUpdateAdminAgendaFeatures(t, { preset: 'team_only' })
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                              !af.clientSelfBooking
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                                : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            Modo Equipe
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleUpdateAdminAgendaFeatures(t, { preset: 'clinic_self_booking' })
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                              af.clientSelfBooking
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                                : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            Modo Clínica
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {[
+                          {
+                            key: 'manualAgenda',
+                            label: 'Agenda Manual',
+                            desc: 'Cadastro no painel'
+                          },
+                          {
+                            key: 'autoConfirmation',
+                            label: 'Confirmação WhatsApp',
+                            desc: 'Pergunta Sim/Não automática'
+                          },
+                          {
+                            key: 'clientSelfBooking',
+                            label: 'Autoagendamento IA',
+                            desc: 'Cliente marca horário livre'
+                          },
+                          {
+                            key: 'whatsappCommand',
+                            label: 'Comando !agenda',
+                            desc: 'Equipe agenda pelo WhatsApp'
+                          }
+                        ].map((item) => {
+                          const enabled = Boolean((af as any)[item.key]);
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateAdminAgendaFeatures(t, { [item.key]: !enabled })
+                              }
+                              className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                                enabled
+                                  ? 'bg-[var(--nx-accent-bg)] border-[var(--nx-accent-border)]'
+                                  : 'bg-[var(--nx-bg)] border-[var(--nx-border)] opacity-75'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[var(--nx-text)] truncate">
+                                  {item.label}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--nx-muted)] truncate">
+                                  {item.desc}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                  enabled
+                                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-[var(--nx-surface-alt)] text-[var(--nx-subtle)]'
+                                }`}
+                              >
+                                {enabled ? 'ON' : 'OFF'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                        <span className="text-[var(--nx-muted)] font-medium">
+                          Antecedência da confirmação:
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[2, 4, 12, 24, 48].map((hrs) => (
+                            <button
+                              key={hrs}
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateAdminAgendaFeatures(t, {
+                                  confirmationLeadHours: hrs
+                                })
+                              }
+                              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                af.confirmationLeadHours === hrs
+                                  ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
+                                  : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                              }`}
+                            >
+                              {hrs}h
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Gerenciador de Banners do Carrossel da Tela de Login / Cadastro */}
@@ -5247,159 +6041,144 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           }}
         >
           <div className="nx-modal-box" role="dialog" aria-modal="true">
-            <div className="nx-modal-main nx-modal-main--wide p-5 sm:p-6">
+            <div className="nx-modal-main nx-modal-main--2col p-5 sm:p-6">
               <div className="flex items-center justify-between mb-5">
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">
+                <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight">
                   {editingService ? 'Editar Serviço & Variações' : 'Novo Serviço / Procedimento'}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setServiceModalOpen(false)}
-                  className="p-1.5 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                  aria-label="Fechar modal"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveService} className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="nx-field">
-                    <input
-                      type="text"
-                      placeholder=" "
-                      required
-                      value={srvForm.name}
-                      onChange={(e) => setSrvForm({ ...srvForm, name: e.target.value })}
-                    />
-                    <label>Nome do serviço *</label>
+              <form onSubmit={handleSaveService} className="space-y-4">
+                {/* Topo em 2 colunas: Dados do serviço à esquerda + Palco grande de mídia à direita */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                  <div className="lg:col-span-7 space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          required
+                          value={srvForm.name}
+                          onChange={(e) => setSrvForm({ ...srvForm, name: e.target.value })}
+                        />
+                        <label>Nome do serviço *</label>
+                      </div>
+
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          required
+                          value={srvForm.category}
+                          onChange={(e) => setSrvForm({ ...srvForm, category: e.target.value })}
+                        />
+                        <label>Categoria</label>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={srvForm.sku}
+                          onChange={(e) => setSrvForm({ ...srvForm, sku: e.target.value })}
+                        />
+                        <label>SKU (opcional)</label>
+                      </div>
+
+                      <CustomSelect
+                        label="Unidade"
+                        value={srvForm.unit}
+                        onChange={(val) => setSrvForm({ ...srvForm, unit: val })}
+                        options={[
+                          { value: 'serviço', label: 'Por serviço' },
+                          { value: 'hora', label: 'Por hora' },
+                          { value: 'metro', label: 'Por metro' },
+                          { value: 'visita', label: 'Por visita' },
+                          { value: 'diária', label: 'Por diária' }
+                        ]}
+                      />
+                    </div>
+
+                    <div className="nx-field !mb-0">
+                      <input
+                        type="text"
+                        placeholder=" "
+                        value={srvForm.brand}
+                        onChange={(e) => setSrvForm({ ...srvForm, brand: e.target.value })}
+                      />
+                      <label>Linha / Equipamento (opcional)</label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <NumberField
+                        label="Duração base (min)"
+                        value={srvForm.durationMinutes}
+                        onChange={(val) => setSrvForm({ ...srvForm, durationMinutes: val })}
+                        step={5}
+                        min={5}
+                        required
+                      />
+                      <NumberField
+                        label="Valor base (R$)"
+                        value={srvForm.price}
+                        onChange={(val) => setSrvForm({ ...srvForm, price: val })}
+                        step={5}
+                        min={0}
+                        required
+                      />
+                    </div>
                   </div>
 
-                  <div className="nx-field">
-                    <input
-                      type="text"
-                      placeholder=" "
-                      required
-                      value={srvForm.category}
-                      onChange={(e) => setSrvForm({ ...srvForm, category: e.target.value })}
+                  <div className="lg:col-span-5 flex flex-col">
+                    <MediaFieldBox
+                      variant="stage"
+                      tenantSlug={selectedTenant?.slug || ''}
+                      imageUrl={srvForm.imageUrl}
+                      videoUrl={srvForm.videoUrl}
+                      mediaGallery={srvForm.mediaGallery}
+                      onChange={({ imageUrl, videoUrl, mediaGallery }) =>
+                        setSrvForm((prev) => ({ ...prev, imageUrl, videoUrl, mediaGallery }))
+                      }
                     />
-                    <label>Categoria</label>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <div className="nx-field">
-                    <input
-                      type="text"
-                      placeholder=" "
-                      value={srvForm.sku}
-                      onChange={(e) => setSrvForm({ ...srvForm, sku: e.target.value })}
-                    />
-                    <label>SKU (opcional)</label>
-                  </div>
-
-                  <CustomSelect
-                    label="Unidade"
-                    value={srvForm.unit}
-                    onChange={(val) => setSrvForm({ ...srvForm, unit: val })}
-                    options={[
-                      { value: 'serviço', label: 'Por serviço' },
-                      { value: 'hora', label: 'Por hora' },
-                      { value: 'metro', label: 'Por metro' },
-                      { value: 'visita', label: 'Por visita' },
-                      { value: 'diária', label: 'Por diária' }
-                    ]}
-                  />
-
-                  <div className="nx-field">
-                    <input
-                      type="text"
-                      placeholder=" "
-                      value={srvForm.brand}
-                      onChange={(e) => setSrvForm({ ...srvForm, brand: e.target.value })}
-                    />
-                    <label>Linha / Equipamento (opcional)</label>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <NumberField
-                    label="Duração base (min)"
-                    value={srvForm.durationMinutes}
-                    onChange={(val) => setSrvForm({ ...srvForm, durationMinutes: val })}
-                    step={5}
-                    min={5}
-                    required
-                  />
-                  <NumberField
-                    label="Valor base (R$)"
-                    value={srvForm.price}
-                    onChange={(val) => setSrvForm({ ...srvForm, price: val })}
-                    step={5}
-                    min={0}
-                    required
-                  />
-                  <NumberField
-                    label="Ciclo retorno (dias)"
-                    value={srvForm.returnCycleDays}
-                    onChange={(val) => setSrvForm({ ...srvForm, returnCycleDays: val })}
-                    step={5}
-                    min={0}
-                  />
-                </div>
-
-                <MediaFieldBox
-                  tenantSlug={selectedTenant?.slug || ''}
-                  imageUrl={srvForm.imageUrl}
-                  videoUrl={srvForm.videoUrl}
-                  onChange={({ imageUrl, videoUrl }) =>
-                    setSrvForm((prev) => ({ ...prev, imageUrl, videoUrl }))
-                  }
-                />
-
-                {/* Construtor de Tabela de Preço e Tempo por Porte / Complexidade (Feature 2) */}
-                <div className="p-3.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2.5">
+                {/* Tabela de Preço e Tempo por Porte / Complexidade (largura total, sem Padrão P / M / G) */}
+                <div className="p-4 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <div className="text-xs font-bold text-[var(--nx-text)]">
                         Tabela de Preço e Tempo por Porte / Complexidade
                       </div>
                       <p className="text-[11px] text-[var(--nx-muted)]">
-                        Defina durações e valores diferenciados (ex: Porte P, M, G ou Nível de Complexidade).
+                        Defina durações e valores diferenciados conforme o porte ou complexidade.
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSrvForm((prev) => ({
-                            ...prev,
-                            variants: [
-                              { label: 'Porte P (até 8kg)', durationMinutes: 45, price: 55 },
-                              { label: 'Porte M (8 a 20kg)', durationMinutes: 60, price: 75 },
-                              { label: 'Porte G (acima de 20kg)', durationMinutes: 90, price: 110 }
-                            ]
-                          }))
-                        }
-                        className="px-2.5 py-1 rounded text-[11px] font-medium border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-text)]"
-                      >
-                        Padrão P / M / G
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSrvForm((prev) => ({
-                            ...prev,
-                            variants: [
-                              ...prev.variants,
-                              { label: '', durationMinutes: 60, price: Number(prev.price || 0) }
-                            ]
-                          }))
-                        }
-                        className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]"
-                      >
-                        + Variação
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSrvForm((prev) => ({
+                          ...prev,
+                          variants: [
+                            ...prev.variants,
+                            { label: '', durationMinutes: 60, price: Number(prev.price || 0) }
+                          ]
+                        }))
+                      }
+                      className="h-8 px-3 rounded-lg text-[11px] font-semibold bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] hover:opacity-90 transition-opacity"
+                    >
+                      + Variação
+                    </button>
                   </div>
 
                   {srvForm.variants.length > 0 && (
@@ -5408,37 +6187,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                           <input
                             type="text"
-                            placeholder="Ex: Porte G (acima de 20kg)"
+                            placeholder="Descrição da variação"
                             value={v.label}
                             onChange={(e) => {
                               const next = [...srvForm.variants];
                               next[idx] = { ...next[idx], label: e.target.value };
                               setSrvForm({ ...srvForm, variants: next });
                             }}
-                            className="col-span-6 px-2.5 py-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)]"
+                            className="col-span-12 sm:col-span-6 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
                           />
-                          <input
-                            type="number"
+                          <CompactNumberInput
                             placeholder="Min"
+                            ariaLabel="Duração da variação em minutos"
+                            step={5}
+                            min={5}
                             value={v.durationMinutes}
-                            onChange={(e) => {
+                            onChange={(val) => {
                               const next = [...srvForm.variants];
-                              next[idx] = { ...next[idx], durationMinutes: Number(e.target.value) };
+                              next[idx] = { ...next[idx], durationMinutes: Number(val) };
                               setSrvForm({ ...srvForm, variants: next });
                             }}
-                            className="col-span-2 px-2 py-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] tabular-data"
+                            className="col-span-5 sm:col-span-2"
                           />
-                          <input
-                            type="number"
-                            step="0.01"
+                          <CompactNumberInput
                             placeholder="R$"
+                            ariaLabel="Valor da variação em reais"
+                            step={5}
+                            min={0}
                             value={v.price}
-                            onChange={(e) => {
+                            onChange={(val) => {
                               const next = [...srvForm.variants];
-                              next[idx] = { ...next[idx], price: Number(e.target.value) };
+                              next[idx] = { ...next[idx], price: Number(val) };
                               setSrvForm({ ...srvForm, variants: next });
                             }}
-                            className="col-span-3 px-2 py-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] tabular-data"
+                            className="col-span-5 sm:col-span-3"
                           />
                           <button
                             type="button"
@@ -5448,7 +6230,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 variants: srvForm.variants.filter((_, i) => i !== idx)
                               })
                             }
-                            className="col-span-1 flex justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-error)]"
+                            aria-label="Remover variação"
+                            className="col-span-2 sm:col-span-1 h-10 flex items-center justify-center rounded-xl text-[var(--nx-subtle)] hover:text-[var(--nx-error)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -5458,46 +6241,71 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   )}
                 </div>
 
-                <div className="nx-field">
-                  <textarea
-                    rows={3}
-                    placeholder=" "
-                    value={srvForm.description}
-                    onChange={(e) => setSrvForm({ ...srvForm, description: e.target.value })}
-                  />
-                  <label>Recomendações de preparo e regras do serviço</label>
+                {/* Observações + Pílulas integradas DENTRO da caixa + Botão de seta para modelos */}
+                <div className="rounded-xl border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all overflow-hidden">
+                  <div className="px-3.5 pt-2.5 pb-1.5">
+                    <label
+                      htmlFor="srv-notes-textarea"
+                      className="block text-[10px] font-semibold text-[var(--nx-primary)] mb-1"
+                    >
+                      Observações
+                    </label>
+                    <textarea
+                      id="srv-notes-textarea"
+                      rows={3}
+                      placeholder="Digite detalhes, recomendações de preparo, garantias ou regras deste serviço..."
+                      value={srvForm.description}
+                      onChange={(e) => setSrvForm({ ...srvForm, description: e.target.value })}
+                      className="w-full bg-transparent text-[13.5px] leading-relaxed text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] outline-none resize-none"
+                    />
+                  </div>
 
-                  <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {templates.slice(0, 4).map((tpl) => {
-                        const isActive = srvForm.description.includes(tpl.instruction);
-                        return (
-                          <button
-                            key={tpl.id}
-                            type="button"
-                            onClick={() =>
-                              setSrvForm((prev) => ({
-                                ...prev,
-                                description: toggleSmartChipText(prev.description, tpl.instruction)
-                              }))
-                            }
-                            className={`nx-smart-chip ${isActive ? 'active' : ''}`}
-                          >
-                            {tpl.name}
-                          </button>
-                        );
-                      })}
+                  <div
+                    className="px-3.5 py-2 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/55 flex items-center justify-between gap-2.5"
+                    data-testid="srv-notes-pills-bar"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                      {templates.length > 0 ? (
+                        templates.slice(0, 4).map((tpl) => {
+                          const isActive = srvForm.description.includes(tpl.instruction);
+                          return (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              onClick={() =>
+                                setSrvForm((prev) => ({
+                                  ...prev,
+                                  description: toggleSmartChipText(prev.description, tpl.instruction)
+                                }))
+                              }
+                              className={`nx-smart-chip ${isActive ? 'active' : ''}`}
+                            >
+                              {tpl.name}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <span className="text-[11px] text-[var(--nx-subtle)]">
+                          Modelos rápidos de observação
+                        </span>
+                      )}
                     </div>
 
                     <button
                       type="button"
                       onClick={() => setSrvSidePanelOpen((o) => !o)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--nx-primary)] hover:underline"
+                      data-testid="srv-open-models-arrow"
+                      aria-label={srvSidePanelOpen ? 'Fechar modelos salvos' : 'Abrir modelos salvos'}
+                      title={srvSidePanelOpen ? 'Fechar modelos salvos' : 'Abrir modelos salvos'}
+                      className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                        srvSidePanelOpen
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)]'
+                      }`}
                     >
-                      Mais instruções
-                      <ChevronDown
+                      <ChevronRight
                         className={`w-3.5 h-3.5 transition-transform ${
-                          srvSidePanelOpen ? '-rotate-90' : ''
+                          srvSidePanelOpen ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
@@ -5532,7 +6340,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                   : [...prev.availableLocationIds, loc.id]
                               }))
                             }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
                               checked
                                 ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border-[var(--nx-volt-border)] font-semibold'
                                 : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
@@ -5547,15 +6355,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-4 border-t border-[var(--nx-border)]">
+                <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[var(--nx-border)]">
                   <button
                     type="button"
                     onClick={() => setServiceModalOpen(false)}
-                    className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-full"
+                    className="h-10 px-4 text-xs font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] border border-[var(--nx-border-strong)] rounded-full transition-colors"
                   >
                     Cancelar
                   </button>
-                  <button type="submit" className="nx-btn-primary px-5 py-2 text-xs">
+                  <button type="submit" className="nx-btn-primary h-10 px-5 text-xs">
                     {editingService ? 'Salvar alterações' : 'Cadastrar serviço'}
                   </button>
                 </div>
@@ -5588,22 +6396,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         >
           <div className="nx-modal-box" role="dialog" aria-modal="true">
             <div className="nx-modal-main nx-modal-main--wide p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">
-                  {editingAppt ? 'Editar Ordem de Serviço & Vistoria' : 'Novo Agendamento / Ordem de Serviço'}
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight">
+                  {editingAppt ? 'Editar Compromisso' : 'Novo Compromisso'}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setApptModalOpen(false)}
-                  className="p-1.5 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                  aria-label="Fechar modal"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveAppointment} className="space-y-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="nx-field">
+              <form onSubmit={handleSaveAppointment} className="space-y-4">
+                {/* Linha 1: Nome do Cliente + Telefone WhatsApp com botão minimalista da logo do WhatsApp */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="nx-field !mb-0">
                     <input
                       type="text"
                       placeholder=" "
@@ -5611,235 +6421,313 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       value={apptForm.customerName}
                       onChange={(e) => setApptForm({ ...apptForm, customerName: e.target.value })}
                     />
-                    <label>Nome do cliente / responsável</label>
+                    <label>Nome do cliente *</label>
                   </div>
 
-                  <div className="nx-field">
+                  <div className="nx-field !mb-0 relative">
                     <input
                       type="text"
                       placeholder=" "
-                      required
                       value={apptForm.customerPhone}
                       onChange={(e) => setApptForm({ ...apptForm, customerPhone: e.target.value })}
+                      style={{ paddingRight: '46px' }}
                     />
-                    <label>Telefone WhatsApp (DDD + Número)</label>
+                    <label>Telefone WhatsApp</label>
+                    <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                      <WhatsAppPickerButton
+                        active={apptSidePanelMode === 'contacts'}
+                        onClick={() =>
+                          setApptSidePanelMode((m) => (m === 'contacts' ? 'none' : 'contacts'))
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <CustomSelect
-                    label="Serviço / Procedimento"
-                    value={apptForm.serviceId}
-                    onChange={(val) => handleSelectServiceInAppt(val)}
-                    options={[
-                      { value: '', label: 'Atendimento Geral' },
-                      ...services.map((s) => ({
-                        value: s.id,
-                        label: `${s.name} (Base R$ ${Number(s.price).toFixed(2)} / ${s.durationMinutes}m)`
-                      }))
-                    ]}
-                  />
+                {/* Linha 2: Local / Endereço + Equipe Responsável (altura exata 46px e alinhamento idêntico) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="nx-field !mb-0">
+                    <input
+                      type="text"
+                      placeholder=" "
+                      value={apptForm.address}
+                      onChange={(e) => setApptForm({ ...apptForm, address: e.target.value })}
+                    />
+                    <label>Local / Endereço</label>
+                  </div>
 
                   <CustomSelect
-                    label="Profissional / Box Responsável"
+                    label="Equipe Responsável"
+                    className="!mb-0"
                     value={apptForm.professionalId}
                     onChange={(val) => setApptForm({ ...apptForm, professionalId: val })}
                     options={[
-                      { value: '', label: 'Sem profissional específico' },
+                      { value: '', label: 'Sem equipe específica' },
                       ...professionals.map((p) => ({
                         value: p.id,
-                        label: `${p.name} (${p.role} / Comissão ${p.commissionPct}%)`
+                        label: p.role ? `${p.name} (${p.role})` : p.name
                       }))
                     ]}
                   />
                 </div>
 
-                {/* Seleção Rápida de Variação de Porte / Complexidade (Feature 2) */}
-                {selectedServiceVariants.length > 0 && (
-                  <div className="p-3 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] mb-3">
-                    <div className="text-[11px] font-semibold text-[var(--nx-muted)] mb-2">
-                      Selecione o Porte / Complexidade para ajustar valor e tempo automaticamente:
+                {/* Linha 3: Data, Horário (Pickers NEO) e Duração Média — todos com altura exata de 46px e ícones centralizados */}
+                {(() => {
+                  const [datePart, timePart] = String(apptForm.scheduledAt || '').split('T');
+                  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(datePart || '') ? datePart : '';
+                  const safeTime = /^\d{2}:\d{2}$/.test((timePart || '').slice(0, 5))
+                    ? timePart.slice(0, 5)
+                    : '10:00';
+
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-stretch">
+                      <div className="sm:col-span-5 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
+                        <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
+                          Data *
+                        </span>
+                        <CustomDatePicker
+                          variant="embedded"
+                          value={safeDate}
+                          onChange={(nextDate) =>
+                            setApptForm((prev) => ({
+                              ...prev,
+                              scheduledAt: nextDate ? `${nextDate}T${safeTime}` : ''
+                            }))
+                          }
+                          placeholder="Escolher data"
+                          ariaLabel="Data do compromisso"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
+                        <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
+                          Horário *
+                        </span>
+                        <CustomTimePicker
+                          variant="embedded"
+                          value={safeTime}
+                          onChange={(nextTime) => {
+                            const fallbackDay =
+                              safeDate ||
+                              new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+                                .toISOString()
+                                .slice(0, 10);
+                            setApptForm((prev) => ({
+                              ...prev,
+                              scheduledAt: `${fallbackDay}T${nextTime}`
+                            }));
+                          }}
+                          ariaLabel="Horário do compromisso"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <NumberField
+                          label="Duração média (min)"
+                          value={apptForm.agreedDuration}
+                          onChange={(val) => setApptForm({ ...apptForm, agreedDuration: val })}
+                          step={5}
+                          min={15}
+                          className="!mb-0"
+                        />
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedServiceVariants.map((v, i) => {
-                        const isSelected = apptForm.variantLabel === v.label;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => handleSelectVariantInAppt(v)}
-                            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
-                              isSelected
-                                ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-[var(--nx-primary)]'
-                                : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)]'
-                            }`}
-                          >
-                            {v.label} / R$ {Number(v.price).toFixed(2)} ({v.durationMinutes}m)
-                          </button>
-                        );
-                      })}
+                  );
+                })()}
+
+                {/* Alerta ao vivo de conflito de horário na agenda */}
+                {(() => {
+                  if (!apptForm.scheduledAt) return null;
+                  const startMs = new Date(apptForm.scheduledAt).getTime();
+                  if (Number.isNaN(startMs)) return null;
+                  const durMs = Math.max(15, Number(apptForm.agreedDuration) || 60) * 60000;
+                  const endMs = startMs + durMs;
+                  const overlap = appointments.find((a) => {
+                    if (editingAppt && a.id === editingAppt.id) return false;
+                    if (a.status === 'CANCELLED' || a.confirmationStatus === 'DECLINED') return false;
+                    const aStart = new Date(a.scheduledAt).getTime();
+                    const aDur =
+                      Math.max(15, Number(a.agreedDuration || a.service?.durationMinutes || 60)) *
+                      60000;
+                    return startMs < aStart + aDur && endMs > aStart;
+                  });
+                  if (!overlap) return null;
+                  return (
+                    <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-300">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Atenção: existe outro compromisso nesse horário (
+                        <strong>{overlap.customerName}</strong>).
+                      </span>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="nx-field">
-                    <input
-                      type="datetime-local"
-                      placeholder=" "
-                      required
-                      value={apptForm.scheduledAt}
-                      onChange={(e) => setApptForm({ ...apptForm, scheduledAt: e.target.value })}
+                {/* Observações + Pílulas DENTRO da caixa + Botão de seta para modelos */}
+                <div className="rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all overflow-hidden">
+                  <div className="px-3.5 pt-2.5 pb-1.5">
+                    <label
+                      htmlFor="appt-notes-textarea"
+                      className="block text-[10px] font-semibold text-[var(--nx-primary)] mb-1"
+                    >
+                      Observações
+                    </label>
+                    <textarea
+                      id="appt-notes-textarea"
+                      rows={3}
+                      placeholder="Digite detalhes do atendimento, ponto de referência ou instruções..."
+                      value={apptForm.notes}
+                      onChange={(e) => setApptForm({ ...apptForm, notes: e.target.value })}
+                      className="w-full bg-transparent text-[13.5px] leading-relaxed text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] outline-none resize-none"
                     />
-                    <label>Data e horário</label>
                   </div>
 
-                  <div className="nx-field">
-                    <input
-                      type="number"
-                      step="0.01"
-                      placeholder=" "
-                      value={apptForm.agreedPrice}
-                      onChange={(e) => setApptForm({ ...apptForm, agreedPrice: e.target.value })}
-                    />
-                    <label>Valor acordado (R$)</label>
-                  </div>
+                  {/* Barra de pílulas DENTRO da caixa de observação + seta no último item */}
+                  <div
+                    className="px-3.5 py-2 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/55 flex items-center justify-between gap-2.5"
+                    data-testid="appt-notes-pills-bar"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                      {templates.length > 0 ? (
+                        templates.slice(0, 4).map((tpl) => {
+                          const isActive = apptForm.notes.includes(tpl.instruction);
+                          return (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              onClick={() =>
+                                setApptForm((prev) => ({
+                                  ...prev,
+                                  notes: toggleSmartChipText(prev.notes, tpl.instruction)
+                                }))
+                              }
+                              className={`nx-smart-chip ${isActive ? 'active' : ''}`}
+                            >
+                              {tpl.name}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <span className="text-[11px] text-[var(--nx-subtle)]">
+                          Modelos rápidos de observação
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="nx-field">
-                    <input
-                      type="number"
-                      placeholder=" "
-                      value={apptForm.agreedDuration}
-                      onChange={(e) => setApptForm({ ...apptForm, agreedDuration: e.target.value })}
-                    />
-                    <label>Tempo alocado (min)</label>
-                  </div>
-                </div>
-
-                {/* Checklist de Entrada / Anamnese de Recepção (Feature 3) */}
-                <div className="p-3.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] mb-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-[var(--nx-text)]">
-                      Checklist de Entrada (Anamnese / Vistoria de Recepção)
-                    </span>
-                    <span className="text-[11px] text-[var(--nx-primary)] font-semibold tabular-data">
-                      {apptForm.checkinChecklist.length} marcados
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 mb-2.5">
-                    {Array.from(new Set([...DEFAULT_CHECKIN_ITEMS, ...apptForm.checkinChecklist])).map(
-                      (item) => {
-                        const checked = apptForm.checkinChecklist.includes(item);
-                        return (
-                          <button
-                            key={item}
-                            type="button"
-                            onClick={() => toggleChecklistItemInForm(item)}
-                            className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
-                              checked
-                                ? 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border-[var(--nx-accent-border)]'
-                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
-                            }`}
-                          >
-                            {checked ? '● ' : '+ '}
-                            {item}
-                          </button>
-                        );
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setApptSidePanelMode((m) => (m === 'models' ? 'none' : 'models'))
                       }
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={customChecklistInput}
-                      onChange={(e) => setCustomChecklistInput(e.target.value)}
-                      placeholder="Adicionar item avulso na vistoria (ex: Guia azul entregue)..."
-                      className="flex-1 px-2.5 py-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!customChecklistInput.trim()) return;
-                        toggleChecklistItemInForm(customChecklistInput.trim());
-                        setCustomChecklistInput('');
-                      }}
-                      className="px-3 py-1.5 rounded bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] text-xs font-semibold"
+                      data-testid="appt-open-models-arrow"
+                      aria-label={
+                        apptSidePanelMode === 'models'
+                          ? 'Fechar modelos salvos'
+                          : 'Abrir modelos salvos'
+                      }
+                      title={
+                        apptSidePanelMode === 'models'
+                          ? 'Fechar modelos salvos'
+                          : 'Abrir modelos salvos'
+                      }
+                      className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                        apptSidePanelMode === 'models'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)]'
+                      }`}
                     >
-                      Incluir
-                    </button>
-                  </div>
-                </div>
-
-                <div className="nx-field">
-                  <textarea
-                    rows={3}
-                    placeholder=" "
-                    value={apptForm.notes}
-                    onChange={(e) => setApptForm({ ...apptForm, notes: e.target.value })}
-                  />
-                  <label>Observações clínicas / técnicas e orientações ao cliente</label>
-
-                  <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {templates.slice(0, 4).map((tpl) => {
-                        const isActive = apptForm.notes.includes(tpl.instruction);
-                        return (
-                          <button
-                            key={tpl.id}
-                            type="button"
-                            onClick={() =>
-                              setApptForm((prev) => ({
-                                ...prev,
-                                notes: toggleSmartChipText(prev.notes, tpl.instruction)
-                              }))
-                            }
-                            className={`nx-smart-chip ${isActive ? 'active' : ''}`}
-                          >
-                            {tpl.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setApptSidePanelOpen((o) => !o)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--nx-primary)] hover:underline"
-                    >
-                      Abrir gaveta de modelos
-                      <ChevronDown
+                      <ChevronRight
                         className={`w-3.5 h-3.5 transition-transform ${
-                          apptSidePanelOpen ? '-rotate-90' : ''
+                          apptSidePanelMode === 'models' ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-4 border-t border-[var(--nx-border)]">
+                {/* Disparo imediato de confirmação via WhatsApp (Checkbox customizado NEO) */}
+                {agendaFeatures.autoConfirmation && (() => {
+                  const canSend = apptForm.customerPhone.trim().length >= 8;
+                  const checked = canSend && apptForm.sendConfirmationNow;
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canSend}
+                      onClick={() =>
+                        canSend &&
+                        setApptForm((p) => ({
+                          ...p,
+                          sendConfirmationNow: !p.sendConfirmationNow
+                        }))
+                      }
+                      role="checkbox"
+                      aria-checked={checked}
+                      className={`w-full text-left flex items-center justify-between gap-3.5 px-3.5 py-3 rounded-xl border transition-colors ${
+                        checked
+                          ? 'bg-[var(--nx-accent-bg)] border-[var(--nx-accent-border)]'
+                          : 'bg-[var(--nx-bg)] border-[var(--nx-border-strong)]'
+                      } ${canSend ? 'cursor-pointer hover:border-[var(--nx-primary)]' : 'opacity-60 cursor-not-allowed'}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--nx-text)]">
+                          Já enviar pedido de confirmação no WhatsApp ao salvar
+                        </div>
+                        <div className="text-[11px] text-[var(--nx-muted)] mt-0.5 leading-snug">
+                          {canSend
+                            ? 'O bot envia a mensagem perguntando Sim/Não agora mesmo e atualiza a agenda com a resposta.'
+                            : 'Selecione um contato no ícone do WhatsApp ou informe o telefone acima para ativar.'}
+                        </div>
+                      </div>
+                      <span
+                        className={`nx-checkbox shrink-0 ${checked ? 'is-checked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                    </button>
+                  );
+                })()}
+
+                <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[var(--nx-border)]">
                   <button
                     type="button"
                     onClick={() => setApptModalOpen(false)}
-                    className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-md"
+                    className="h-10 px-4 text-xs font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] border border-[var(--nx-border-strong)] rounded-full transition-colors"
                   >
                     Cancelar
                   </button>
-                  <button type="submit" className="nx-btn-primary px-5 py-2 text-xs">
+                  <button type="submit" className="nx-btn-primary h-10 px-5 text-xs">
                     {editingAppt ? 'Salvar alterações' : 'Confirmar agendamento'}
                   </button>
                 </div>
               </form>
             </div>
 
-            {renderCoupledTemplatesSidePanel(
-              apptSidePanelOpen,
-              () => setApptSidePanelOpen(false),
-              apptForm.notes,
-              (snippet) =>
-                setApptForm((prev) => ({
-                  ...prev,
-                  notes: toggleSmartChipText(prev.notes, snippet)
-                }))
+            {apptSidePanelMode === 'contacts' ? (
+              <WhatsAppContactsSidePanel
+                isOpen={true}
+                onClose={() => setApptSidePanelMode('none')}
+                contacts={contacts}
+                selectedPhone={apptForm.customerPhone}
+                onSelect={(contact) =>
+                  setApptForm((prev) => ({
+                    ...prev,
+                    customerName: contact.name || contact.pushName || prev.customerName,
+                    customerPhone: contact.phone
+                  }))
+                }
+              />
+            ) : (
+              renderCoupledTemplatesSidePanel(
+                apptSidePanelMode === 'models',
+                () => setApptSidePanelMode('none'),
+                apptForm.notes,
+                (snippet) =>
+                  setApptForm((prev) => ({
+                    ...prev,
+                    notes: toggleSmartChipText(prev.notes, snippet)
+                  }))
+              )
             )}
           </div>
         </div>
@@ -5869,8 +6757,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveProfessional} className="space-y-1">
-              <div className="nx-field">
+            <form onSubmit={handleSaveProfessional} className="space-y-3.5">
+              <div className="nx-field !mb-0">
                 <input
                   type="text"
                   placeholder=" "
@@ -5878,44 +6766,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   value={profForm.name}
                   onChange={(e) => setProfForm({ ...profForm, name: e.target.value })}
                 />
-                <label>Nome do profissional ou recurso (ex: Dra. Camila / Box 01)</label>
+                <label>Nome do profissional ou equipe</label>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    required
-                    value={profForm.role}
-                    onChange={(e) => setProfForm({ ...profForm, role: e.target.value })}
-                  />
-                  <label>Cargo / Função</label>
-                </div>
-
-                <div className="nx-field">
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="1"
-                    placeholder=" "
-                    required
-                    value={profForm.commissionPct}
-                    onChange={(e) => setProfForm({ ...profForm, commissionPct: e.target.value })}
-                  />
-                  <label>Comissão (%)</label>
-                </div>
+              <div className="nx-field !mb-0">
+                <input
+                  type="text"
+                  placeholder=" "
+                  required
+                  value={profForm.role}
+                  onChange={(e) => setProfForm({ ...profForm, role: e.target.value })}
+                />
+                <label>Cargo / Função</label>
               </div>
 
-              <div className="nx-field">
+              <div className="nx-field !mb-0">
                 <input
                   type="text"
                   placeholder=" "
                   value={profForm.specialty}
                   onChange={(e) => setProfForm({ ...profForm, specialty: e.target.value })}
                 />
-                <label>Especialidade (ex: Dermatologia, Tosa na Tesoura)</label>
+                <label>Especialidade / área de atuação</label>
               </div>
 
               <div className="nx-field">
@@ -6244,112 +7116,134 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           }}
         >
           <div
-            className="nx-modal-main nx-modal-main--wide p-5 sm:p-6"
+            className="nx-modal-main nx-modal-main--2col p-5 sm:p-6"
             role="dialog"
             aria-modal="true"
           >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-[var(--nx-text)]">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight">
                 {editingCatalog ? 'Editar Produto' : 'Novo Produto'}
               </h2>
               <button
                 type="button"
                 onClick={() => setCatModalOpen(false)}
-                className="p-1.5 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+                aria-label="Fechar modal"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleAddCatalog} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    required
-                    value={newCatalog.code}
-                    onChange={(e) => setNewCatalog({ ...newCatalog, code: e.target.value })}
-                  />
-                  <label>Código SKU *</label>
+            <form onSubmit={handleAddCatalog} className="space-y-4">
+              {/* Topo em 2 colunas: Dados do produto à esquerda + Palco grande de mídia à direita */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <div className="lg:col-span-7 space-y-3.5">
+                  <div className="nx-field !mb-0">
+                    <input
+                      type="text"
+                      placeholder=" "
+                      required
+                      value={newCatalog.name}
+                      onChange={(e) => setNewCatalog({ ...newCatalog, name: e.target.value })}
+                    />
+                    <label>Nome do produto *</label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="nx-field !mb-0">
+                      <input
+                        type="text"
+                        placeholder=" "
+                        required
+                        value={newCatalog.code}
+                        onChange={(e) => setNewCatalog({ ...newCatalog, code: e.target.value })}
+                      />
+                      <label>Código SKU *</label>
+                    </div>
+                    <div className="nx-field !mb-0">
+                      <input
+                        type="text"
+                        placeholder=" "
+                        value={newCatalog.ean}
+                        onChange={(e) => setNewCatalog({ ...newCatalog, ean: e.target.value })}
+                      />
+                      <label>Código EAN / Barras</label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <CustomSelect
+                      label="Unidade"
+                      value={newCatalog.unit}
+                      onChange={(val) => setNewCatalog({ ...newCatalog, unit: val })}
+                      options={[
+                        { value: 'un', label: 'Unidade (un)' },
+                        { value: 'cx', label: 'Caixa (cx)' },
+                        { value: 'kg', label: 'Quilograma (kg)' },
+                        { value: 'm', label: 'Metro (m)' },
+                        { value: 'lt', label: 'Litro (lt)' },
+                        { value: 'bd', label: 'Balde (bd)' },
+                        { value: 'pct', label: 'Pacote (pct)' },
+                        { value: 'kit', label: 'Kit (kit)' },
+                        { value: 'par', label: 'Par (par)' }
+                      ]}
+                    />
+                    <div className="nx-field !mb-0">
+                      <input
+                        type="text"
+                        placeholder=" "
+                        value={newCatalog.brand}
+                        onChange={(e) => setNewCatalog({ ...newCatalog, brand: e.target.value })}
+                      />
+                      <label>Marca</label>
+                    </div>
+                    <div className="nx-field !mb-0">
+                      <input
+                        type="text"
+                        placeholder=" "
+                        value={newCatalog.category}
+                        onChange={(e) => setNewCatalog({ ...newCatalog, category: e.target.value })}
+                      />
+                      <label>Categoria</label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3.5">
+                    <NumberField
+                      label="Preço (R$) *"
+                      value={newCatalog.price}
+                      onChange={(val) => setNewCatalog({ ...newCatalog, price: val })}
+                      step={0.5}
+                      min={0}
+                      required
+                    />
+                    <NumberField
+                      label="Estoque *"
+                      value={newCatalog.stockQty}
+                      onChange={(val) => setNewCatalog({ ...newCatalog, stockQty: val })}
+                      step={1}
+                      min={0}
+                      required
+                    />
+                  </div>
                 </div>
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={newCatalog.ean}
-                    onChange={(e) => setNewCatalog({ ...newCatalog, ean: e.target.value })}
+
+                <div className="lg:col-span-5 flex flex-col">
+                  <MediaFieldBox
+                    variant="stage"
+                    tenantSlug={selectedTenant?.slug || ''}
+                    imageUrl={newCatalog.imageUrl}
+                    videoUrl={newCatalog.videoUrl}
+                    mediaGallery={newCatalog.mediaGallery}
+                    onChange={({ imageUrl, videoUrl, mediaGallery }) =>
+                      setNewCatalog((prev) => ({ ...prev, imageUrl, videoUrl, mediaGallery }))
+                    }
                   />
-                  <label>Código EAN / Barras</label>
                 </div>
-                <CustomSelect
-                  label="Unidade de venda"
-                  value={newCatalog.unit}
-                  onChange={(val) => setNewCatalog({ ...newCatalog, unit: val })}
-                  options={[
-                    { value: 'un', label: 'Unidade (un)' },
-                    { value: 'cx', label: 'Caixa (cx)' },
-                    { value: 'kg', label: 'Quilograma (kg)' },
-                    { value: 'm', label: 'Metro (m)' },
-                    { value: 'lt', label: 'Litro (lt)' },
-                    { value: 'bd', label: 'Balde (bd)' },
-                    { value: 'pct', label: 'Pacote (pct)' },
-                    { value: 'kit', label: 'Kit (kit)' },
-                    { value: 'par', label: 'Par (par)' }
-                  ]}
-                />
               </div>
 
-              <div className="nx-field">
-                <input
-                  type="text"
-                  placeholder=" "
-                  required
-                  value={newCatalog.name}
-                  onChange={(e) => setNewCatalog({ ...newCatalog, name: e.target.value })}
-                />
-                <label>Nome do produto *</label>
-              </div>
-
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={newCatalog.brand}
-                    onChange={(e) => setNewCatalog({ ...newCatalog, brand: e.target.value })}
-                  />
-                  <label>Marca</label>
-                </div>
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={newCatalog.category}
-                    onChange={(e) => setNewCatalog({ ...newCatalog, category: e.target.value })}
-                  />
-                  <label>Categoria</label>
-                </div>
-                <NumberField
-                  label="Preço (R$) *"
-                  value={newCatalog.price}
-                  onChange={(val) => setNewCatalog({ ...newCatalog, price: val })}
-                  step={0.5}
-                  min={0}
-                  required
-                />
-                <NumberField
-                  label="Estoque *"
-                  value={newCatalog.stockQty}
-                  onChange={(val) => setNewCatalog({ ...newCatalog, stockQty: val })}
-                  step={1}
-                  min={0}
-                  required
-                />
-              </div>
-
-              <div className="p-3.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2.5">
-                <div className="text-xs font-semibold text-[var(--nx-text)]">
+              <div className="p-4 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2.5">
+                <div className="text-xs font-bold text-[var(--nx-text)]">
                   Peso & Dimensões
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -6384,16 +7278,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               </div>
 
-              <MediaFieldBox
-                tenantSlug={selectedTenant?.slug || ''}
-                imageUrl={newCatalog.imageUrl}
-                videoUrl={newCatalog.videoUrl}
-                onChange={({ imageUrl, videoUrl }) =>
-                  setNewCatalog((prev) => ({ ...prev, imageUrl, videoUrl }))
-                }
-              />
-
-              <div className="nx-field">
+              <div className="nx-field !mb-0">
                 <textarea
                   rows={2}
                   placeholder=" "
@@ -6431,7 +7316,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 : [...prev.availableLocationIds, loc.id]
                             }))
                           }
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
                             checked
                               ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border-[var(--nx-volt-border)] font-semibold'
                               : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
@@ -6446,15 +7331,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-[var(--nx-border)]">
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-[var(--nx-border)]">
                 <button
                   type="button"
                   onClick={() => setCatModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-full"
+                  className="h-10 px-4 text-xs font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] border border-[var(--nx-border-strong)] rounded-full transition-colors"
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="nx-btn-primary px-5 py-2 text-xs">
+                <button type="submit" className="nx-btn-primary h-10 px-5 text-xs">
                   {editingCatalog ? 'Salvar alterações' : 'Cadastrar produto'}
                 </button>
               </div>
@@ -6672,16 +7557,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <label>Nome do cliente</label>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div className="nx-field">
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder=" "
-                    value={newDoc.amount}
-                    onChange={(e) => setNewDoc({ ...newDoc, amount: e.target.value })}
-                  />
-                  <label>Valor (R$)</label>
-                </div>
+                <NumberField
+                  label="Valor (R$)"
+                  value={newDoc.amount}
+                  onChange={(val) => setNewDoc({ ...newDoc, amount: val })}
+                  step={1}
+                  min={0}
+                />
                 <div className="nx-field">
                   <input
                     type="text"
@@ -6773,6 +7655,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* BARRA INFERIOR MOBILE ESTILO APP + ABA EXPANSÍVEL "OUTROS" */}
+      <MobileBottomDock
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        enabledModules={enabledModules}
+        isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+        userName={user?.name}
+        userEmail={user?.email}
+        handoffCount={metrics?.handoffSessions || 0}
+        dueReturnsCount={dueReturnsCount}
+        whatsappConnected={Boolean(whatsappSyncStatus?.isConnected)}
+        hasWhatsappStatus={Boolean(whatsappSyncStatus)}
+        onLogout={() => {
+          setToken(null);
+          onLogout();
+        }}
+      />
     </div>
   );
 };

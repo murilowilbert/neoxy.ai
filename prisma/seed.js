@@ -720,7 +720,7 @@ async function main() {
       name: 'Desentupidora Guri',
       segment: 'Desentupimento 24h, Hidrojateamento & Caça-Vazamentos',
       businessType: 'SERVICES',
-      enabledModules: JSON.stringify(['services', 'appointments', 'crm']),
+      enabledModules: JSON.stringify(['services', 'appointments', 'crm', 'web_links']),
       settings: JSON.stringify(guriSettings),
       active: true
     },
@@ -729,7 +729,7 @@ async function main() {
       name: 'Desentupidora Guri',
       segment: 'Desentupimento 24h, Hidrojateamento & Caça-Vazamentos',
       businessType: 'SERVICES',
-      enabledModules: JSON.stringify(['services', 'appointments', 'crm']),
+      enabledModules: JSON.stringify(['services', 'appointments', 'crm', 'web_links']),
       settings: JSON.stringify(guriSettings),
       active: true
     }
@@ -1105,6 +1105,699 @@ async function main() {
     }
   }
 
+  // =========================================================================
+  // 5. TENANT HAMBURGUERIA ARTESANAL: Brasa & Malte Burger (Showcase Web -> Links)
+  // =========================================================================
+  const brasaOwner = await prisma.user.upsert({
+    where: { email: 'contato@brasaemalte.com.br' },
+    update: { name: 'Rafael Brasa', role: 'USER', passwordHash: defaultPassHash },
+    create: {
+      name: 'Rafael Brasa',
+      email: 'contato@brasaemalte.com.br',
+      passwordHash: defaultPassHash,
+      role: 'USER'
+    }
+  });
+
+  const brasaSettings = {
+    persona: {
+      attendantName: 'Gui (Brasa & Malte)',
+      tone: 'descontraído, acolhedor, apetitoso e ágil para pedidos no WhatsApp',
+      botIdentity: 'atendente da hamburgueria artesanal Brasa & Malte Burger',
+      forbiddenWords: ['robô', 'sistema'],
+      allowedDiscounts: true,
+      discountHandoffMessage: 'Use o cupom BRASA15 no primeiro pedido pelo WhatsApp e ganhe 15% OFF!'
+    },
+    storeInfo: {
+      about: 'Hamburgueria artesanal na brasa com blend Angus diário, pão brioche selado na manteiga e entrega própria.',
+      address: 'Rua Padre Chagas, 310 — Moinhos de Vento, Porto Alegre/RS',
+      phone: '5551981112233',
+      deliveryFee: 'Taxa fixa R$ 7,90 · Retirada sem fila no balcão',
+      paymentMethods: 'Pix (5% OFF), Cartões de Crédito/Débito e Vale-Refeição'
+    },
+    businessHours: {
+      timezone: 'America/Sao_Paulo',
+      schedule: {
+        monday: { open: false, start: '18:00', end: '23:30' },
+        tuesday: { open: true, start: '18:00', end: '23:30' },
+        wednesday: { open: true, start: '18:00', end: '23:30' },
+        thursday: { open: true, start: '18:00', end: '23:30' },
+        friday: { open: true, start: '18:00', end: '00:30' },
+        saturday: { open: true, start: '18:00', end: '00:30' },
+        sunday: { open: true, start: '18:00', end: '23:00' }
+      }
+    }
+  };
+
+  const brasaTenant = await prisma.tenant.upsert({
+    where: { slug: 'brasa-burger' },
+    update: {
+      name: 'Brasa & Malte Burger',
+      segment: 'Hamburgueria Artesanal & Delivery',
+      businessType: 'RETAIL',
+      enabledModules: JSON.stringify(['stock', 'crm', 'web_links']),
+      settings: JSON.stringify(brasaSettings),
+      active: true
+    },
+    create: {
+      slug: 'brasa-burger',
+      name: 'Brasa & Malte Burger',
+      segment: 'Hamburgueria Artesanal & Delivery',
+      businessType: 'RETAIL',
+      enabledModules: JSON.stringify(['stock', 'crm', 'web_links']),
+      settings: JSON.stringify(brasaSettings),
+      active: true
+    }
+  });
+
+  await prisma.tenantMember.upsert({
+    where: { userId_tenantId: { userId: brasaOwner.id, tenantId: brasaTenant.id } },
+    update: { role: 'OWNER' },
+    create: { userId: brasaOwner.id, tenantId: brasaTenant.id, role: 'OWNER' }
+  });
+  await prisma.tenantMember.upsert({
+    where: { userId_tenantId: { userId: superAdmin.id, tenantId: brasaTenant.id } },
+    update: { role: 'OWNER' },
+    create: { userId: superAdmin.id, tenantId: brasaTenant.id, role: 'OWNER' }
+  });
+
+  await prisma.catalogItem.deleteMany({ where: { tenantId: brasaTenant.id } });
+  await prisma.catalogItem.createMany({
+    data: [
+      {
+        tenantId: brasaTenant.id,
+        code: 'BRASA-01',
+        name: 'Smash Duplo Brasa 180g',
+        description: 'Dois smash blends Angus 90g, cheddar inglês derretido, cebola caramelizada e maionese defumada no brioche.',
+        unit: 'un',
+        price: 36.9,
+        stockQty: 48,
+        category: 'Burgers na Brasa',
+        brand: 'Brasa & Malte',
+        imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=80',
+        hasPhoto: true
+      },
+      {
+        tenantId: brasaTenant.id,
+        code: 'BRASA-02',
+        name: 'Costela 12h Defumada',
+        description: 'Costela bovina desfiada por 12h no pit smoker, queijo prato maçaricado e barbecue artesanal de café.',
+        unit: 'un',
+        price: 44.9,
+        stockQty: 32,
+        category: 'Especiais da Casa',
+        brand: 'Brasa & Malte',
+        imageUrl: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=80',
+        hasPhoto: true
+      },
+      {
+        tenantId: brasaTenant.id,
+        code: 'BRASA-03',
+        name: 'Combo Casal Sextou',
+        description: '2 Smash Duplos + 2 Batatas Rústicas com páprica + 2 Refrigerantes lata.',
+        unit: 'kit',
+        price: 84.9,
+        stockQty: 25,
+        category: 'Combos',
+        brand: 'Brasa & Malte',
+        imageUrl: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=900&q=80',
+        hasPhoto: true
+      },
+      {
+        tenantId: brasaTenant.id,
+        code: 'BRASA-04',
+        name: 'Fritas Trufadas com Bacon',
+        description: 'Batata palito crocante, azeite trufado, parmesão ralado na hora e farofa de bacon artesanal.',
+        unit: 'un',
+        price: 24.9,
+        stockQty: 60,
+        category: 'Acompanhamentos',
+        brand: 'Brasa & Malte',
+        imageUrl: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=900&q=80',
+        hasPhoto: true
+      }
+    ]
+  });
+
+  // =========================================================================
+  // 6. PÁGINAS DO AGREGADOR DE LINKS (WEB -> LINKS) + ANALYTICS 30 DIAS
+  // =========================================================================
+  const brasaBlocks = [
+    {
+      id: 'hero-brasa',
+      type: 'hero_carousel',
+      layout: 'full_bleed',
+      showStatusBadge: false,
+      logoText: 'BRASA & MALTE',
+      statusBadge: 'Aberto · 30–40 min',
+      statusTone: 'live',
+      slides: [
+        {
+          id: 'slide-smash',
+          headline: 'Crosta perfeita na brasa.',
+          pillPrefix: 'NA TELA',
+          pillLabel: 'Smash Duplo Brasa',
+          imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=80',
+          ctaUrl: 'https://wa.me/5551981112233?text=Oi!%20Quero%20pedir%20o%20Smash%20Duplo%20Brasa'
+        },
+        {
+          id: 'slide-costela',
+          headline: '12 horas de defumação real.',
+          pillPrefix: 'NA TELA',
+          pillLabel: 'Costela Defumada',
+          imageUrl: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=80',
+          ctaUrl: 'https://wa.me/5551981112233?text=Oi!%20Quero%20pedir%20o%20Burger%20Costela%2012h'
+        },
+        {
+          id: 'slide-combo',
+          headline: 'Combo Casal com fritas quentinhas.',
+          pillPrefix: 'OFERTA',
+          pillLabel: 'Combo Casal Sextou',
+          imageUrl: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=900&q=80',
+          ctaUrl: 'https://wa.me/5551981112233?text=Oi!%20Quero%20pedir%20o%20Combo%20Casal%20Sextou'
+        }
+      ]
+    },
+    {
+      id: 'coupon-brasa',
+      type: 'coupon_ticket',
+      variant: 'ticket_split',
+      eyebrow: '1º PEDIDO NO WHATSAPP',
+      brandTag: 'BRASA & MALTE',
+      discountText: '15% OFF',
+      subtitle: 'Válido para pedidos acima de R$ 55',
+      code: 'BRASA15',
+      ctaLabel: 'COPIAR',
+      ctaUrl: 'https://wa.me/5551981112233?text=Oi!%20Quero%20usar%20o%20cupom%20BRASA15%20no%20meu%20pedido',
+      perks: [
+        { icon: 'truck', label: 'Entrega própria' },
+        { icon: 'bag', label: 'Retirada sem fila' },
+        { icon: 'sparkles', label: '+5% OFF no Pix' }
+      ]
+    },
+    {
+      id: 'featured-brasa',
+      type: 'featured_card',
+      eyebrow: 'LANÇAMENTO DA SEMANA',
+      title: 'Cheddar Trufado & Bacon',
+      tags: ['ANGUS 180G', 'BRIOCHE'],
+      priceLabel: 'R$ 42,90',
+      ctaLabel: 'Pedir agora',
+      imageUrl: 'https://images.unsplash.com/photo-1553979459-d2229ba7433b?auto=format&fit=crop&w=600&q=80',
+      url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20o%20lan%C3%A7amento%20Cheddar%20Trufado'
+    },
+    {
+      id: 'bento-brasa',
+      type: 'bento_grid',
+      layout: 'carousel_spring',
+      sectionTitle: 'Mais pedidos da casa',
+      items: [
+        {
+          id: 'item-smash',
+          title: 'Smash Duplo',
+          subtitle: 'R$ 36,90',
+          badge: 'Top 1',
+          imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Quero%20pedir%20Smash%20Duplo'
+        },
+        {
+          id: 'item-costela',
+          title: 'Costela 12h',
+          subtitle: 'R$ 44,90',
+          badge: 'Chef',
+          imageUrl: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Quero%20pedir%20Costela%2012h'
+        },
+        {
+          id: 'item-combo',
+          title: 'Combo Casal',
+          subtitle: 'R$ 84,90',
+          badge: 'Oferta',
+          imageUrl: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Quero%20pedir%20o%20Combo%20Casal'
+        },
+        {
+          id: 'item-fritas',
+          title: 'Fritas Trufadas',
+          subtitle: 'R$ 24,90',
+          imageUrl: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Quero%20Fritas%20Trufadas'
+        },
+        {
+          id: 'item-shake',
+          title: 'Shake Ovomaltine',
+          subtitle: 'R$ 22,90',
+          imageUrl: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Quero%20Milkshake%20de%20Ovomaltine'
+        }
+      ]
+    },
+    {
+      id: 'links-brasa',
+      type: 'action_links',
+      iconStyle: 'bare',
+      items: [
+        {
+          id: 'btn-cardapio-pedido',
+          label: 'Fazer pedido',
+          sublabel: 'Cardápio digital · Entrega própria e retirada',
+          icon: 'menu',
+          accent: true,
+          url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20ver%20o%20card%C3%A1pio%20e%20fazer%20um%20pedido'
+        },
+        {
+          id: 'btn-wpp-pedido',
+          label: 'Falar no WhatsApp',
+          sublabel: 'Dúvidas, encomendas ou eventos',
+          icon: 'whatsapp',
+          accent: false,
+          url: 'https://wa.me/5551981112233?text=Oi!%20Tenho%20uma%20d%C3%BAvida%20sobre%20a%20Brasa%20%26%20Malte'
+        },
+        {
+          id: 'btn-maps-brasa',
+          label: 'Como chegar — Moinhos de Vento',
+          sublabel: 'Rua Padre Chagas, 310 · Porto Alegre/RS',
+          address: 'Rua Padre Chagas, 310, Moinhos de Vento, Porto Alegre - RS',
+          actionType: 'map_picker',
+          icon: 'map',
+          url: 'https://maps.google.com/?q=Rua+Padre+Chagas+310+Porto+Alegre'
+        }
+      ]
+    },
+    {
+      id: 'hours-brasa',
+      type: 'hours_accordion',
+      title: 'Horários de funcionamento',
+      rows: [
+        { day: 'Terça a Quinta', hours: '18:00 às 23:30' },
+        { day: 'Sexta e Sábado', hours: '18:00 às 00:30' },
+        { day: 'Domingo', hours: '18:00 às 23:00' },
+        { day: 'Segunda', hours: 'Fechado' }
+      ]
+    },
+    {
+      id: 'socials-brasa',
+      type: 'social_circles',
+      items: [
+        {
+          id: 'social-ig-brasa',
+          label: 'Instagram',
+          icon: 'instagram',
+          url: 'https://instagram.com/brasaemalteburger'
+        },
+        {
+          id: 'social-fb-brasa',
+          label: 'Facebook',
+          icon: 'facebook',
+          url: 'https://facebook.com/brasaemalteburger'
+        },
+        {
+          id: 'social-tt-brasa',
+          label: 'TikTok',
+          icon: 'tiktok',
+          url: 'https://tiktok.com/@brasaemalteburger'
+        },
+        {
+          id: 'social-x-brasa',
+          label: 'X',
+          icon: 'x',
+          url: 'https://x.com/brasaemalteburger'
+        }
+      ]
+    }
+  ];
+
+  const brasaTheme = {
+    mode: 'dark',
+    bg: '#0E0C0B',
+    surface: '#191513',
+    surfaceAlt: '#241E1B',
+    border: 'rgba(255, 255, 255, 0.10)',
+    text: '#FAF8F5',
+    muted: '#B5ABA2',
+    accent: '#F97316',
+    accentFg: '#0B0908',
+    couponGradient: 'linear-gradient(135deg, #431407 0%, #C2410C 48%, #F97316 100%)',
+    couponBottomGradient: 'linear-gradient(180deg, rgba(12, 6, 3, 0.62) 0%, rgba(12, 6, 3, 0.34) 100%)',
+    couponText: '#FFFFFF',
+    footerStyle: 'split_logo_terms',
+    typography: {
+      navbarBrand: 'space_grotesk',
+      heroTitle: 'bricolage_grotesque',
+      couponDisplay: 'oswald',
+      cardTitle: 'space_grotesk',
+      buttonLabel: 'dm_sans',
+      body: 'dm_sans'
+    },
+    navbar: {
+      enabled: true,
+      style: 'glass_pill',
+      brandLabel: 'BRASA & MALTE',
+      ctaLabel: 'Pedir Agora',
+      ctaUrl: 'https://wa.me/5551981112233?text=Oi!%20Quero%20fazer%20um%20pedido%20agora'
+    }
+  };
+
+  const brasaLinkPage = await prisma.linkHubPage.upsert({
+    where: { tenantId: brasaTenant.id },
+    update: {
+      slug: 'brasa-burger',
+      title: 'Brasa & Malte Burger',
+      subtitle: 'Hamburgueria Artesanal na Brasa · Porto Alegre',
+      logoText: 'BRASA & MALTE',
+      themeJson: JSON.stringify(brasaTheme),
+      blocksJson: JSON.stringify(brasaBlocks),
+      active: true
+    },
+    create: {
+      tenantId: brasaTenant.id,
+      slug: 'brasa-burger',
+      title: 'Brasa & Malte Burger',
+      subtitle: 'Hamburgueria Artesanal na Brasa · Porto Alegre',
+      logoText: 'BRASA & MALTE',
+      themeJson: JSON.stringify(brasaTheme),
+      blocksJson: JSON.stringify(brasaBlocks),
+      active: true
+    }
+  });
+
+  const guriBlocks = [
+    {
+      id: 'hero-guri',
+      type: 'hero_carousel',
+      layout: 'full_bleed',
+      showStatusBadge: false,
+      logoText: 'DESENTUPIDORA GURI',
+      statusBadge: 'Atendimento RS',
+      statusTone: 'live',
+      slides: [
+        {
+          id: 'guri-slide-1',
+          headline: 'Desentupimento & Hidrojateamento.',
+          pillPrefix: 'SOLUÇÕES AMBIENTAIS',
+          pillLabel: 'Orçamento no WhatsApp',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/caminhao-predios.jpg',
+          ctaUrl: 'https://wa.me/5551991325265?text=Ol%C3%A1!%20Vim%20pelo%20Instagram%20e%20preciso%20de%20um%20or%C3%A7amento.'
+        },
+        {
+          id: 'guri-slide-2',
+          headline: 'Fossa, esgoto, ralos e caixa de gordura.',
+          pillPrefix: 'ATENDIMENTO RS',
+          pillLabel: 'Vale do Sinos • Paranhana • Serra',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/hidrojateamento-patio.jpg',
+          ctaUrl: 'https://wa.me/5551991325265?text=Quero%20or%C3%A7amento%20de%20hidrojateamento%20ou%20limpeza%20de%20fossa'
+        },
+        {
+          id: 'guri-slide-3',
+          headline: 'Frota própria com alta pressão e sucção.',
+          pillPrefix: 'QUALIDADE GURI',
+          pillLabel: 'Chamar Equipe Técnica',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/caminhao-serra-geada.jpg',
+          ctaUrl: 'https://wa.me/5551991325265?text=Quero%20agendar%20uma%20visita%20t%C3%A9cnica'
+        }
+      ]
+    },
+    {
+      id: 'countdown-guri',
+      type: 'countdown_banner',
+      variant: 'black_yellow',
+      eyebrow: 'BLACK FRIDAY GURI',
+      badge: 'OFERTA LIMITADA',
+      title: 'Começo da Black Friday',
+      subtitle: 'Condições exclusivas em desentupimento, hidrojateamento e fossa.',
+      ctaLabel: 'Ativar lembrete',
+      ctaActiveLabel: 'Lembrete ativado',
+      fallbackOffsetSeconds: 457191,
+      reminderWhatsappUrl:
+        'https://wa.me/5551991325265?text=Ol%C3%A1!%20Quero%20ser%20avisado%20quando%20come%C3%A7ar%20a%20Black%20Friday%20da%20Desentupidora%20Guri!'
+    },
+    {
+      id: 'bento-guri',
+      type: 'bento_grid',
+      layout: 'carousel_deck',
+      sectionTitle: 'Nossos principais serviços',
+      items: [
+        {
+          id: 'guri-pia',
+          title: 'Desentupimento',
+          subtitle: 'Esgoto, pias e ralos',
+          badge: 'Mais pedido',
+          ctaLabel: 'Solicitar orçamento',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/desentupimento-ralo.jpg',
+          url: 'https://wa.me/5551991325265?text=Preciso%20desentupir%20esgoto%2C%20pia%20ou%20ralo'
+        },
+        {
+          id: 'guri-hidro',
+          title: 'Hidrojateamento',
+          subtitle: 'Alta pressão em redes',
+          badge: 'Frota própria',
+          ctaLabel: 'Pedir hidrojato',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/caminhoes-predios.jpg',
+          url: 'https://wa.me/5551991325265?text=Preciso%20de%20hidrojateamento'
+        },
+        {
+          id: 'guri-fossa',
+          title: 'Limpeza de Fossa',
+          subtitle: 'Sucção ambiental certificada',
+          badge: 'Soluções Ambientais',
+          ctaLabel: 'Agendar sucção',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/succao-fossa-quintal.jpg',
+          url: 'https://wa.me/5551991325265?text=Quero%20or%C3%A7amento%20para%20limpeza%20de%20fossa'
+        },
+        {
+          id: 'guri-gordura',
+          title: 'Caixa de Gordura',
+          subtitle: 'Residencial e comercial',
+          badge: 'Preventivo',
+          ctaLabel: 'Limpar caixa',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/atendimento-empresa.jpg',
+          url: 'https://wa.me/5551991325265?text=Quero%20limpeza%20de%20caixa%20de%20gordura'
+        },
+        {
+          id: 'guri-condominio',
+          title: 'Condomínios & Serra',
+          subtitle: 'Frota equipada no RS',
+          badge: 'Plantão 24h',
+          ctaLabel: 'Falar com a equipe',
+          imageUrl: 'https://desentupidoraguri.com.br/assets/img/caminhao-geada.jpg',
+          url: 'https://wa.me/5551991325265?text=Or%C3%A7amento%20para%20condom%C3%ADnio%20ou%20empresa'
+        }
+      ]
+    },
+    {
+      id: 'links-guri',
+      type: 'action_links',
+      iconStyle: 'bare',
+      items: [
+        {
+          id: 'guri-btn-wpp',
+          label: 'Solicitar orçamento no WhatsApp',
+          sublabel: '(51) 99132-5265 · Resposta rápida',
+          icon: 'whatsapp',
+          accent: true,
+          url: 'https://wa.me/5551991325265?text=Ol%C3%A1!%20Vim%20pelo%20Instagram%20e%20gostaria%20de%20um%20or%C3%A7amento.'
+        },
+        {
+          id: 'guri-btn-tel',
+          label: 'Ligar para a Central',
+          sublabel: '(51) 99132-5265 · Vale do Sinos, Paranhana e Serra',
+          icon: 'phone',
+          url: 'tel:+5551991325265'
+        },
+        {
+          id: 'guri-btn-site',
+          label: 'Site Oficial — Soluções Ambientais',
+          sublabel: 'desentupidoraguri.com.br',
+          icon: 'globe',
+          url: 'https://desentupidoraguri.com.br'
+        },
+        {
+          id: 'guri-btn-insta',
+          label: 'Acompanhe no Instagram',
+          sublabel: '@desentupidora.guri',
+          icon: 'instagram',
+          url: 'https://www.instagram.com/desentupidora.guri/'
+        },
+        {
+          id: 'guri-btn-maps',
+          label: 'Onde estamos & Área de cobertura',
+          sublabel: 'Vale do Sinos • Paranhana • Serra — RS',
+          address: 'Desentupidora Guri, Vale do Sinos, Rio Grande do Sul - RS',
+          actionType: 'map_picker',
+          icon: 'map',
+          url: 'https://maps.google.com/?q=Desentupidora+Guri+RS'
+        }
+      ]
+    },
+    {
+      id: 'hours-guri',
+      type: 'hours_accordion',
+      title: 'Cobertura e horários',
+      rows: [
+        { day: 'Região atendida', hours: 'Vale do Sinos • Paranhana • Serra' },
+        { day: 'Plantão & Emergências', hours: 'Atendimento ágil via WhatsApp' },
+        { day: 'Central Direta', hours: '(51) 99132-5265' }
+      ]
+    }
+  ];
+
+  const guriTheme = {
+    mode: 'light',
+    bg: '#F2F6FA',
+    surface: '#FFFFFF',
+    surfaceAlt: '#E7F0F8',
+    border: 'rgba(18, 49, 97, 0.10)',
+    text: '#0F2447',
+    muted: '#516582',
+    accent: '#0B7AC8',
+    accentFg: '#FFFFFF',
+    heroOverlay:
+      'linear-gradient(180deg, rgba(11, 29, 59, 0.50) 0%, rgba(11, 29, 59, 0.12) 38%, rgba(11, 29, 59, 0.88) 100%)',
+    couponGradient: 'linear-gradient(135deg, #132F5E 0%, #0B7AC8 58%, #259A5A 100%)',
+    couponBottomGradient:
+      'linear-gradient(180deg, rgba(10, 26, 54, 0.72) 0%, rgba(12, 34, 68, 0.44) 100%)',
+    couponText: '#FFFFFF',
+    footerStyle: 'split_logo_terms',
+    typography: {
+      navbarBrand: 'outfit',
+      heroTitle: 'outfit',
+      couponDisplay: 'sora',
+      cardTitle: 'plus_jakarta_sans',
+      buttonLabel: 'plus_jakarta_sans',
+      body: 'plus_jakarta_sans'
+    },
+    navbar: {
+      enabled: true,
+      style: 'glass_pill',
+      glassBg: 'rgba(15, 36, 71, 0.76)',
+      brandLabel: 'DESENTUPIDORA GURI',
+      ctaLabel: 'Orçamento',
+      ctaBg: '#259A5A',
+      ctaFg: '#FFFFFF',
+      ctaUrl: 'https://wa.me/5551991325265?text=Ol%C3%A1!%20Vim%20pelo%20Instagram%20e%20preciso%20de%20um%20or%C3%A7amento.'
+    }
+  };
+
+  const guriLinkPage = await prisma.linkHubPage.upsert({
+    where: { tenantId: guriTenant.id },
+    update: {
+      slug: 'desentupidora-guri',
+      title: 'Desentupidora Guri | RS',
+      subtitle: 'Desentupimento & Hidrojateamento · Soluções Ambientais',
+      logoText: 'DESENTUPIDORA GURI',
+      avatarUrl: 'https://desentupidoraguri.com.br/assets/img/logo.png',
+      themeJson: JSON.stringify(guriTheme),
+      blocksJson: JSON.stringify(guriBlocks),
+      active: true
+    },
+    create: {
+      tenantId: guriTenant.id,
+      slug: 'desentupidora-guri',
+      title: 'Desentupidora Guri | RS',
+      subtitle: 'Desentupimento & Hidrojateamento · Soluções Ambientais',
+      logoText: 'DESENTUPIDORA GURI',
+      avatarUrl: 'https://desentupidoraguri.com.br/assets/img/logo.png',
+      themeJson: JSON.stringify(guriTheme),
+      blocksJson: JSON.stringify(guriBlocks),
+      active: true
+    }
+  });
+
+  // Popula histórico realista de 30 dias em LinkHubEvent se ainda estiver vazio
+  async function seedLinkEventsForPage(page, tenantId, clickTargets, baseDailyViews) {
+    const existingCount = await prisma.linkHubEvent.count({ where: { pageId: page.id } });
+    if (existingCount > 0) return;
+
+    const batch = [];
+    const channels = ['instagram', 'instagram', 'instagram', 'whatsapp', 'whatsapp', 'direct', 'google'];
+    const devices = ['MOBILE_IOS', 'MOBILE_IOS', 'MOBILE_ANDROID', 'MOBILE_ANDROID', 'MOBILE_ANDROID', 'DESKTOP'];
+
+    for (let dayOffset = 29; dayOffset >= 0; dayOffset--) {
+      const viewsToday = baseDailyViews + ((dayOffset * 7) % 11) + (dayOffset % 7 === 0 || dayOffset % 7 === 1 ? 8 : 0);
+      for (let v = 0; v < viewsToday; v++) {
+        const d = new Date();
+        d.setDate(d.getDate() - dayOffset);
+        d.setHours(10 + ((v * 3 + dayOffset) % 13), (v * 11) % 59, 0, 0);
+        const visitorHash = `v_${page.slug.slice(0, 4)}_${dayOffset}_${v % Math.max(1, Math.floor(viewsToday * 0.78))}`;
+        const sourceChannel = channels[(v + dayOffset) % channels.length];
+        const deviceType = devices[(v * 3 + dayOffset) % devices.length];
+
+        batch.push({
+          pageId: page.id,
+          tenantId,
+          eventType: 'VIEW',
+          visitorHash,
+          sourceChannel,
+          deviceType,
+          createdAt: d
+        });
+
+        // Duração média realista (25s a 85s)
+        batch.push({
+          pageId: page.id,
+          tenantId,
+          eventType: 'DURATION',
+          visitorHash,
+          sourceChannel,
+          deviceType,
+          durationMs: (24 + ((v * 13 + dayOffset * 5) % 62)) * 1000,
+          createdAt: new Date(d.getTime() + 30000)
+        });
+
+        // ~58% dos visitantes clicam em algum bloco/link
+        if ((v + dayOffset) % 5 !== 0 && (v + dayOffset) % 7 !== 0) {
+          const picked = clickTargets[(v * 5 + dayOffset) % clickTargets.length];
+          batch.push({
+            pageId: page.id,
+            tenantId,
+            eventType: picked.eventType || 'CLICK',
+            blockId: picked.blockId,
+            blockLabel: picked.blockLabel,
+            targetUrl: picked.targetUrl || null,
+            visitorHash,
+            sourceChannel,
+            deviceType,
+            createdAt: new Date(d.getTime() + 9000)
+          });
+        }
+      }
+    }
+
+    await prisma.linkHubEvent.createMany({ data: batch });
+  }
+
+  await seedLinkEventsForPage(
+    brasaLinkPage,
+    brasaTenant.id,
+    [
+      { blockId: 'btn-wpp-pedido', blockLabel: 'Fazer pedido pelo WhatsApp', eventType: 'CLICK' },
+      { blockId: 'btn-wpp-pedido', blockLabel: 'Fazer pedido pelo WhatsApp', eventType: 'CLICK' },
+      { blockId: 'coupon-brasa', blockLabel: 'Cupom 15% OFF (BRASA15)', eventType: 'COUPON_COPY' },
+      { blockId: 'coupon-brasa', blockLabel: 'Cupom 15% OFF (BRASA15)', eventType: 'COUPON_COPY' },
+      { blockId: 'item-smash', blockLabel: 'Smash Duplo Brasa', eventType: 'CLICK' },
+      { blockId: 'featured-brasa', blockLabel: 'Lançamento Cheddar Trufado', eventType: 'CLICK' },
+      { blockId: 'item-costela', blockLabel: 'Costela 12h Defumada', eventType: 'CLICK' },
+      { blockId: 'slide-combo', blockLabel: 'Hero · Combo Casal Sextou', eventType: 'CLICK' },
+      { blockId: 'btn-maps-brasa', blockLabel: 'Como chegar — Moinhos de Vento', eventType: 'CLICK' }
+    ],
+    18
+  );
+
+  await seedLinkEventsForPage(
+    guriLinkPage,
+    guriTenant.id,
+    [
+      { blockId: 'guri-btn-wpp', blockLabel: 'Chamar Plantão 24h no WhatsApp', eventType: 'CLICK' },
+      { blockId: 'guri-btn-wpp', blockLabel: 'Chamar Plantão 24h no WhatsApp', eventType: 'CLICK' },
+      { blockId: 'coupon-guri', blockLabel: 'Cupom Visita Grátis (GURI24H)', eventType: 'COUPON_COPY' },
+      { blockId: 'guri-pia', blockLabel: 'Pia, Ralo & Vaso', eventType: 'CLICK' },
+      { blockId: 'guri-hidro', blockLabel: 'Hidrojateamento Alta Pressão', eventType: 'CLICK' },
+      { blockId: 'guri-btn-tel', blockLabel: 'Ligar para Central 24h', eventType: 'CLICK' },
+      { blockId: 'guri-gordura', blockLabel: 'Caixa de Gordura', eventType: 'CLICK' }
+    ],
+    13
+  );
+
   console.log('✅ Seed completo finalizado com sucesso!');
   console.log('--------------------------------------------------');
   console.log('🔑 Credenciais de Acesso (Senha padrão: neoxy123):');
@@ -1113,6 +1806,7 @@ async function main() {
   console.log('3. Serviços/Clínica (Pet Shop Amigo Fiel): contato@petshopamigofiel.com.br');
   console.log('4. Escritório/Contas (Prime Contabilidade): contato@primecontabil.com.br');
   console.log('5. Serviços 24h (Desentupidora Guri): contato@desentupidoraguri.com.br');
+  console.log('6. Hamburgueria Artesanal (Brasa & Malte Burger): contato@brasaemalte.com.br');
   console.log('--------------------------------------------------');
 }
 

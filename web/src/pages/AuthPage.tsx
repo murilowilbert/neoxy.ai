@@ -9,7 +9,10 @@ import {
   Eye,
   EyeOff,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Flame,
+  Wrench,
+  Shield
 } from 'lucide-react';
 import { apiFetch, setToken } from '../lib/api';
 import ThemeToggle from '../components/ThemeToggle';
@@ -724,58 +727,77 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               )}
             </div>
 
-            {/* Rodapé da coluna direita: Atalhos rápidos de homologação no Login */}
+            {/* Rodapé da coluna direita: Atalhos minimalistas (somente ícones) */}
             {mode === 'login' && (
               <div className="mt-5 pt-4 border-t border-[var(--nx-border)]">
-                <div className="text-[11px] font-medium text-[var(--nx-muted)] mb-2">
-                  Atalhos de homologação (senha: <code className="tabular-data font-semibold">neoxy123</code>):
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-[11px] font-medium text-[var(--nx-muted)]">
+                    Acesso rápido de demonstração
+                  </span>
+                  <span className="text-[10.5px] text-[var(--nx-subtle)] tabular-data">
+                    senha: <code className="font-semibold text-[var(--nx-text)]">neoxy123</code>
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('contato@desentupidoraguri.com.br')}
-                    className="col-span-2 p-2.5 text-left rounded-xl border border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)] hover:opacity-95 transition-opacity flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[var(--nx-text)] truncate">Desentupidora Guri</div>
-                      <div className="text-[11px] text-[var(--nx-muted)] truncate">Serviços 24h / Hidrojateamento & Agenda</div>
-                    </div>
-                    <span className="text-[10px] px-2.5 py-0.5 rounded-full nx-volt-badge shrink-0">
-                      Teste Novo
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('contato@petshopamigofiel.com.br')}
-                    className="p-2 text-left rounded-md border border-[var(--nx-accent-border)] bg-[var(--nx-accent-bg)] hover:opacity-90 transition-opacity"
-                  >
-                    <div className="font-semibold text-[var(--nx-accent)] truncate">Clínica & Pet</div>
-                    <div className="text-[10px] text-[var(--nx-muted)] truncate">Serviços & Agenda</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('contato@ferragensmarlene.com.br')}
-                    className="p-2 text-left rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] transition-colors"
-                  >
-                    <div className="font-semibold text-[var(--nx-text)] truncate">Ferragens Marlene</div>
-                    <div className="text-[10px] text-[var(--nx-muted)] truncate">Comércio & Estoque</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('contato@primecontabil.com.br')}
-                    className="p-2 text-left rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] transition-colors"
-                  >
-                    <div className="font-semibold text-[var(--nx-text)] truncate">Prime Contábil</div>
-                    <div className="text-[10px] text-[var(--nx-muted)] truncate">Boletos & Guias</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('admin@neoxy.ai')}
-                    className="p-2 text-left rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] transition-colors"
-                  >
-                    <div className="font-semibold text-[var(--nx-primary)] truncate">Super Admin</div>
-                    <div className="text-[10px] text-[var(--nx-muted)] truncate">Banners & Módulos</div>
-                  </button>
+                <div className="grid grid-cols-6 gap-2" data-testid="auth-demo-icons">
+                  {[
+                    {
+                      email: 'contato@brasaemalte.com.br',
+                      label: 'Brasa & Malte Burger (Hamburgueria + Web Links)',
+                      icon: Flame,
+                      accent: true
+                    },
+                    {
+                      email: 'contato@desentupidoraguri.com.br',
+                      label: 'Desentupidora Guri (Agenda 24h + Web Links)',
+                      icon: Wrench,
+                      accent: true
+                    },
+                    {
+                      email: 'contato@petshopamigofiel.com.br',
+                      label: 'Clínica & Pet Amigo Fiel (Serviços & Agenda)',
+                      icon: Scissors,
+                      accent: false
+                    },
+                    {
+                      email: 'contato@ferragensmarlene.com.br',
+                      label: 'Ferragens Marlene (Comércio & Estoque)',
+                      icon: Store,
+                      accent: false
+                    },
+                    {
+                      email: 'contato@primecontabil.com.br',
+                      label: 'Prime Contábil (Escritório & Boletos)',
+                      icon: Briefcase,
+                      accent: false
+                    },
+                    {
+                      email: 'admin@neoxy.ai',
+                      label: 'Super Admin NEO (Módulos & Banners)',
+                      icon: Shield,
+                      accent: false
+                    }
+                  ].map((demo) => {
+                    const DemoIcon = demo.icon;
+                    const isSelected = email === demo.email;
+                    return (
+                      <button
+                        key={demo.email}
+                        type="button"
+                        onClick={() => fillDemo(demo.email)}
+                        title={demo.label}
+                        aria-label={demo.label}
+                        className={`h-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 ${
+                          isSelected
+                            ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                            : demo.accent
+                            ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] hover:border-[var(--nx-primary)]'
+                            : 'border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
+                        }`}
+                      >
+                        <DemoIcon className="w-4 h-4" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

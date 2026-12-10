@@ -16,12 +16,57 @@ const {
 } = require('./modules/auth/authMiddleware');
 const businessModuleService = require('./modules/business/businessModuleService');
 const crmExtensionsService = require('./modules/business/crmExtensionsService');
+const agendaService = require('./modules/business/agendaService');
+const linkHubService = require('./modules/business/linkHubService');
 const holidaysService = require('./modules/business/holidaysService');
+const notificationService = require('./modules/notifications/notificationService');
+const {
+  securityHeaders,
+  buildCorsOptions,
+  createRateLimiter,
+  sanitizeRequestPayload,
+  validateMediaUpload,
+  timingSafeEqualStr
+} = require('./middleware/security');
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-app.use(cors());
+app.use(securityHeaders);
+app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '25mb' }));
+app.use(express.text({ type: 'text/plain', limit: '64kb' }));
+app.use(sanitizeRequestPayload);
+
+const authRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyPrefix: 'auth',
+  message: 'Muitas tentativas de autenticação. Aguarde alguns minutos e tente novamente.'
+});
+
+const apiRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 300,
+  keyPrefix: 'api'
+});
+
+const chatSimRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 40,
+  keyPrefix: 'test-chat',
+  message: 'Limite de testes de chat por minuto atingido. Aguarde instantes.'
+});
+
+const publicLeadRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  keyPrefix: 'public-leads',
+  message: 'Muitas solicitações enviadas em pouco tempo. Aguarde alguns minutos.'
+});
+
+app.use('/api/', apiRateLimiter);
 
 // =========================================================================
 // 1. HEALTH & WEBHOOKS PÚBLICOS
@@ -42,7 +87,7 @@ app.post('/api/webhooks/whatsapp', (req, res) => {
 // =========================================================================
 // 2. AUTENTICAÇÃO & ONBOARDING DE EMPRESAS
 // =========================================================================
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -55,7 +100,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', authRateLimiter, async (req, res) => {
   try {
     const { userName, email, password, companyName, slug, segment, businessType } = req.body;
     if (!userName || !email || !password || !companyName) {
@@ -89,30 +134,32 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
 });
 
 // =========================================================================
-// 3. ROTAS DE ESTABELECIMENTOS (TENANTS) & CONFIGURAÇÕES
+// 3. ROTAS DE ESTABELECIMENTOS (TENANTS) & CONFIGURAÇÕES (PROTEGIDAS ANTI-IDOR)
 // =========================================================================
-app.get('/api/tenants', async (req, res) => {
+app.get('/api/tenants', requireAuth, async (req, res) => {
   try {
-    const tenants = await tenantService.listTenants();
+    let tenants = [];
+    if (req.user.role === 'SUPER_ADMIN') {
+      tenants = await tenantService.listTenants();
+    } else {
+      const session = await authService.getCurrentSession(req.user.id);
+      tenants = session.tenants || [];
+    }
     res.json({ success: true, count: tenants.length, tenants });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get('/api/tenants/:slug', async (req, res) => {
+app.get('/api/tenants/:slug', requireAuth, requireTenantAccess, async (req, res) => {
   try {
-    const tenant = await tenantService.getTenantBySlug(req.params.slug);
-    if (!tenant) {
-      return res.status(404).json({ success: false, error: 'Estabelecimento não encontrado' });
-    }
-    res.json({ success: true, tenant });
+    res.json({ success: true, tenant: req.tenant });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/tenants', async (req, res) => {
+app.post('/api/tenants', requireAuth, requireSuperAdmin, async (req, res) => {
   try {
     const tenant = await tenantService.upsertTenant(req.body);
     res.json({ success: true, tenant });
@@ -124,10 +171,16 @@ app.post('/api/tenants', async (req, res) => {
 app.put('/api/tenants/:slug/settings', requireAuth, requireTenantAccess, async (req, res) => {
   try {
     const { settings, name, segment, businessType, enabledModules, active } = req.body;
+    // Anti-Escalação de Privilégio: somente SUPER_ADMIN pode alterar módulos ativos ou desativar o tenant
+    const metaUpdates = { name, segment, businessType };
+    if (req.user.role === 'SUPER_ADMIN') {
+      metaUpdates.enabledModules = enabledModules;
+      metaUpdates.active = active;
+    }
     const updated = await tenantService.updateTenantSettings(
       req.params.slug,
       settings || {},
-      { name, segment, businessType, enabledModules, active }
+      metaUpdates
     );
     res.json({ success: true, tenant: updated });
   } catch (err) {
@@ -207,6 +260,170 @@ app.delete('/api/admin/auth-slides/:slideId', requireAuth, requireSuperAdmin, as
     res.json({ success: true });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// 4B. CENTRAL DE NOTIFICAÇÕES (ADMIN PUBLICA -> CLIENTES VISUALIZAM)
+// =========================================================================
+app.get('/api/notifications', requireAuth, async (req, res) => {
+  try {
+    const tenantSlug = req.query.tenantSlug ? String(req.query.tenantSlug) : null;
+    const data = await notificationService.listForUser(req.user, tenantSlug);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/notifications/:id/read', requireAuth, async (req, res) => {
+  try {
+    const result = await notificationService.markRead(req.user, req.params.id);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
+  try {
+    const tenantSlug = req.body?.tenantSlug ? String(req.body.tenantSlug) : null;
+    const result = await notificationService.markAllRead(req.user, tenantSlug);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/notifications', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const notification = await notificationService.createNotification(req.user, req.body || {});
+    res.status(201).json({ success: true, notification });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/notifications/:id', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    await notificationService.deleteNotification(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// 4C. SOLICITAÇÕES DE ORÇAMENTO / OUTROS SERVIÇOS (LANDING PAGE WIZARD)
+// =========================================================================
+app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
+  try {
+    const {
+      name = '',
+      company = '',
+      niche = '',
+      interests = [],
+      otherInterest = '',
+      phone = '',
+      email = '',
+      message = ''
+    } = req.body || {};
+
+    const cleanName = String(name).trim();
+    const cleanCompany = String(company || '').trim() || null;
+    const cleanNiche = String(niche).trim();
+    const cleanPhone = String(phone).trim();
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanMessage = String(message || '').trim() || null;
+    const cleanOther = String(otherInterest || '').trim() || null;
+
+    if (cleanName.length < 2 || cleanName.length > 120) {
+      return res.status(400).json({ success: false, error: 'Informe seu nome completo.' });
+    }
+    if (!cleanNiche || cleanNiche.length > 120) {
+      return res.status(400).json({ success: false, error: 'Selecione o nicho da sua empresa.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Informe um e-mail válido.' });
+    }
+    if (cleanPhone.replace(/[^0-9]/g, '').length < 8) {
+      return res.status(400).json({ success: false, error: 'Informe um celular / WhatsApp válido.' });
+    }
+
+    const interestList = Array.isArray(interests)
+      ? interests.map((s) => String(s).trim()).filter(Boolean).slice(0, 12)
+      : [];
+    if (interestList.length === 0) {
+      return res.status(400).json({ success: false, error: 'Selecione pelo menos um serviço de interesse.' });
+    }
+
+    const lead = await prismaClient.serviceLead.create({
+      data: {
+        name: cleanName,
+        company: cleanCompany,
+        niche: cleanNiche,
+        interests: JSON.stringify(interestList),
+        otherInterest: cleanOther,
+        phone: cleanPhone,
+        email: cleanEmail,
+        message: cleanMessage ? cleanMessage.slice(0, 1500) : null,
+        status: 'NEW'
+      }
+    });
+
+    // Dispara alerta exclusivo no Sino do Super Admin (adminOnly: true — nunca visível a clientes)
+    const servicesLabel = interestList.join(', ') + (cleanOther ? ` (${cleanOther})` : '');
+    await prismaClient.systemNotification
+      .create({
+        data: {
+          title: `Novo pedido: ${cleanName}${cleanCompany ? ` · ${cleanCompany}` : ''}`,
+          message: `Nicho: ${cleanNiche} | Interesse: ${servicesLabel} | WhatsApp: ${cleanPhone} | E-mail: ${cleanEmail}${
+            cleanMessage ? `\n"${cleanMessage.slice(0, 180)}"` : ''
+          }`,
+          category: 'ALERT',
+          targetTenantId: null,
+          adminOnly: true,
+          linkTab: 'superadmin',
+          createdByName: 'Landing NEO',
+          active: true
+        }
+      })
+      .catch(() => {});
+
+    res.status(201).json({
+      success: true,
+      lead: {
+        id: lead.id,
+        name: lead.name,
+        niche: lead.niche,
+        interests: interestList,
+        createdAt: lead.createdAt
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/leads', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const rows = await prismaClient.serviceLead.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    const leads = rows.map((r) => ({
+      ...r,
+      interests: (() => {
+        try {
+          return JSON.parse(r.interests || '[]');
+        } catch {
+          return [];
+        }
+      })()
+    }));
+    res.json({ success: true, leads });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -531,6 +748,20 @@ app.patch('/api/tenants/:slug/contacts/:phone/ai-block', requireAuth, requireTen
   }
 });
 
+app.patch('/api/tenants/:slug/contacts/:contactId/agenda-command', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const contact = await crmExtensionsService.toggleContactAgendaCommand(
+      req.tenant.id,
+      req.params.contactId,
+      Boolean(req.body?.canUseAgendaCommand),
+      req.body?.contactRole || null
+    );
+    res.json({ success: true, contact });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/tenants/:slug/contacts/sync', requireAuth, requireTenantAccess, async (req, res) => {
   try {
     const result = await crmExtensionsService.syncContactsFromWhatsApp(req.tenant);
@@ -709,14 +940,15 @@ app.post('/api/v1/tenants/:slug/catalog/sync', async (req, res) => {
     if (!tenant) {
       return res.status(404).json({ success: false, error: 'Estabelecimento não encontrado.' });
     }
-    const providedKey = req.headers['x-api-key'] || req.query.apiKey || '';
-    const expectedKey =
+    const providedKey = String(req.headers['x-api-key'] || req.query.apiKey || '').trim();
+    const expectedKey = String(
       tenant.parsedSettings?.pdvSync?.apiKey ||
-      process.env.NEOXY_WEBHOOK_SECRET ||
-      'neoxy-super-secret';
+        process.env.NEOXY_WEBHOOK_SECRET ||
+        ''
+    ).trim();
 
-    if (providedKey !== expectedKey) {
-      return res.status(401).json({ success: false, error: 'Chave x-api-key inválida para sincronização PDV.' });
+    if (!expectedKey || !timingSafeEqualStr(providedKey, expectedKey)) {
+      return res.status(401).json({ success: false, error: 'Chave x-api-key inválida ou não configurada para sincronização PDV.' });
     }
 
     const result = await businessModuleService.syncCatalogPrices(tenant.id, {
@@ -793,11 +1025,93 @@ app.delete('/api/tenants/:slug/professionals/:professionalId', requireAuth, requ
   }
 });
 
+// =========================================================================
+// 1D. AGREGADOR DE LINKS PÚBLICO (ROTAS PÚBLICAS + DOMÍNIO PRÓPRIO + BEACON)
+// =========================================================================
+const linkHubEventLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+  keyPrefix: 'linkhub-ev',
+  message: 'Limite de eventos atingido.'
+});
+
+app.get('/api/public/links/resolve', async (req, res) => {
+  try {
+    const slug = req.query.slug ? String(req.query.slug) : '';
+    const host = req.query.host ? String(req.query.host) : req.hostname || '';
+    const resolved = await linkHubService.resolvePublicPage({ slug: slug || undefined, host });
+    if (!resolved) {
+      return res.status(404).json({ success: false, error: 'Página de links não encontrada.' });
+    }
+    return res.json({ success: true, ...resolved });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/public/links/:slug/event', linkHubEventLimiter, async (req, res) => {
+  try {
+    const result = await linkHubService.recordPublicEvent(req.params.slug, req.body, req);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// B3. Cadastro de Clientes (Pessoas -> Clientes, disponível para todos os estabelecimentos)
+app.get('/api/tenants/:slug/clients', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const clients = await businessModuleService.listClients(req.tenant.id, req.query.q || '');
+    res.json({ success: true, clients });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/clients', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const client = await businessModuleService.createOrUpdateClient(req.tenant.id, req.body || {});
+    res.json({ success: true, client });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/clients/:clientId', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    await businessModuleService.deleteClient(req.tenant.id, req.params.clientId);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// B4. Módulo Web -> Links (Agregador de Links + Insights Estilo Linktree + Domínio Próprio)
+app.get('/api/tenants/:slug/links', requireAuth, requireTenantAccess, requireModule('web_links'), async (req, res) => {
+  try {
+    const days = Number(req.query.days || 30);
+    const data = await linkHubService.getTenantLinkHubWithAnalytics(req.tenant.id, days);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/tenants/:slug/links', requireAuth, requireTenantAccess, requireModule('web_links'), async (req, res) => {
+  try {
+    const page = await linkHubService.updateTenantLinkHub(req.tenant.id, req.body || {});
+    res.json({ success: true, page });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // C. Módulo de Agenda & Horários (appointments)
 app.get('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
     const appointments = await businessModuleService.listAppointments(req.tenant.id);
-    res.json({ success: true, appointments });
+    const agendaFeatures = agendaService.getAgendaFeatures(req.tenant);
+    res.json({ success: true, appointments, agendaFeatures });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -805,8 +1119,84 @@ app.get('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, req
 
 app.post('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
-    const appointment = await businessModuleService.createOrUpdateAppointment(req.tenant.id, req.body);
+    let appointment = await businessModuleService.createOrUpdateAppointment(req.tenant.id, req.body);
+    let confirmationDispatch = null;
+    if (req.body?.sendConfirmationNow && appointment.customerPhone) {
+      confirmationDispatch = await agendaService
+        .sendAppointmentConfirmation(req.tenant, appointment.id)
+        .catch(() => null);
+      if (confirmationDispatch?.appointment) {
+        appointment = confirmationDispatch.appointment;
+      }
+    }
+    res.json({
+      success: true,
+      appointment,
+      confirmationSent: Boolean(confirmationDispatch)
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/appointments/:appointmentId/send-confirmation', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const result = await agendaService.sendAppointmentConfirmation(
+      req.tenant,
+      req.params.appointmentId
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/appointments/:appointmentId/confirmation-status', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const appointment = await agendaService.updateConfirmationStatus(
+      req.tenant.id,
+      req.params.appointmentId,
+      req.body?.confirmationStatus,
+      req.body?.note !== undefined ? req.body.note : null
+    );
     res.json({ success: true, appointment });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/agenda/availability', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const dateIso = String(req.query.date || '').trim();
+    const durationMinutes = Number(req.query.duration || 60);
+    const professionalId = req.query.professionalId ? String(req.query.professionalId) : null;
+    const availability = await agendaService.getAvailableSlots(
+      req.tenant,
+      dateIso,
+      durationMinutes,
+      professionalId
+    );
+    res.json({ success: true, ...availability });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Super Admin: Feature Flags granulares do módulo de Agenda por estabelecimento
+app.patch('/api/admin/tenants/:slug/agenda-features', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const result = await agendaService.updateTenantAgendaFeatures(req.params.slug, req.body || {});
+    res.json({
+      success: true,
+      agendaFeatures: result.agendaFeatures,
+      tenant: {
+        id: result.tenant.id,
+        slug: result.tenant.slug,
+        name: result.tenant.name,
+        enabledModules: result.tenant.parsedModules,
+        settings: result.tenant.parsedSettings
+      }
+    });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -850,17 +1240,12 @@ app.delete('/api/tenants/:slug/documents/:documentId', requireAuth, requireTenan
 });
 
 // =========================================================================
-// 7. SIMULADOR DE TESTE DE CHAT (HTTP)
+// 7. SIMULADOR DE TESTE DE CHAT (HTTP — PROTEGIDO ANTI-IDOR + RATE LIMIT)
 // =========================================================================
-app.post('/api/tenants/:slug/test-chat', async (req, res) => {
+app.post('/api/tenants/:slug/test-chat', requireAuth, requireTenantAccess, chatSimRateLimiter, async (req, res) => {
   try {
-    const { slug } = req.params;
     const { message, customerPhone = '5551999999999', media, audio, document } = req.body;
-
-    const tenant = await tenantService.getTenantBySlug(slug);
-    if (!tenant) {
-      return res.status(404).json({ success: false, error: `Tenant ${slug} não encontrado.` });
-    }
+    const tenant = req.tenant;
 
     if (!message && !media && !audio && !document) {
       return res.status(400).json({ success: false, error: 'Envie uma mensagem, foto, áudio ou documento.' });
@@ -894,11 +1279,20 @@ const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-app.use('/uploads', express.static(uploadsDir));
+app.use(
+  '/uploads',
+  express.static(uploadsDir, {
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
+  })
+);
 
 app.post('/api/tenants/:slug/media/upload', requireAuth, requireTenantAccess, async (req, res) => {
   try {
-    const { fileName = 'arquivo', mimeType = '', fileBase64 = '' } = req.body || {};
+    const { mimeType = '', fileBase64 = '' } = req.body || {};
     if (!fileBase64) {
       return res.status(400).json({ success: false, error: 'Nenhum arquivo enviado.' });
     }
@@ -908,14 +1302,9 @@ app.post('/api/tenants/:slug/media/upload', requireAuth, requireTenantAccess, as
     const rawB64 = match ? match[2] : String(fileBase64);
     const buffer = Buffer.from(rawB64, 'base64');
 
-    const isVideo = resolvedMime.startsWith('video/');
-    const isImage = resolvedMime.startsWith('image/');
-    if (!isImage && !isVideo) {
-      return res.status(400).json({
-        success: false,
-        error: 'Formato não suportado. Envie uma imagem (JPG/PNG/WebP) ou vídeo (MP4/WebM).'
-      });
-    }
+    // Validação estrita por allowlist de MIME + Magic Bytes (bloqueia SVG/HTML Stored XSS)
+    const validated = validateMediaUpload(buffer, resolvedMime);
+    const isVideo = validated.mediaType === 'video';
 
     const maxBytes = isVideo ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
     if (buffer.length > maxBytes) {
@@ -927,17 +1316,15 @@ app.post('/api/tenants/:slug/media/upload', requireAuth, requireTenantAccess, as
       });
     }
 
-    const extFromName = path.extname(String(fileName)).replace(/[^a-zA-Z0-9.]/g, '').toLowerCase();
-    const fallbackExt = isVideo ? '.mp4' : '.jpg';
-    const safeExt = extFromName && extFromName.length <= 5 ? extFromName : fallbackExt;
-    const safeFileName = `${req.tenant.slug}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${safeExt}`;
+    // Extensão sempre derivada do MIME validado (nunca de fileName controlado pelo cliente)
+    const safeFileName = `${req.tenant.slug}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${validated.ext}`;
 
     fs.writeFileSync(path.join(uploadsDir, safeFileName), buffer);
 
     res.json({
       success: true,
       url: `/uploads/${safeFileName}`,
-      mediaType: isVideo ? 'video' : 'image',
+      mediaType: validated.mediaType,
       sizeBytes: buffer.length
     });
   } catch (err) {
@@ -955,13 +1342,13 @@ app.get('/api/system/ai-key/status', requireAuth, (req, res) => {
   res.json({ success: true, configured, masked });
 });
 
-app.post('/api/system/ai-key', requireAuth, (req, res) => {
+app.post('/api/system/ai-key', requireAuth, requireSuperAdmin, (req, res) => {
   try {
     const apiKey = String(req.body?.apiKey || '').trim();
-    if (!apiKey || apiKey.length < 15) {
+    if (!/^[A-Za-z0-9_-]{20,120}$/.test(apiKey)) {
       return res.status(400).json({
         success: false,
-        error: 'Informe uma chave válida do Google Gemini (começa com AIza...).'
+        error: 'Formato de chave Gemini inválido. Informe uma chave autêntica sem espaços ou quebras de linha (AIza...).'
       });
     }
 
@@ -1039,7 +1426,10 @@ function startServer() {
 
 if (require.main === module) {
   ensureDatabaseReady()
-    .then(() => startServer())
+    .then(() => {
+      agendaService.startScheduler();
+      return startServer();
+    })
     .catch((err) => {
       logger.error({ err }, 'Falha ao inicializar banco de dados');
       process.exit(1);

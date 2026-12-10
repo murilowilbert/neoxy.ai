@@ -6,9 +6,9 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "${workspaceFolder}"
+        "${workspaceFolder}/obsidian"
       ],
-      "description": "Acesso direto aos arquivos de contexto, regras e cofre do Obsidian."
+      "description": "Acesso direto e isolado ao cofre do Obsidian (Segundo Cérebro) da Neoxy.ai."
     },
     "sqlite-neoxy": {
       "command": "npx",

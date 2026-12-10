@@ -9,12 +9,17 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@react-three/drei": "^9.114.3",
+    "@react-three/fiber": "^8.17.10",
+    "@types/three": "^0.169.0",
     "gsap": "^3.15.1",
     "lucide-react": "^0.460.0",
     "motion": "^14.14.0",
+    "neoxy.ai": "file:..",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "recharts": "^3.11.1"
+    "recharts": "^3.11.1",
+    "three": "^0.169.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

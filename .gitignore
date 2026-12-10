@@ -6,7 +6,9 @@ web/node_modules/
 .DS_Store
 *.log
 npm-debug.log*
+obsidian/.obsidian/workspace.json
+obsidian/.obsidian/workspace-mobile.json
+obsidian/.obsidian/cache
 .obsidian/workspace.json
 .obsidian/workspace-mobile.json
 .obsidian/cache
-

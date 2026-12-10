@@ -6,6 +6,7 @@ const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const antiBanService = require('../whatsapp/antiBanService');
 const crmExtensions = require('../business/crmExtensionsService');
+const agendaService = require('../business/agendaService');
 
 class MessageQueueService {
   constructor() {
@@ -242,7 +243,8 @@ class MessageQueueService {
       vcardSent: false,
       pollSent: false,
       reviewSent: false,
-      sentimentAlertTriggered: false
+      sentimentAlertTriggered: false,
+      appointmentBooked: null
     };
 
     // 1. Demandas perdidas (oportunidades vinculadas à conversa)
@@ -350,6 +352,22 @@ class MessageQueueService {
       }
     }
 
+    // 8.5 Autoagendamento solicitado pela IA ([BOOK_APPOINTMENT:{...}])
+    if (aiResult.bookAppointment) {
+      const bookRes = await agendaService
+        .createBotBookedAppointment({
+          tenant,
+          customerPhone,
+          customerName,
+          booking: aiResult.bookAppointment
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao gravar autoagendamento da IA');
+          return { created: false, reason: 'error' };
+        });
+      sideEffects.appointmentBooked = bookRes;
+    }
+
     return sideEffects;
   }
 
@@ -405,6 +423,25 @@ class MessageQueueService {
       // 0. Registra/atualiza contato automaticamente no CRM (com pushName do WhatsApp)
       await crmExtensions.touchContact(tenant.id, customerPhone, pushName).catch(() => {});
 
+      // 0.25 Comando interno `!agenda` (e sua confirmação SIM/NÃO) para contatos autorizados — funciona mesmo se IA estiver bloqueada para esse colaborador
+      if (consolidatedText) {
+        const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
+          tenant,
+          customerPhone,
+          text: consolidatedText,
+          instanceName
+        });
+        if (agendaCmdResult?.handled) {
+          return {
+            text: agendaCmdResult.text,
+            isHandoff: false,
+            isNoResponse: false,
+            photoCodes: [],
+            agendaCommand: agendaCmdResult
+          };
+        }
+      }
+
       // 0.5 Verifica se o contato está na Lista de Bloqueio da IA
       const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
       if (isBlocked) {
@@ -458,6 +495,25 @@ class MessageQueueService {
         mediaType
       });
 
+      // 3.25 Intercepta resposta Sim/Não de confirmação de serviço agendado
+      if (consolidatedText) {
+        const confResult = await agendaService.tryHandleConfirmationReply({
+          tenant,
+          customerPhone,
+          text: consolidatedText,
+          instanceName
+        });
+        if (confResult?.handled) {
+          return {
+            text: confResult.text,
+            isHandoff: false,
+            isNoResponse: false,
+            photoCodes: [],
+            agendaConfirmation: confResult
+          };
+        }
+      }
+
       // 3.5 Verifica Gatilhos Automáticos de Respostas Rápidas (Quick Replies)
       if (consolidatedText && mediaItems.length === 0 && activeAudios.length === 0 && activeDocs.length === 0) {
         const autoReply = await crmExtensions.matchAutoQuickReply(
@@ -507,6 +563,7 @@ class MessageQueueService {
         stockContext = await stockService.searchProduct(tenant, 'a');
       }
       const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
+      const availabilityContext = await agendaService.buildAvailabilityPromptContext(tenant).catch(() => '');
 
       const fallbackPromptText =
         consolidatedText ||
@@ -527,7 +584,8 @@ class MessageQueueService {
         imageParts: mediaItems,
         audioParts: activeAudios,
         documentParts: activeDocs,
-        activePromotions
+        activePromotions,
+        availabilityContext
       });
 
       // 6. Verifica silêncio inteligente
@@ -717,6 +775,33 @@ class MessageQueueService {
 
     await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
 
+    // 0.25 Comando `!agenda` (e confirmação SIM/NÃO) — funciona mesmo com aiBlocked=true para equipe interna
+    if (text) {
+      const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
+        tenant,
+        customerPhone,
+        text,
+        instanceName: null
+      });
+      if (agendaCmdResult?.handled) {
+        return {
+          text: agendaCmdResult.text,
+          replyText: agendaCmdResult.text,
+          isNoResponse: false,
+          isHandoff: false,
+          agendaCommand: agendaCmdResult,
+          photoCodes: [],
+          resolvedMedia: [],
+          sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: false,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
+
     // Verifica filtro de bloqueio de IA por contato
     const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
     if (isBlocked) {
@@ -780,6 +865,33 @@ class MessageQueueService {
       mediaType
     });
 
+    // Intercepta resposta Sim/Não de confirmação de serviço agendado
+    if (text) {
+      const confResult = await agendaService.tryHandleConfirmationReply({
+        tenant,
+        customerPhone,
+        text,
+        instanceName: null
+      });
+      if (confResult?.handled) {
+        return {
+          text: confResult.text,
+          replyText: confResult.text,
+          isNoResponse: false,
+          isHandoff: false,
+          agendaConfirmation: confResult,
+          photoCodes: [],
+          resolvedMedia: [],
+          sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: false,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
+
     // Verifica gatilhos automáticos de respostas rápidas
     if (text && mediaItems.length === 0 && audioItems.length === 0 && documentItems.length === 0) {
       const autoReply = await crmExtensions.matchAutoQuickReply(tenant, text, '');
@@ -822,6 +934,7 @@ class MessageQueueService {
     }
 
     const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
+    const availabilityContext = await agendaService.buildAvailabilityPromptContext(tenant).catch(() => '');
 
     const promptText =
       text ||
@@ -841,7 +954,8 @@ class MessageQueueService {
       imageParts: mediaItems,
       audioParts: audioItems,
       documentParts: documentItems,
-      activePromotions
+      activePromotions,
+      availabilityContext
     });
 
     const resolvedMedia = await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes);

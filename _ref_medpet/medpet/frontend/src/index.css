@@ -1,0 +1,155 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=Outfit:wght@300;400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Cores do Design System (Xu) */
+    --mp-forest: #1c3829;
+    --mp-forest-l: #274d39;
+    --mp-sage: #4a7c59;
+    --mp-cream: #f7f3ec;
+    --mp-cream-d: #ede7db;
+    --mp-text: #2a2520;
+    --mp-muted: #7a7068;
+    --mp-error: #b83c3c;
+    --mp-error-bg: #fdf2f2;
+  }
+
+  :root.dark {
+    /* Cores do Design System (Xu) - Modo Escuro Intenso */
+    --mp-forest: #4a7c59; 
+    --mp-forest-l: #5d9970;
+    --mp-sage: #8ab095;
+    --mp-cream: #09090b; /* Preto quase puro para alto contraste */
+    --mp-cream-d: #18181b; /* Fundo secundário muito escuro */
+    --mp-text: #ffffff; /* Texto branco puro */
+    --mp-muted: #a1a1aa; 
+    --mp-error: #ef4444;
+    --mp-error-bg: #450a0a;
+  }
+
+  :root {
+    /* Tailwind Mapeamento - Claro */
+    --background: var(--mp-cream);
+    --foreground: var(--mp-text);
+    --primary: var(--mp-forest);
+    --primary-foreground: #ffffff;
+    --secondary: var(--mp-sage);
+    --secondary-foreground: #ffffff;
+    --muted: var(--mp-cream-d);
+    --muted-foreground: var(--mp-muted);
+    --card: #ffffff;
+    --card-foreground: var(--mp-text);
+    --border: var(--mp-cream-d);
+    --accent: rgba(74,124,89,0.12);
+    --accent-foreground: var(--mp-forest);
+  }
+
+  :root.dark {
+    /* Tailwind Mapeamento - Escuro */
+    --background: var(--mp-cream);
+    --foreground: var(--mp-text);
+    --primary: var(--mp-forest);
+    --primary-foreground: #ffffff;
+    --secondary: var(--mp-sage);
+    --secondary-foreground: #ffffff;
+    --muted: var(--mp-cream-d);
+    --muted-foreground: var(--mp-muted);
+    --card: var(--mp-cream-d); /* Card escuro */
+    --card-foreground: var(--mp-text);
+    --border: #27272a;
+    --accent: rgba(74,124,89,0.2);
+    --accent-foreground: var(--mp-sage);
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: 'Outfit', sans-serif;
+  }
+}
+
+/* ─── Hover consistente para todos os botões primários da Landing Page ─── */
+@layer components {
+  .btn-primary-landing {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: #fff;
+    background: var(--mp-forest);
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    overflow: hidden;
+    position: relative;
+    transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+  }
+
+  .btn-primary-landing::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.07));
+    pointer-events: none;
+  }
+
+  .btn-primary-landing:hover {
+    background: var(--mp-forest-l);
+    box-shadow: 0 6px 20px rgba(28,56,41,0.35);
+    transform: translateY(-1px);
+  }
+
+  .btn-primary-landing:active {
+    transform: translateY(0);
+    box-shadow: none;
+  }
+}
+
+/* ─── Fix Chrome/Edge Autofill ─── */
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--mp-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--mp-cream) inset !important;
+  box-shadow: 0 0 0 1000px var(--mp-cream) inset !important;
+  background-color: var(--mp-cream) !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* Garante que o label suba quando o campo é autopreenchido */
+.field input:-webkit-autofill ~ label {
+  top: 10px;
+  transform: none;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mp-sage);
+}
+
+/* Dark mode autofill */
+:root.dark .field input:-webkit-autofill,
+:root.dark .field input:-webkit-autofill:hover,
+:root.dark .field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--mp-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--mp-cream-d) inset !important;
+  box-shadow: 0 0 0 1000px var(--mp-cream-d) inset !important;
+  background-color: var(--mp-cream-d) !important;
+}
+
+:root.dark .field input {
+  background: var(--mp-cream-d);
+  border-color: rgba(255,255,255,0.1);
+  color: var(--mp-text);
+}

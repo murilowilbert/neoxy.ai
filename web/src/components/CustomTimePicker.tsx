@@ -1,11 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
+import { motion, type PanInfo } from 'motion/react';
 
 interface CustomTimePickerProps {
   value: string;
   onChange: (nextVal: string) => void;
   ariaLabel?: string;
+  variant?: 'default' | 'embedded';
   className?: string;
 }
 
@@ -53,15 +55,27 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   value,
   onChange,
   ariaLabel = 'Selecionar horário',
+  variant = 'default',
   className = ''
 }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value || '08:00');
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const hourColRef = useRef<HTMLDivElement>(null);
   const minColRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number }>({
     left: 0
@@ -171,20 +185,143 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   const popoverPortal =
     open &&
     createPortal(
-      <div
-        ref={popoverRef}
-        role="dialog"
-        aria-label={ariaLabel}
-        className="nx-time-popover animate-slide-down"
-        style={{
-          position: 'fixed',
-          top: pos.top !== undefined ? `${pos.top}px` : undefined,
-          bottom: pos.bottom !== undefined ? `${pos.bottom}px` : undefined,
-          left: `${pos.left}px`,
-          width: '204px',
-          zIndex: 230
-        }}
-      >
+      isMobile ? (
+        <div
+          className="fixed inset-0 z-[9999] flex flex-col justify-end"
+          data-testid="neo-time-picker-mobile-overlay"
+        >
+          <div
+            onClick={() => setOpen(false)}
+            className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+          />
+          <motion.div
+            ref={popoverRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 36, mass: 0.85 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.08, bottom: 0.42 }}
+            onDragEnd={(_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+              if (info.offset.y > 75 || info.velocity.y > 320) setOpen(false);
+            }}
+            className="relative z-10 w-full rounded-t-[28px] bg-[var(--nx-surface)] border-t border-[var(--nx-border-strong)] shadow-[0_-18px_50px_rgba(0,0,0,0.38)] px-4 pt-3 flex flex-col"
+            style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom))' }}
+          >
+            <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3" />
+
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold text-[var(--nx-text)]">{ariaLabel}</span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-data bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border border-[var(--nx-volt-border)]">
+                  {selectedHour}:{selectedMinute}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Fechar seletor de horário"
+                className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[var(--nx-text)] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pb-1.5 border-b border-[var(--nx-border)] text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)] text-center">
+              <span>Hora</span>
+              <span>Minuto</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 py-2.5">
+              <div ref={hourColRef} className="nx-time-col h-52 overflow-y-auto space-y-1.5 pr-1">
+                {HOURS.map((h) => {
+                  const isSelected = h === selectedHour;
+                  return (
+                    <button
+                      key={h}
+                      type="button"
+                      data-selected={isSelected ? 'true' : undefined}
+                      onClick={() => commitTime(h, selectedMinute)}
+                      className={`w-full h-11 rounded-xl text-base font-semibold tabular-data transition-all active:scale-95 ${
+                        isSelected
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] font-bold'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border border-[var(--nx-border)]'
+                      }`}
+                    >
+                      {h}h
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                ref={minColRef}
+                className="nx-time-col h-52 overflow-y-auto space-y-1.5 pl-1 border-l border-[var(--nx-border)]"
+              >
+                {MINUTES.map((m) => {
+                  const isSelected = m === selectedMinute;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      data-selected={isSelected ? 'true' : undefined}
+                      onClick={() => commitTime(selectedHour, m)}
+                      className={`w-full h-11 rounded-xl text-base font-semibold tabular-data transition-all active:scale-95 ${
+                        isSelected
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] font-bold'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border border-[var(--nx-border)]'
+                      }`}
+                    >
+                      :{m}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 pt-2 pb-3 border-t border-[var(--nx-border)]">
+              {QUICK_MINUTES.map((qm) => (
+                <button
+                  key={qm}
+                  type="button"
+                  onClick={() => commitTime(selectedHour, qm)}
+                  className={`h-10 rounded-xl text-xs font-bold tabular-data border transition-colors ${
+                    selectedMinute === qm
+                      ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border-[var(--nx-volt-border)]'
+                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border)]'
+                  }`}
+                >
+                  :{qm}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="nx-btn-primary w-full h-11 text-sm"
+            >
+              Confirmar {selectedHour}:{selectedMinute}
+            </button>
+          </motion.div>
+        </div>
+      ) : (
+        <div
+          ref={popoverRef}
+          role="dialog"
+          aria-label={ariaLabel}
+          className="nx-time-popover animate-slide-down"
+          style={{
+            position: 'fixed',
+            top: pos.top !== undefined ? `${pos.top}px` : undefined,
+            bottom: pos.bottom !== undefined ? `${pos.bottom}px` : undefined,
+            left: `${pos.left}px`,
+            width: '204px',
+            zIndex: 9999
+          }}
+        >
         <div className="grid grid-cols-2 gap-1.5 px-2 pt-2 pb-1.5 border-b border-[var(--nx-border)] text-[10px] font-semibold uppercase tracking-wider text-[var(--nx-subtle)] text-center">
           <span>Hora</span>
           <span>Min</span>
@@ -257,14 +394,19 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             OK
           </button>
         </div>
-      </div>,
+      </div>
+      ),
       document.body
     );
 
   return (
-    <div ref={wrapRef} className={`relative inline-flex ${className}`.trim()}>
+    <div ref={wrapRef} className={`relative ${variant === 'embedded' ? 'w-full h-full' : 'inline-flex'} ${className}`.trim()}>
       <div
-        className={`nx-time-trigger ${open ? 'is-open' : ''}`}
+        className={
+          variant === 'embedded'
+            ? 'relative w-full h-full flex items-end cursor-pointer'
+            : `nx-time-trigger w-full justify-between ${open ? 'is-open' : ''}`
+        }
         onClick={() => {
           setOpen(true);
           inputRef.current?.focus();
@@ -284,7 +426,11 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
               setOpen(false);
             }
           }}
-          className="w-[46px] bg-transparent text-xs font-semibold tabular-data text-[var(--nx-text)] outline-none text-center"
+          className={
+            variant === 'embedded'
+              ? 'w-full h-full pt-[18px] pb-[5px] pl-3 pr-10 bg-transparent text-[13px] font-normal tabular-data text-[var(--nx-text)] outline-none'
+              : 'w-full min-w-[46px] bg-transparent text-xs font-semibold tabular-data text-[var(--nx-text)] outline-none'
+          }
         />
         <button
           type="button"
@@ -294,13 +440,21 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             setOpen((prev) => !prev);
           }}
           aria-label={open ? 'Fechar lista de horários' : 'Abrir lista de horários'}
-          className={`flex items-center justify-center w-6 h-6 rounded-lg transition-colors ${
-            open
-              ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)]'
-              : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
-          }`}
+          className={
+            variant === 'embedded'
+              ? `absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-md transition-colors ${
+                  open
+                    ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)]'
+                    : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                }`
+              : `flex items-center justify-center w-6 h-6 rounded-lg transition-colors ${
+                  open
+                    ? 'bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)]'
+                    : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                }`
+          }
         >
-          <Clock className="w-3.5 h-3.5" />
+          <Clock className="w-4 h-4" />
         </button>
       </div>
       {popoverPortal}

@@ -3,6 +3,7 @@ const messageQueueService = require('../queue/messageQueueService');
 const evolutionClient = require('./evolutionClient');
 const whatsappSyncService = require('./whatsappSyncService');
 const { logger } = require('../../config');
+const { timingSafeEqualStr } = require('../../middleware/security');
 
 function stripDataUrl(raw) {
   if (!raw) return null;
@@ -12,6 +13,18 @@ function stripDataUrl(raw) {
 
 class WebhookController {
   async handleEvolutionWebhook(req, res) {
+    // Validação opcional de segredo do webhook quando NEOXY_WEBHOOK_SECRET estiver configurado
+    const configuredSecret = (process.env.NEOXY_WEBHOOK_SECRET || '').trim();
+    if (configuredSecret && configuredSecret !== 'neoxy-super-secret') {
+      const provided = String(
+        req.headers['x-webhook-secret'] || req.headers['apikey'] || req.query?.secret || ''
+      ).trim();
+      if (!timingSafeEqualStr(provided, configuredSecret)) {
+        logger.warn({ ip: req.ip }, 'Webhook Evolution rejeitado: segredo inválido');
+        return res.status(401).json({ received: false, error: 'Webhook não autorizado.' });
+      }
+    }
+
     const { event, instance, data } = req.body || {};
 
     // Responde 200 imediatamente para o gateway de mensageria

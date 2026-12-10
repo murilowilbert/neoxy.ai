@@ -141,15 +141,15 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="relative flex-1 sm:flex-none">
             <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar nome ou número..."
-              className="pl-8 pr-3 py-1.5 w-52 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+              className="pl-8 pr-3 py-2 sm:py-1.5 w-full sm:w-52 rounded-xl sm:rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-sm sm:text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
             />
           </div>
 
@@ -298,7 +298,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                   </button>
 
                   {/* Ações Rápidas + Botão Minimizar/Expandir */}
-                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:shrink-0">
                     {!isCollapsed && (
                       <>
                         <button

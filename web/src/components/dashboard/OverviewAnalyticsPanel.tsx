@@ -30,6 +30,7 @@ import {
 import { useTheme } from '../ThemeProvider';
 import { OverviewSkeleton } from '../Skeleton';
 import JellyRadio from '../reactbits/JellyRadio';
+import ElasticCarousel from '../mobile/ElasticCarousel';
 
 interface HourBucket {
   hour: number;
@@ -262,8 +263,14 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* KPI TELEMETRY STRIP (STUDIO-LIT SPOTLIGHT TILES) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* KPI TELEMETRY STRIP (Carrossel elástico iOS no mobile / Grid 4 colunas no desktop) */}
+      <ElasticCarousel
+        desktopClassName="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        itemClassName="w-[82%] sm:w-[48%]"
+        gap={12}
+        testId="dashboard-kpi-carousel"
+        ariaLabel="Indicadores principais do painel"
+      >
         <div className="nx-kpi-tile">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--nx-muted)]">
             <span>Mensagens hoje</span>
@@ -357,7 +364,7 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
             <span className="text-[var(--nx-volt-ink)] font-semibold">Abrir</span>
           </div>
         </button>
-      </div>
+      </ElasticCarousel>
 
       {/* ROW 1: GRÁFICO INTERATIVO RECHARTS (ÁREA SUAVE / BARRAS) + DONUT MODERNO */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

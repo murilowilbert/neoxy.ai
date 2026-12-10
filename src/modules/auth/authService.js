@@ -20,7 +20,7 @@ function generateToken(user) {
 }
 
 function verifyToken(token) {
-  return jwt.verify(token, JWT_SECRET);
+  return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
 }
 
 async function login(email, password) {
@@ -77,6 +77,12 @@ async function registerCompany({
   businessType = 'RETAIL'
 }) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error('Informe um endereço de e-mail válido.');
+  }
+  if (typeof password !== 'string' || password.length < 6) {
+    throw new Error('A senha deve ter pelo menos 6 caracteres.');
+  }
   const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existingUser) {
     throw new Error('Este e-mail já está cadastrado.');

@@ -11,7 +11,8 @@ import {
   Download,
   Tag,
   X,
-  Users
+  Users,
+  Terminal
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import JellyRadio from '../reactbits/JellyRadio';
@@ -23,6 +24,8 @@ export interface WhatsAppContactItem {
   pushName?: string | null;
   avatarUrl?: string | null;
   aiBlocked: boolean;
+  canUseAgendaCommand?: boolean;
+  contactRole?: string | null;
   tags: string[];
   notes?: string | null;
   source: string;
@@ -83,7 +86,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   onNotify
 }) => {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked'>('all');
+  const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked' | 'agenda'>('all');
   const [syncing, setSyncing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'picker' | 'manual'>('picker');
@@ -96,13 +99,15 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
     tags: [] as string[],
     customTag: '',
     notes: '',
-    aiBlocked: false
+    aiBlocked: false,
+    canUseAgendaCommand: false
   });
   const [saving, setSaving] = useState(false);
 
   const filtered = contacts.filter((c) => {
     if (filter === 'blocked' && !c.aiBlocked) return false;
     if (filter === 'allowed' && c.aiBlocked) return false;
+    if (filter === 'agenda' && !c.canUseAgendaCommand) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -125,6 +130,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   });
 
   const blockedCount = contacts.filter((c) => c.aiBlocked).length;
+  const agendaCmdCount = contacts.filter((c) => c.canUseAgendaCommand).length;
 
   async function handleSync() {
     setSyncing(true);
@@ -158,6 +164,27 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
     }
   }
 
+  async function handleToggleAgendaCommand(contact: WhatsAppContactItem) {
+    const nextEnabled = !contact.canUseAgendaCommand;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/contacts/${contact.id}/agenda-command`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          canUseAgendaCommand: nextEnabled,
+          contactRole: nextEnabled ? 'STAFF' : 'CUSTOMER'
+        })
+      });
+      await onRefresh();
+      onNotify(
+        nextEnabled
+          ? `Comando !agenda ativado para ${contact.name || contact.pushName || contact.phone}.`
+          : `Comando !agenda desativado para ${contact.name || contact.pushName || contact.phone}.`
+      );
+    } catch (err: any) {
+      onNotify(err.message || 'Falha ao alterar permissão !agenda.');
+    }
+  }
+
   function openNewContact() {
     setForm({
       phone: '',
@@ -167,7 +194,8 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
       tags: [],
       customTag: '',
       notes: '',
-      aiBlocked: true
+      aiBlocked: true,
+      canUseAgendaCommand: false
     });
     setPickerSearch('');
     setModalMode(contacts.length > 0 ? 'picker' : 'manual');
@@ -183,7 +211,8 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
       tags: Array.isArray(c.tags) ? c.tags : [],
       customTag: '',
       notes: c.notes || '',
-      aiBlocked: c.aiBlocked
+      aiBlocked: c.aiBlocked,
+      canUseAgendaCommand: Boolean(c.canUseAgendaCommand)
     });
     setModalMode('manual');
     setModalOpen(true);
@@ -198,7 +227,8 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
       tags: Array.isArray(c.tags) ? c.tags : [],
       customTag: '',
       notes: c.notes || '',
-      aiBlocked: !c.aiBlocked
+      aiBlocked: !c.aiBlocked,
+      canUseAgendaCommand: Boolean(c.canUseAgendaCommand)
     });
     setModalMode('manual');
   }
@@ -228,7 +258,9 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
           avatarUrl: form.avatarUrl || undefined,
           tags: finalTags,
           notes: form.notes,
-          aiBlocked: form.aiBlocked
+          aiBlocked: form.aiBlocked,
+          canUseAgendaCommand: form.canUseAgendaCommand,
+          contactRole: form.canUseAgendaCommand ? 'STAFF' : 'CUSTOMER'
         })
       });
       setModalOpen(false);
@@ -277,68 +309,165 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Barra de Ferramentas */}
-      <div className="nx-spotlight-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
+      <div className="nx-spotlight-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1">
+          <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
             <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              inputMode="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome, usuário do WhatsApp ou etiqueta..."
-              className="w-full pl-10 pr-3.5 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+              placeholder="Buscar por nome, número ou etiqueta..."
+              className="nx-search-input w-full"
             />
           </div>
 
-          <JellyRadio
-            ariaLabel="Filtrar contatos por status da IA"
-            size="sm"
-            radius={10}
-            gap={5}
-            swell={0.08}
-            barge={3}
-            shrink={0.02}
-            value={filter}
-            onChange={(val) => setFilter(val as 'all' | 'allowed' | 'blocked')}
-            items={[
-              { value: 'all', label: `Todos (${contacts.length})` },
-              { value: 'allowed', label: `IA Ativa (${contacts.length - blockedCount})` },
-              { value: 'blocked', label: `IA Bloqueada (${blockedCount})` }
-            ]}
-          />
+          <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+            <JellyRadio
+              ariaLabel="Filtrar contatos por status da IA"
+              size="sm"
+              radius={10}
+              gap={5}
+              swell={0.08}
+              barge={3}
+              shrink={0.02}
+              value={filter}
+              onChange={(val) => setFilter(val as 'all' | 'allowed' | 'blocked' | 'agenda')}
+              items={[
+                { value: 'all', label: `Todos (${contacts.length})` },
+                { value: 'allowed', label: `IA Ativa (${contacts.length - blockedCount})` },
+                { value: 'blocked', label: `Bloqueada (${blockedCount})` },
+                { value: 'agenda', label: `Função (${agendaCmdCount})` }
+              ]}
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
           <button
             type="button"
             onClick={handleSync}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors active:scale-[0.98]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            Sincronizar WhatsApp
+            <span>Sincronizar</span>
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors active:scale-[0.98]"
           >
             <Download className="w-3.5 h-3.5" />
-            Exportar CSV
+            <span>Exportar CSV</span>
           </button>
           <button
             type="button"
             onClick={openNewContact}
-            className="nx-btn-primary px-4 py-2 text-xs"
+            className="nx-btn-primary col-span-2 sm:col-span-1 h-11 sm:h-10 px-4 text-xs w-full sm:w-auto active:scale-[0.98]"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Selecionar / Novo Contato
+            <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+            <span>Novo Contato</span>
           </button>
         </div>
       </div>
 
-      {/* Lista Visual de Contatos com Foto de Perfil + Nome + Usuário */}
-      <div className="nx-spotlight-card overflow-hidden">
+      {/* Cards nativos no mobile (< md) para toque direto sem rolagem lateral */}
+      <div className="md:hidden space-y-2.5" data-testid="contacts-mobile-list">
+        {filtered.length === 0 ? (
+          <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
+            Nenhum contato encontrado neste filtro.
+          </div>
+        ) : (
+          filtered.map((contact) => (
+            <div key={`mob-contact-${contact.id}`} className="nx-card-interactive p-3.5 !rounded-2xl space-y-3">
+              <div className="flex items-center gap-3">
+                <ContactAvatar contact={contact} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-[var(--nx-text)] truncate">
+                    {contact.name || contact.pushName || 'Contato WhatsApp'}
+                  </div>
+                  <div className="text-xs text-[var(--nx-muted)] tabular-data truncate">
+                    +{contact.phone}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditContact(contact)}
+                    aria-label="Editar contato"
+                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(contact)}
+                    aria-label="Remover contato"
+                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {(contact.tags || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {contact.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-[10.5px] font-medium text-[var(--nx-text)]"
+                    >
+                      <Tag className="w-2.5 h-2.5 text-[var(--nx-primary)]" />
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleBlock(contact)}
+                  className={`h-10 rounded-xl text-[11.5px] font-semibold border flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] ${
+                    contact.aiBlocked
+                      ? 'bg-[var(--nx-error-bg)] text-[var(--nx-error)] border-[var(--nx-error)]/40'
+                      : 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border-[var(--nx-accent-border)]'
+                  }`}
+                >
+                  {contact.aiBlocked ? (
+                    <>
+                      <Ban className="w-3.5 h-3.5 shrink-0" />
+                      <span>IA Bloqueada</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>IA Ativa</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleAgendaCommand(contact)}
+                  className={`h-10 rounded-xl text-[11.5px] font-semibold border flex items-center justify-center transition-colors active:scale-[0.98] ${
+                    contact.canUseAgendaCommand
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                  }`}
+                >
+                  <span>{contact.canUseAgendaCommand ? 'Ativado' : 'Desativado'}</span>
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Lista Visual de Contatos Desktop (md+) */}
+      <div className="hidden md:block nx-spotlight-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -346,13 +475,14 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                 <th className="py-3 px-4 font-semibold">Contato (Foto & Perfil)</th>
                 <th className="py-3 px-4 font-semibold">Etiquetas</th>
                 <th className="py-3 px-4 font-semibold">Filtro da IA</th>
+                <th className="py-3 px-4 font-semibold">Função</th>
                 <th className="py-3 px-4 font-semibold text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--nx-border)]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-10 text-center text-[var(--nx-subtle)]">
+                  <td colSpan={5} className="py-10 text-center text-[var(--nx-subtle)]">
                     Nenhum contato encontrado neste filtro.
                   </td>
                 </tr>
@@ -404,7 +534,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleToggleBlock(contact)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold border transition-colors ${
+                        className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-semibold border transition-colors ${
                           contact.aiBlocked
                             ? 'bg-[var(--nx-error-bg)] text-[var(--nx-error)] border-[var(--nx-error)]/40 hover:opacity-90'
                             : 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border-[var(--nx-accent-border)] hover:opacity-90'
@@ -428,12 +558,31 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                         )}
                       </button>
                     </td>
+                    <td className="py-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAgendaCommand(contact)}
+                        data-testid={`contact-function-toggle-${contact.id}`}
+                        className={`inline-flex items-center justify-center h-8 px-3.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          contact.canUseAgendaCommand
+                            ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                            : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                        }`}
+                        title={
+                          contact.canUseAgendaCommand
+                            ? 'Função ativa para este contato (ex: comandos no WhatsApp)'
+                            : 'Clique para ativar funções de operador para este contato'
+                        }
+                      >
+                        {contact.canUseAgendaCommand ? 'Ativado' : 'Desativado'}
+                      </button>
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openEditContact(contact)}
-                          className="p-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
+                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors"
                           title="Editar contato"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -441,7 +590,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDelete(contact)}
-                          className="p-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-error)] text-[var(--nx-muted)] hover:text-[var(--nx-error)]"
+                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-error)] text-[var(--nx-muted)] hover:text-[var(--nx-error)] inline-flex items-center justify-center transition-colors"
                           title="Remover contato"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -674,6 +823,26 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                       type="checkbox"
                       checked={form.aiBlocked}
                       onChange={(e) => setForm((p) => ({ ...p, aiBlocked: e.target.checked }))}
+                      className="w-4 h-4 accent-[var(--nx-primary)]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between p-3.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] cursor-pointer">
+                    <div>
+                      <div className="text-xs font-bold text-[var(--nx-text)] flex items-center gap-1.5">
+                        <Terminal className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                        Ativar função de operador no WhatsApp
+                      </div>
+                      <div className="text-[11px] text-[var(--nx-muted)]">
+                        Desativado por padrão. Quando ativado, permite usar comandos operacionais (como !agenda) direto no WhatsApp.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={form.canUseAgendaCommand}
+                      onChange={(e) =>
+                        setForm((p) => ({ ...p, canUseAgendaCommand: e.target.checked }))
+                      }
                       className="w-4 h-4 accent-[var(--nx-primary)]"
                     />
                   </label>

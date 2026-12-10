@@ -17,6 +17,7 @@ import {
   Save
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { safeExternalUrl } from '../../lib/safeUrl';
 import { CustomSelect } from '../CustomSelect';
 import { CustomTimePicker } from '../CustomTimePicker';
 import { CustomDatePicker } from '../CustomDatePicker';
@@ -752,9 +753,9 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                         activeLocation.mapsUrl ? 'nx-link-input-fade' : ''
                       }`}
                     />
-                    {activeLocation.mapsUrl && (
+                    {safeExternalUrl(activeLocation.mapsUrl) && (
                       <a
-                        href={activeLocation.mapsUrl}
+                        href={safeExternalUrl(activeLocation.mapsUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Abrir no Google Maps"
@@ -783,9 +784,9 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                         activeLocation.googleReviewUrl ? 'nx-link-input-fade' : ''
                       }`}
                     />
-                    {activeLocation.googleReviewUrl && (
+                    {safeExternalUrl(activeLocation.googleReviewUrl) && (
                       <a
-                        href={activeLocation.googleReviewUrl}
+                        href={safeExternalUrl(activeLocation.googleReviewUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Abrir link de avaliação"
@@ -1186,7 +1187,10 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
             )}
 
             <div className="flex justify-end">
-              <button type="submit" className="nx-btn-primary px-4 py-2 text-xs">
+              <button
+                type="submit"
+                className="nx-btn-primary h-11 sm:h-auto w-full sm:w-auto px-4 py-2 text-xs active:scale-[0.98]"
+              >
                 <Plus className="w-3.5 h-3.5" />
                 Adicionar data
               </button>

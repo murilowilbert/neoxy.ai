@@ -1,0 +1,112 @@
+/**
+ * Auditoria Estática Anti-AI-Slop de UI/UX — Neoxy.ai
+ * Inspirada em funboy322/avoid-ai-design e obsidian/02-Architecture/Design-System-UIUX.md.
+ * Verifica componentes da Landing Page para eliminar sinais visuais e textuais genéricos de IA.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const TARGET_FILES = [
+  'web/src/pages/LandingPage.tsx',
+  'web/src/lib/landingCopy.ts',
+  'web/src/components/landing/BentoShowcaseSection.tsx',
+  'web/src/components/landing/PhoneScrollStorySection.tsx',
+  'web/src/components/landing/IPhone15ProModel.tsx',
+  'web/src/components/landing/ServiceInquiryTab.tsx',
+  'web/src/components/landing/CommunityContactSection.tsx',
+  'web/src/components/mobile/ElasticCarousel.tsx',
+  'web/src/components/mobile/MobileBottomDock.tsx',
+  'web/src/components/GlobalSearchPopover.tsx',
+  'web/src/components/NotificationsPopover.tsx',
+  'web/src/components/CustomDatePicker.tsx',
+  'web/src/components/CustomTimePicker.tsx',
+  'web/src/components/CustomSelect.tsx',
+  'web/src/components/dashboard/WhatsAppInboxTab.tsx',
+  'web/src/components/dashboard/WhatsAppContactsTab.tsx',
+  'web/src/components/dashboard/AgendaViewTab.tsx',
+  'web/src/components/dashboard/ClientsTab.tsx',
+  'web/src/components/dashboard/WebLinksTab.tsx',
+  'web/src/components/dashboard/linkhub/PhoneMockupFrame.tsx',
+  'web/src/components/dashboard/linkhub/ImageFrameEditor.tsx',
+  'web/src/components/dashboard/linkhub/LinkHubSectionInsightsPopover.tsx',
+  'web/src/components/dashboard/linkhub/LinkHubThemeStudio.tsx',
+  'web/src/components/dashboard/linkhub/LinkHubBlocksEditor.tsx',
+  'web/src/pages/PublicLinkHubPage.tsx',
+  'web/src/components/WhatsAppContactPickerPopover.tsx',
+  'web/src/pages/DashboardPage.tsx'
+];
+
+const RULES = [
+  {
+    id: 'P0-SPARKLES-BADGE',
+    desc: 'Ícone decorativo Sparkles usado como clichê de IA',
+    pattern: /<Sparkles\b|\bSparkles\b/g
+  },
+  {
+    id: 'P0-GRADIENT-TEXT',
+    desc: 'Gradiente em texto (bg-clip-text text-transparent)',
+    pattern: /bg-clip-text/g
+  },
+  {
+    id: 'P1-AI-BUZZWORDS',
+    desc: 'Vocabulário clichê de IA / marketing vazio',
+    pattern: /\b(revolucion[ae]|disruptiv[oa]|next-gen|empower|synergy|ecossistema robusto|solu[çc][ãa]o definitiva|NEO Humanizer ativo|Motor NEO AI)\b/gi
+  },
+  {
+    id: 'P1-DECORATIVE-EMOJI',
+    desc: 'Emoji decorativo em interface B2B',
+    pattern: /[🚀✨🔥💡🎉⭐👍🤖]/gu
+  },
+  {
+    id: 'P1-PURPLE-SLOP-GLOW',
+    desc: 'Gradiente/brilho roxo-índigo clichê de template IA',
+    pattern: /\b(from-indigo-|via-purple-|bg-indigo-500|bg-purple-500|text-indigo-400)\b/g
+  },
+  {
+    id: 'P0-UNSAFE-JS-URL',
+    desc: 'Link javascript: inseguro',
+    pattern: /href\s*=\s*["']\s*javascript:/gi
+  },
+  {
+    id: 'P2-NATIVE-DATETIME-PICKER',
+    desc: 'Input nativo datetime-local / time do navegador (use CustomDatePicker + CustomTimePicker NEO)',
+    skipComments: true,
+    pattern: /type\s*=\s*["'](datetime-local|time)["']/g
+  },
+  {
+    id: 'P2-LEGACY-MEDPET-COPY',
+    desc: 'Texto legado específico de Pet Shop/MedPet vazando em componente genérico',
+    pattern: /(Carteira de vacinação|Jejum prévio|Pelagem com nós)/gi
+  }
+];
+
+let totalFindings = 0;
+
+console.log('\n🎨 Iniciando Auditoria UI/UX Anti-AI-Slop (avoid-ai-design)...\n');
+
+for (const rel of TARGET_FILES) {
+  const full = path.join(__dirname, '..', rel);
+  if (!fs.existsSync(full)) continue;
+  const content = fs.readFileSync(full, 'utf8');
+  const lines = content.split('\n');
+
+  for (const rule of RULES) {
+    lines.forEach((line, idx) => {
+      if (rule.skipComments && /^\s*(\*|\/\/|\/\*)/.test(line)) return;
+      if (rule.pattern.test(line)) {
+        totalFindings += 1;
+        console.error(`❌ [${rule.id}] ${rel}:${idx + 1} — ${rule.desc}`);
+        console.error(`   > ${line.trim()}`);
+      }
+      rule.pattern.lastIndex = 0;
+    });
+  }
+}
+
+if (totalFindings === 0) {
+  console.log(`✅ [PASS] 0 findings de design genérico de IA em ${TARGET_FILES.length} arquivos auditados!\n`);
+  process.exit(0);
+} else {
+  console.error(`\n⚠️  Auditoria UI/UX encontrou ${totalFindings} ponto(s) para corrigir.\n`);
+  process.exit(1);
+}

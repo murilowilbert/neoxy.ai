@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-const CARD_SELECTOR = '.nx-card-interactive, .nx-kpi-tile, .nx-spotlight-card';
+const CARD_SELECTOR = '.nx-card-interactive, .nx-kpi-tile, .nx-spotlight-card, .nx-linkhub-lit';
 const PROXIMITY_PX = 240;
 
 /**

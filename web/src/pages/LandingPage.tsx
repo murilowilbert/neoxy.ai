@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
-  Calendar,
-  Package,
+  Globe,
+  Code2,
   MessageSquare,
   Plus,
   Minus,
@@ -23,16 +23,21 @@ import DriftWall from '../components/reactbits/DriftWall';
 import GradientBlinds from '../components/reactbits/GradientBlinds';
 import RotatingText from '../components/reactbits/RotatingText';
 import StarBorder from '../components/reactbits/StarBorder';
+import BentoShowcaseSection from '../components/landing/BentoShowcaseSection';
+import PhoneScrollStorySection from '../components/landing/PhoneScrollStorySection';
+import CommunityContactSection from '../components/landing/CommunityContactSection';
+import ElasticCarousel from '../components/mobile/ElasticCarousel';
 
 interface LandingPageProps {
   onGoToLogin: (prefillEmail?: string) => void;
   onGoToRegister: () => void;
+  onGoToInquiry: () => void;
 }
 
 const FEATURE_ICONS = {
-  agenda: Calendar,
-  catalogo: Package,
-  atendimento: MessageSquare
+  web: Globe,
+  ia: MessageSquare,
+  software: Code2
 } as const;
 
 const HIGHLIGHT_ICONS = {
@@ -43,7 +48,8 @@ const HIGHLIGHT_ICONS = {
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onGoToLogin,
-  onGoToRegister
+  onGoToRegister,
+  onGoToInquiry
 }) => {
   const { theme } = useTheme();
   const { lang } = useLanguage();
@@ -58,8 +64,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         description: copy.nav.cards.platformDesc,
         links: [
           { label: copy.nav.cards.modules, href: '#recursos' },
-          { label: copy.nav.cards.agendaOs, href: '#recursos' },
-          { label: copy.nav.cards.catalogPdv, href: '#recursos' }
+          { label: copy.nav.cards.agendaOs, href: '#como-funciona' },
+          { label: copy.nav.cards.catalogPdv, href: '#experiencia-ia' }
         ]
       },
       {
@@ -67,6 +73,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         description: copy.nav.cards.plansDesc,
         links: [
           { label: copy.nav.cards.plansLink, href: '#planos' },
+          { label: copy.nav.cards.inquiryLink, onClick: onGoToInquiry },
           { label: copy.nav.cards.faqLink, href: '#duvidas' }
         ]
       },
@@ -80,7 +87,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         ]
       }
     ],
-    [copy, onGoToLogin]
+    [copy, onGoToLogin, onGoToInquiry]
   );
 
   return (
@@ -101,7 +108,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           items={navItems}
           cta={{
             label: copy.nav.signup,
-            onClick: onGoToRegister
+            onClick: onGoToInquiry
           }}
           rightSlot={
             <>
@@ -109,8 +116,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <ThemeToggle />
               <button
                 type="button"
+                data-testid="navbar-login-btn"
                 onClick={() => onGoToLogin()}
-                className="hidden sm:inline-flex items-center px-3.5 h-10 rounded-full text-[13.5px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]/70 transition-colors"
+                className="inline-flex items-center px-3 sm:px-3.5 h-9 sm:h-10 rounded-full text-xs sm:text-[13.5px] font-semibold sm:font-medium bg-[var(--nx-surface-alt)]/90 sm:bg-transparent border border-[var(--nx-border-strong)] sm:border-transparent text-[var(--nx-text)] sm:text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]/70 transition-colors shrink-0"
               >
                 {copy.nav.login}
               </button>
@@ -141,14 +149,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>{copy.hero.badge}</span>
               </div>
 
-              <h1 className="text-4xl sm:text-[46px] font-bold tracking-tight text-[var(--nx-text)] leading-[1.1]">
+              <h1 className="text-4xl sm:text-[44px] font-bold tracking-tight text-[var(--nx-text)] leading-[1.12]">
                 {copy.hero.headlinePrefix}
-                <span className="block mt-1.5 min-h-[1.22em]">
+                <span className="block mt-2.5 min-h-[1.5em] overflow-visible">
                   <RotatingText
                     texts={copy.hero.rotatingWords}
                     rotationInterval={2500}
                     staggerDuration={0.024}
-                    className="font-extrabold tracking-tight leading-[1.12]"
+                    pillClassName="rounded-2xl bg-[#0E0E10] dark:bg-transparent px-3.5 dark:px-0 py-1 dark:py-0 shadow-[0_8px_24px_rgba(10,10,11,0.14)] dark:shadow-none"
+                    className="font-extrabold tracking-tight leading-[1.18]"
                     charClassName="nx-rotating-neon"
                   />
                 </span>
@@ -161,7 +170,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={onGoToRegister}
+                  data-testid="hero-request-project-btn"
+                  onClick={onGoToInquiry}
                   className="nx-btn-primary px-7 py-3.5 text-base"
                 >
                   {copy.hero.primaryCta}
@@ -185,7 +195,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="lg:col-span-7 relative lg:-mt-8 z-10"
             >
               {/* Bleed horizontal generoso (-mx-14 / px-14) para que o mask-image vertical nunca corte sombras nem cantos no hover 3D */}
-              <div className="relative h-[400px] sm:h-[500px] lg:h-[600px] w-full lg:-mx-14 lg:w-[calc(100%+7rem)] overflow-clip lg:overflow-x-visible lg:overflow-y-clip">
+              <div className="relative h-[300px] sm:h-[480px] lg:h-[600px] w-full lg:-mx-14 lg:w-[calc(100%+7rem)] overflow-clip lg:overflow-x-visible lg:overflow-y-clip">
                 <DriftWall
                   items={copy.wallItems}
                   columns={3}
@@ -214,8 +224,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </section>
 
         {/* Seção de 3 Pilares com Cards Estruturados + Animação Fluida no Scroll */}
-        <section id="recursos" className="border-t border-[var(--nx-border)] bg-[var(--nx-surface)]/60">
-          <div className="max-w-6xl mx-auto px-6 py-20">
+        <section id="recursos" className="scroll-mt-24 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]/60">
+          <div className="max-w-6xl mx-auto px-6 py-20 sm:py-24">
             <AnimatedContent distance={26} duration={0.55} className="max-w-2xl mb-12 space-y-2">
               <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--nx-volt-ink)]">
                 <span className="w-2 h-2 rounded-full bg-[#D4FF00] ring-2 ring-[#BDFE01]/40" />
@@ -226,92 +236,116 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
             </AnimatedContent>
 
-            <AnimatedContent
-              distance={32}
-              duration={0.58}
-              stagger={0.07}
-              className="grid grid-cols-1 md:grid-cols-3 gap-6"
-            >
-              {copy.featuresSection.cards.map((card) => {
-                const Icon = FEATURE_ICONS[card.id];
-                return (
-                  <article
-                    key={card.id}
-                    className="nx-card-interactive group p-5 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="relative h-44 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-5">
-                        <img
-                          src={card.imageUrl}
-                          alt={card.headline}
-                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-                        />
-                        <div className="absolute top-3 left-3 nx-icon-tile nx-icon-tile--sm nx-icon-tile--dark !backdrop-blur-md">
-                          <Icon className="w-4 h-4 text-[#D4FF00]" />
+            <AnimatedContent distance={32} duration={0.58}>
+              <ElasticCarousel
+                desktopClassName="grid-cols-1 md:grid-cols-3 gap-6"
+                itemClassName="w-[86%] sm:w-[70%]"
+                gap={14}
+                testId="landing-features-carousel"
+                ariaLabel="Soluções digitais NEO"
+              >
+                {copy.featuresSection.cards.map((card) => {
+                  const Icon = FEATURE_ICONS[card.id];
+                  return (
+                    <article
+                      key={card.id}
+                      className="nx-card-interactive group p-5 flex flex-col justify-between h-full"
+                    >
+                      <div>
+                        <div className="relative h-44 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-5">
+                          <img
+                            src={card.imageUrl}
+                            alt={card.headline}
+                            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                          />
+                          <div className="absolute top-3 left-3 nx-icon-tile nx-icon-tile--sm nx-icon-tile--dark !backdrop-blur-md">
+                            <Icon className="w-4 h-4 text-[#D4FF00]" />
+                          </div>
                         </div>
+
+                        <h3 className="nx-card-headline">{card.headline}</h3>
+                        <p className="nx-card-subhead mt-1">{card.subhead}</p>
+                        <p className="nx-card-body mt-3">{card.body}</p>
                       </div>
 
-                      <h3 className="nx-card-headline">{card.headline}</h3>
-                      <p className="nx-card-subhead mt-1">{card.subhead}</p>
-                      <p className="nx-card-body mt-3">{card.body}</p>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 pt-6">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          card.demoEmail
-                            ? onGoToLogin(card.demoEmail)
-                            : document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' })
-                        }
-                        className="nx-btn-secondary nx-card-btn-label px-4 py-2.5 flex-1"
-                      >
-                        {card.secondaryCta}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onGoToRegister}
-                        className="nx-btn-primary nx-card-btn-label px-4 py-2.5 flex-1"
-                      >
-                        {card.primaryCta}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+                      <div className="flex items-center gap-2.5 pt-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (card.actionTarget === 'demo-retail') {
+                              onGoToLogin('contato@ferragensmarlene.com.br');
+                            } else if (card.actionTarget === 'demo-services') {
+                              onGoToLogin('contato@petshopamigofiel.com.br');
+                            } else if (card.actionTarget === 'planos') {
+                              document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+                            } else {
+                              document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' });
+                            }
+                          }}
+                          className="nx-btn-secondary nx-card-btn-label px-4 py-2.5 flex-1"
+                        >
+                          {card.secondaryCta}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (card.actionTarget === 'planos') {
+                              onGoToRegister();
+                            } else {
+                              onGoToInquiry();
+                            }
+                          }}
+                          className="nx-btn-primary nx-card-btn-label px-4 py-2.5 flex-1"
+                        >
+                          {card.primaryCta}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </ElasticCarousel>
             </AnimatedContent>
 
-            {/* Faixa de Destaques — Cartões com Luz Superior, Borda Especular & Spotlight no Cursor */}
-            <AnimatedContent
-              distance={28}
-              duration={0.55}
-              stagger={0.06}
-              className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6"
-            >
-              {copy.featuresSection.highlights.map((item) => {
-                const Icon = HIGHLIGHT_ICONS[item.iconKey];
-                return (
-                  <div key={item.title} className="nx-card-interactive p-6 flex flex-col gap-5">
-                    <div className="nx-icon-tile">
-                      <Icon className="w-5 h-5" />
+            {/* Faixa de Destaques — Carrossel iOS elástico no mobile / 3 colunas no desktop */}
+            <AnimatedContent distance={28} duration={0.55} className="mt-6">
+              <ElasticCarousel
+                desktopClassName="grid-cols-1 md:grid-cols-3 gap-6"
+                itemClassName="w-[84%] sm:w-[68%]"
+                gap={14}
+                testId="landing-highlights-carousel"
+                ariaLabel="Diferenciais NEO"
+              >
+                {copy.featuresSection.highlights.map((item) => {
+                  const Icon = HIGHLIGHT_ICONS[item.iconKey];
+                  return (
+                    <div key={item.title} className="nx-card-interactive p-6 flex flex-col gap-5 h-full">
+                      <div className="nx-icon-tile">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h3 className="text-[20px] leading-snug font-bold tracking-tight text-[var(--nx-text)]">
+                          {item.title}
+                        </h3>
+                        <p className="text-[14px] leading-relaxed text-[var(--nx-muted)]">
+                          {item.body}
+                        </p>
+                      </div>
                     </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-[20px] leading-snug font-bold tracking-tight text-[var(--nx-text)]">
-                        {item.title}
-                      </h3>
-                      <p className="text-[14px] leading-relaxed text-[var(--nx-muted)]">
-                        {item.body}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </ElasticCarousel>
             </AnimatedContent>
           </div>
         </section>
 
+        {/* Seção "Como funciona?" — Bento Grid 3D Scroll-Driven com Pop-Out */}
+        <BentoShowcaseSection />
+
+        {/* Seção Scrollytelling Estilo Apple — iPhone 17 3D Fixo no Scroll */}
+        <PhoneScrollStorySection />
+
         {/* Seção de Planos — Preto Real (#050506) + GradientBlinds WebGL2 + StarBorder no Hover */}
-        <section id="planos" className="bg-[#050506] text-white border-t border-[#1D1D21] relative overflow-hidden">
+        <section id="planos" className="scroll-mt-24 bg-[#050506] text-white border-t border-[#1D1D21] relative overflow-hidden">
           <GradientBlinds
             gradientColors={['#0B0B0E', '#2B3606', '#8DB300', '#D4FF00']}
             lightColor="#F0FF8A"
@@ -364,21 +398,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <NeoxyLogo variant="wordmark" height={20} tone="white" className="opacity-35 hidden sm:inline-block" />
             </AnimatedContent>
 
-            <AnimatedContent
-              distance={32}
-              duration={0.58}
-              stagger={0.07}
-              className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch"
-            >
-              {copy.plansSection.plans.map((plan) => (
-                <div
-                  key={plan.name}
-                  className={`nx-spotlight-card nx-spotlight-card--dark p-7 flex flex-col justify-between !backdrop-blur-md ${
-                    plan.featured
-                      ? '!border-[#D4FF00]/60 shadow-[0_0_42px_rgba(212,255,0,0.14)]'
-                      : ''
-                  }`}
-                >
+            <AnimatedContent distance={32} duration={0.58}>
+              <ElasticCarousel
+                desktopClassName="grid-cols-1 md:grid-cols-3 gap-6 items-stretch"
+                itemClassName="w-[88%] sm:w-[70%]"
+                gap={14}
+                darkSurface={true}
+                testId="landing-plans-carousel"
+                ariaLabel="Planos mensais de IA no WhatsApp"
+              >
+                {copy.plansSection.plans.map((plan) => (
+                  <div
+                    key={plan.name}
+                    className={`nx-spotlight-card nx-spotlight-card--dark p-7 flex flex-col justify-between h-full !backdrop-blur-md ${
+                      plan.featured
+                        ? '!border-[#D4FF00]/60 shadow-[0_0_42px_rgba(212,255,0,0.14)]'
+                        : ''
+                    }`}
+                  >
                   <div>
                     <div className="flex items-start justify-between gap-3 mb-2">
                       <div>
@@ -462,13 +499,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </StarBorder>
                 </div>
               ))}
+              </ElasticCarousel>
             </AnimatedContent>
+
+            {/* Chamada para outros serviços sob medida (abre aba Solicitar Projeto) */}
+            <div className="mt-10 rounded-2xl bg-white/[0.04] border border-white/12 backdrop-blur-md p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="space-y-1 max-w-2xl">
+                <div className="text-base font-bold text-white">
+                  {copy.plansSection.customBannerTitle}
+                </div>
+                <p className="text-sm text-zinc-300/90 leading-relaxed">
+                  {copy.plansSection.customBannerText}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToInquiry}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-sm font-bold nx-volt-badge hover:opacity-95 transition-opacity shrink-0"
+              >
+                <span>{copy.plansSection.customBannerCta}</span>
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </section>
 
+        {/* Nova Seção Comunidade, Contatos, Termos e Redes Sociais (acima de Dúvidas) */}
+        <CommunityContactSection onOpenInquiry={onGoToInquiry} />
+
         {/* Seção de Dúvidas Frequentes (FAQ Acordeão) */}
-        <section id="duvidas" className="bg-[var(--nx-bg)] border-t border-[var(--nx-border)]">
-          <div className="max-w-3xl mx-auto px-6 py-20">
+        <section id="duvidas" className="scroll-mt-24 bg-[var(--nx-bg)] border-t border-[var(--nx-border)]">
+          <div className="max-w-3xl mx-auto px-6 py-20 sm:py-24">
             <AnimatedContent distance={26} duration={0.55}>
               <h2 className="text-3xl font-bold tracking-tight text-[var(--nx-text)] text-center mb-10">
                 {copy.faqSection.heading}
@@ -517,6 +578,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-6xl mx-auto px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--nx-subtle)]">
           <div className="flex items-center gap-3">
             <NeoxyLogo variant="lockup" height={14} />
+            <span className="text-[var(--nx-subtle)]">· {copy.footer.tagline}</span>
           </div>
           <div className="flex items-center gap-5">
             <button

@@ -1,0 +1,105 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,margin=1.8cm]{geometry}
+\usepackage{tcolorbox}
+\usepackage{tabularx}
+\usepackage{fontawesome5}
+\usepackage{graphicx}
+
+\definecolor{vetgreen}{HTML}{2E7D6B}
+\definecolor{lightgreen}{HTML}{EAF5F2}
+
+\pagestyle{empty}
+
+\begin{document}
+
+%====================================================
+% HEADER
+%====================================================
+
+\begin{tcolorbox}[
+    colback=vetgreen,
+    arc=4mm,
+    boxrule=0pt
+]
+
+\begin{minipage}{0.8\textwidth}
+    {\Huge \color{white} \textbf{Prescrição Veterinária}}
+\end{minipage}
+
+\end{tcolorbox}
+
+\vspace{0.5cm}
+
+%====================================================
+% INFORMATION
+%====================================================
+
+\begin{tcolorbox}[
+    colback=lightgreen,
+    colframe=vetgreen,
+    title=\faPaw\ Dados do Paciente,
+    fonttitle=\bfseries
+]
+
+\begin{tabularx}{\textwidth}{|>{\bfseries}l|X|>{\bfseries}l|X|}
+\hline
+Nome do Tutor & @TUTOR@NAME@ & Nome do Pet & @PET@NAME@ \\ \hline
+Espécie & @SPECIES@ & Raça & @BREED@ \\ \hline
+Idade & @AGE@ anos & Peso & @WEIGHT@ kg \\ \hline
+\end{tabularx}
+
+\end{tcolorbox}
+
+\vspace{0.4cm}
+
+%====================================================
+% INSTRUCTIONS
+%====================================================
+
+\begin{tcolorbox}[
+    colback=white,
+    colframe=vetgreen,
+    title=\faNotesMedical\ Instruções,
+    fonttitle=\bfseries
+]
+
+\Large
+
+\vspace{1cm}
+
+@INSTRUCTION@
+
+\vspace{1cm}
+
+\end{tcolorbox}
+
+\vspace{0.5cm}
+
+\vfill
+
+%====================================================
+% QRCODE
+%====================================================
+
+\begin{flushleft}
+
+\includegraphics[width=0.3\textwidth]{qrcode.png}
+
+\end{flushleft}
+
+%====================================================
+% SIGNATURE
+%====================================================
+
+\begin{flushright}
+
+\rule{7cm}{0.4pt}
+
+\vspace{0.2cm}
+
+\textbf{@VETERINARIAN@NAME@}
+
+\end{flushright}
+
+\end{document}
