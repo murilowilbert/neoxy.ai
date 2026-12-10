@@ -75,7 +75,10 @@ function isCustomDomainHost(): boolean {
     host === '127.0.0.1' ||
     host === 'neoxy.ai' ||
     host === 'www.neoxy.ai' ||
-    host.endsWith('.neoxy.ai')
+    host.endsWith('.neoxy.ai') ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.railway.app') ||
+    host.endsWith('.onrender.com')
   ) {
     return false;
   }
