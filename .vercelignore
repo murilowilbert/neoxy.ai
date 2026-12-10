@@ -1,0 +1,8 @@
+obsidian/
+_ref_medpet/
+neoxy.ai/
+*.bat
+docker-compose.yml
+Dockerfile
+.cursor/
+.env

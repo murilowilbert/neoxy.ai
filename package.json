@@ -18,7 +18,8 @@
     "security:audit": "node scripts/security_audit.js",
     "chat": "node scripts/interactive_chat.js",
     "web:install": "npm --prefix web install",
-    "web:build": "npm --prefix web run build"
+    "web:build": "npm --prefix web run build",
+    "vercel-build": "node scripts/vercel_build.js"
   },
   "keywords": [
     "whatsapp",

@@ -1275,7 +1275,10 @@ app.post('/api/tenants/:slug/test-chat', requireAuth, requireTenantAccess, chatS
 // =========================================================================
 // 7B. UPLOAD DE MÍDIAS (FOTOS ATÉ 5MB / VÍDEOS ATÉ 15MB)
 // =========================================================================
-const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
+const isVercelRuntime = Boolean(process.env.VERCEL);
+const uploadsDir = isVercelRuntime
+  ? path.join('/tmp', 'neoxy-uploads')
+  : path.join(__dirname, '..', 'public', 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
