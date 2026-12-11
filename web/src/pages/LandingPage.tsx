@@ -27,6 +27,7 @@ import BentoShowcaseSection from '../components/landing/BentoShowcaseSection';
 import PhoneScrollStorySection from '../components/landing/PhoneScrollStorySection';
 import CommunityContactSection from '../components/landing/CommunityContactSection';
 import ElasticCarousel from '../components/mobile/ElasticCarousel';
+import DeckLoopCarousel from '../components/mobile/DeckLoopCarousel';
 
 interface LandingPageProps {
   onGoToLogin: (prefillEmail?: string) => void;
@@ -93,7 +94,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div className="min-h-screen bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between transition-colors relative overflow-x-clip">
       {/* Navbar Flutuante Centralizada com Abertura em Cards (CardNav + Liquid Glass NEO) */}
-      <div className="fixed top-4 left-4 right-4 z-50 pointer-events-none">
+      <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-50 pointer-events-none">
         <CardNav
           theme={theme}
           surface="glass"
@@ -237,20 +238,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </AnimatedContent>
 
             <AnimatedContent distance={32} duration={0.58}>
-              <ElasticCarousel
+              <DeckLoopCarousel
+                items={copy.featuresSection.cards}
+                getKey={(card) => card.id}
                 desktopClassName="grid-cols-1 md:grid-cols-3 gap-6"
-                itemClassName="w-[86%] sm:w-[70%]"
-                gap={14}
+                cardHeightClass="h-[416px]"
+                stageHeightClass="h-[444px]"
+                autoPlayMs={5400}
                 testId="landing-features-carousel"
                 ariaLabel="Soluções digitais NEO"
-              >
-                {copy.featuresSection.cards.map((card) => {
+                renderDesktopItem={(card) => {
                   const Icon = FEATURE_ICONS[card.id];
                   return (
-                    <article
-                      key={card.id}
-                      className="nx-card-interactive group p-5 flex flex-col justify-between h-full"
-                    >
+                    <article className="nx-card-interactive group p-5 flex flex-col justify-between h-full">
                       <div>
                         <div className="relative h-44 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-5">
                           <img
@@ -302,8 +302,72 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
                     </article>
                   );
-                })}
-              </ElasticCarousel>
+                }}
+                renderMobileItem={(card, _idx, ctx) => {
+                  const Icon = FEATURE_ICONS[card.id];
+                  return (
+                    <article className="nx-card-interactive group p-4 flex flex-col justify-between h-full shadow-[0_14px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_16px_34px_rgba(0,0,0,0.58)]">
+                      <div>
+                        <div className="relative h-40 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-4">
+                          <img
+                            src={card.imageUrl}
+                            alt={card.headline}
+                            draggable={false}
+                            className="w-full h-full object-cover pointer-events-none"
+                          />
+                          <div className="absolute top-2.5 left-2.5 nx-icon-tile nx-icon-tile--sm nx-icon-tile--dark !backdrop-blur-md">
+                            <Icon className="w-4 h-4 text-[#D4FF00]" />
+                          </div>
+                          {ctx.timerRing && (
+                            <div className="absolute top-2.5 right-2.5">{ctx.timerRing}</div>
+                          )}
+                        </div>
+
+                        <h3 className="nx-card-headline text-[20px]">{card.headline}</h3>
+                        <p className="nx-card-subhead mt-0.5">{card.subhead}</p>
+                        <p className="nx-card-body mt-2.5 line-clamp-4">{card.body}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-4">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (ctx.isDragging() || !ctx.isCenter) return;
+                            if (card.actionTarget === 'demo-retail') {
+                              onGoToLogin('contato@ferragensmarlene.com.br');
+                            } else if (card.actionTarget === 'demo-services') {
+                              onGoToLogin('contato@petshopamigofiel.com.br');
+                            } else if (card.actionTarget === 'planos') {
+                              document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+                            } else {
+                              document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' });
+                            }
+                          }}
+                          className="nx-btn-secondary nx-card-btn-label px-3 py-2.5 flex-1 text-[12.5px] whitespace-nowrap"
+                        >
+                          {card.secondaryCta}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (ctx.isDragging() || !ctx.isCenter) return;
+                            if (card.actionTarget === 'planos') {
+                              onGoToRegister();
+                            } else {
+                              onGoToInquiry();
+                            }
+                          }}
+                          className="nx-btn-primary nx-card-btn-label px-3 py-2.5 flex-1 text-[12.5px] whitespace-nowrap"
+                        >
+                          {card.primaryCta}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                }}
+              />
             </AnimatedContent>
 
             {/* Faixa de Destaques — Carrossel iOS elástico no mobile / 3 colunas no desktop */}

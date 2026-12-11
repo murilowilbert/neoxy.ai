@@ -25,6 +25,7 @@ import {
   X
 } from 'lucide-react';
 import NeoxyLogo from '../components/NeoxyLogo';
+import { applyBrowserChromeColor, THEME_CHROME_COLORS } from '../components/ThemeProvider';
 import { WhatsAppBrandIcon } from '../components/WhatsAppContactPickerPopover';
 import googleMapsLogo from '../assets/apps/google-maps.png';
 import wazeLogo from '../assets/apps/waze.png';
@@ -1337,6 +1338,20 @@ export const LinkHubCanvas: React.FC<{
   useEffect(() => {
     ensureLinkHubFontsLoaded(theme.typography);
   }, [theme.typography]);
+
+  // Sincroniza a cor da barra superior/inferior do Safari iOS e Chrome Android com o fundo do LinkHub público
+  useEffect(() => {
+    if (previewMode) return;
+    const chromeMode = theme.mode === 'light' ? 'light' : 'dark';
+    applyBrowserChromeColor(theme.bg, chromeMode);
+    return () => {
+      const isGlobalDark = document.documentElement.classList.contains('dark');
+      applyBrowserChromeColor(
+        isGlobalDark ? THEME_CHROME_COLORS.dark : THEME_CHROME_COLORS.light,
+        isGlobalDark ? 'dark' : 'light'
+      );
+    };
+  }, [previewMode, theme.bg, theme.mode]);
 
   const fonts = useMemo(() => {
     const baseBody = resolveLinkHubFontFamily(theme.typography?.body, 'ibm_plex_sans');

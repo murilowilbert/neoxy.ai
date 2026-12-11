@@ -247,11 +247,11 @@ const CardNav = ({
   const vars: Record<string, string> = {
     ...palette,
     '--cn-max': `${maxWidth}px`,
-    '--cn-bar': '64px',
-    '--cn-inset': '10px',
-    '--cn-gap': '10px',
-    '--cn-radius': '32px',
-    '--cn-open-radius': '28px',
+    '--cn-bar': narrow ? '56px' : '64px',
+    '--cn-inset': narrow ? '8px' : '10px',
+    '--cn-gap': narrow ? '7px' : '10px',
+    '--cn-radius': narrow ? '28px' : '32px',
+    '--cn-open-radius': narrow ? '24px' : '28px',
     '--cn-logo': '22px',
     '--cn-card': `${cardHeight}px`
   };
@@ -289,8 +289,10 @@ const CardNav = ({
       state.bar = parseFloat(getComputedStyle(panel).getPropertyValue('--cn-bar')) || 64;
       const pClamped = clamp(state.p, 0, 1.05);
       panel.style.height = `${state.bar + Math.max(0, state.p) * state.height}px`;
-      // Interpolação contínua e concêntrica do border-radius sincronizada com a mola (32px -> 28px)
-      const smoothRadius = 32 - clamp(pClamped, 0, 1) * 4;
+      // Interpolação contínua e concêntrica do border-radius sincronizada com a mola
+      const baseRadius = parseFloat(getComputedStyle(panel).getPropertyValue('--cn-radius')) || 32;
+      const openRadius = parseFloat(getComputedStyle(panel).getPropertyValue('--cn-open-radius')) || 28;
+      const smoothRadius = baseRadius - clamp(pClamped, 0, 1) * (baseRadius - openRadius);
       panel.style.borderRadius = `${smoothRadius.toFixed(2)}px`;
       const cards = cardRefs.current.filter((card): card is HTMLDivElement => card !== null);
       const count = cards.length;

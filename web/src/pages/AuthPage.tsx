@@ -235,10 +235,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const activeProfile = BUSINESS_PROFILES.find((p) => p.type === businessType) || BUSINESS_PROFILES[0];
 
   return (
-    <div className="min-h-screen md:h-screen md:overflow-hidden bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between px-4 py-3 sm:px-8 sm:py-5 transition-colors">
+    <div
+      className={`${
+        mode === 'login' ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh] overflow-y-auto'
+      } md:h-screen md:overflow-hidden bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between gap-3 sm:gap-4 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-5 transition-colors`}
+    >
       {/* Topo flutuante Apple Liquid Glass com Voltar e ThemeToggle alinhado concentricamente */}
       <div className="max-w-5xl w-full mx-auto shrink-0 animate-fade-down">
-        <div className="nx-liquid-glass rounded-full pl-5 pr-2 py-2 flex items-center justify-between">
+        <div className="nx-liquid-glass rounded-full pl-4 sm:pl-5 pr-2 py-1.5 sm:py-2 flex items-center justify-between">
           <button
             onClick={onBackToLanding}
             className="inline-flex items-center gap-2 text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
@@ -253,11 +257,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         </div>
       </div>
 
-      {/* Cartão Centralizado Amplo em 2 Colunas (Tela Única Sem Rolagem) */}
-      <div className="max-w-5xl w-full mx-auto my-auto animate-fade-up">
+      {/* Cartão Centralizado Amplo em 2 Colunas (Tela Única Sem Rolagem no Desktop e Mobile) */}
+      <div className="max-w-5xl w-full mx-auto my-auto min-h-0 animate-fade-up">
         <div className="bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 md:h-[580px]">
-          {/* COLUNA ESQUERDA: Carrossel de Imagens / Promoções gerenciado pelo Admin */}
-          <div className="md:col-span-6 relative min-h-[240px] md:h-full bg-[#070708] overflow-hidden flex flex-col justify-between">
+          {/* COLUNA ESQUERDA: Carrossel de Imagens / Promoções gerenciado pelo Admin (oculto no mobile para tela única sem scroll) */}
+          <div className="hidden md:flex md:col-span-6 relative md:h-full bg-[#070708] overflow-hidden flex-col justify-between">
             {slides.map((slide, idx) => (
               <div
                 key={slide.id}
@@ -352,10 +356,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </div>
 
           {/* COLUNA DIREITA: Formulário de Login ou Cadastro em 2 Etapas (2x2 Quadrados) */}
-          <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between overflow-y-auto">
+          <div className="md:col-span-6 p-5 sm:p-8 flex flex-col justify-between overflow-y-auto">
             <div>
+              {/* Identidade NEO compacta no mobile (substitui o banner alto para manter tela única fixa) */}
+              <div className="flex md:hidden items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--nx-border)]">
+                <NeoxyLogo variant="lockup" height={17} />
+                <span className="text-[10.5px] font-medium text-[var(--nx-muted)] truncate">
+                  Sistema Operacional de Atendimento
+                </span>
+              </div>
+
               {/* Cabeçalho com Abas Entrar | Criar conta */}
-              <div className="flex items-center justify-between gap-3 mb-5 pb-4 border-b border-[var(--nx-border)]">
+              <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5 pb-3.5 sm:pb-4 border-b border-[var(--nx-border)]">
                 <div>
                   <h1 className="text-xl font-bold text-[var(--nx-text)] leading-tight">
                     {mode === 'login'
@@ -729,7 +741,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
             {/* Rodapé da coluna direita: Atalhos minimalistas (somente ícones) */}
             {mode === 'login' && (
-              <div className="mt-5 pt-4 border-t border-[var(--nx-border)]">
+              <div className="mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-[var(--nx-border)]">
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                   <span className="text-[11px] font-medium text-[var(--nx-muted)]">
                     Acesso rápido de demonstração

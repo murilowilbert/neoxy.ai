@@ -4,6 +4,9 @@
 
 html {
   scrollbar-gutter: stable;
+  background-color: var(--nx-bg);
+  color-scheme: light;
+  min-height: 100%;
 }
 
 @media (max-width: 639px) {
@@ -145,6 +148,7 @@ html {
 }
 
 :root.dark {
+  color-scheme: dark;
   /* Paleta NEO — Preto Absoluto & Carbono (zero azul escuro) + NEO Volt */
   --nx-bg: #050506;
   --nx-surface: #0E0E10;
@@ -191,9 +195,14 @@ html {
     font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
     background-color: var(--nx-bg);
     color: var(--nx-text);
+    min-height: 100dvh;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  #root {
+    min-height: 100dvh;
   }
 
   h1, h2, h3 {

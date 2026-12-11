@@ -1,7 +1,7 @@
 ---
 title: Design System & Diretrizes de UI/UX — Neoxy.ai
 tags: [architecture, design-system, uiux, mobile, neo, icons]
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 # 🎨 Design System & Diretrizes de UI/UX — Neoxy.ai (NEO)
@@ -55,9 +55,12 @@ Regra obrigatória em **todas** as páginas do Dashboard (`DashboardPage.tsx`, `
 
 ### 3.2 Pilares Mobile-First
 1. **Alcance e Toque:** dock inferior fixo para o polegar, alvos ≥ `44px`, botões de ação de card em 1 linha limpa (ex: `Enviar` na Agenda).
-2. **Navegação Simples:** menus enxutos (sem itens ociosos como `Retornos`, `Radar de Follow-up`, `Respostas & Gatilhos` ou dropdown redundante na sidebar).
-3. **Leitura e Hierarquia:** bottom sheets nativos (`rounded-t-[28px]`) para filtros, ordenação e Date/Time pickers.
-4. **Agilidade e Feedback:** micro-feedback `active:scale-[0.98]`, skeletons dedicados e brilho de spotlight suave (`.nx-spotlight-card`).
+2. **Navegação Simples:** menus enxutos (sem itens ociosos como `Retornos`, `Radar de Follow-up`, `Respostas & Gatilhos` ou dropdown redundante na sidebar). Na Landing Page mobile (`CardNav` em `[data-narrow]`), as descrições dos grupos são ocultadas e o espaçamento é compactado (`--cn-bar: 56px`, `--cn-gap: 7px`) para que **todos os 3 grupos e 9 links caibam em 1 única tela sem scroll**.
+3. **Tela de Login Fixa (`100dvh`) sem Scroll:** em `AuthPage.tsx`, no mobile (`< md`), o banner fotográfico alto fica restrito ao desktop (`hidden md:flex`), substituído por um cabeçalho compacto com lockup NEO dentro do card, com margem respirando (`gap-3`) abaixo da barra flutuante e `h-[100dvh] overflow-hidden` no modo `login` para enquadrar formulário + atalhos de demonstração em tela única.
+4. **Barras Nativas iOS Safari / Android Chrome (`theme-color` Dinâmico):** `web/index.html` declara `viewport-fit=cover`, `<meta name="theme-color">` e `apple-mobile-web-app-status-bar-style="black-translucent"`. `ThemeProvider.tsx` (`applyBrowserChromeColor`) sincroniza dinamicamente `<meta name="theme-color">`, `html/body background-color` e `color-scheme` (`#050506` no escuro / `#F6F6F4` no claro) em `useLayoutEffect`, e `PublicLinkHubPage.tsx` replica a cor exata `theme.bg` de cada cliente para eliminar barras brancas no topo, rodapé e overscroll do iPhone.
+5. **Carrossel Deck 3D em Loop (`DeckLoopCarousel.tsx`):** adotado na seção de Soluções Digitais da Landing Page mobile (`< md`) seguindo o mesmo padrão visual e físico do agregador (`BentoDeckLoopCarousel`): 3 cards visíveis em profundidade (`w-[82%]`, laterais `scale: 0.87`, `x: ±17.5%` alinhados às margens), loop infinito, swipe horizontal suave via `motion/react` e timer circular 60fps no canto superior direito do card ativo.
+6. **Leitura e Hierarquia:** bottom sheets nativos (`rounded-t-[28px]`) para filtros, ordenação e Date/Time pickers.
+7. **Agilidade e Feedback:** micro-feedback `active:scale-[0.98]`, skeletons dedicados e brilho de spotlight suave (`.nx-spotlight-card`).
 
 ### 3.3 Modais em 2 Colunas com Palco Grande de Mídia (`MediaFieldBox variant="stage"`)
 - Aplicado nos modais de **Serviços** e **Produtos** (`.nx-modal-main--2col`, `max-width: 920px`):
