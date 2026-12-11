@@ -5,12 +5,12 @@ WORKDIR /app
 # Dependências de sistema necessárias para Prisma + OpenSSL
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
-# Instala dependências do backend e do frontend
+# Instala dependências do backend e do frontend (incluindo Vite/Prisma CLI mesmo com NODE_ENV=production no build)
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --include=dev
 
 COPY web/package*.json ./web/
-RUN npm --prefix web ci
+RUN npm --prefix web ci --include=dev
 
 # Copia todo o projeto e compila o frontend React/Vite
 COPY . .
