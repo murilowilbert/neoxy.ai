@@ -1584,7 +1584,7 @@ export const LinkHubCanvas: React.FC<{
         )}
 
         <div className="space-y-3.5">
-          {visibleBlocks.map((block) => {
+          {visibleBlocks.map((block, blockIndex) => {
             const ov = block.styleOverride || {};
             const isFocusedBlock = previewMode && Boolean(activeBlockId && activeBlockId === block.id);
             const focusRingClass = isFocusedBlock
@@ -2255,7 +2255,7 @@ export const LinkHubCanvas: React.FC<{
                         onClick={() => handleActionItemClick(item)}
                         className={`${
                           isAccent ? 'nx-linkhub-lit nx-linkhub-lit--accent' : litSurfaceClass
-                        } w-full min-h-[58px] px-4 py-3.5 rounded-[16px] flex items-center justify-between gap-3.5 text-left transition-transform active:scale-[0.985]`}
+                        } w-full min-h-[66px] px-4 py-3.5 rounded-[16px] flex items-center justify-between gap-3.5 text-left transition-transform active:scale-[0.985]`}
                         style={
                           isAccent
                             ? {
@@ -2318,11 +2318,17 @@ export const LinkHubCanvas: React.FC<{
               );
             }
 
-            // 6. ACORDEÃO DE HORÁRIOS DE FUNCIONAMENTO (ícone Clock 20px alinhado aos botões acima!)
+            // 6. ACORDEÃO DE HORÁRIOS DE FUNCIONAMENTO (mesma altura, padding, margem e fonte dos botões de ação!)
             if (block.type === 'hours_accordion' && Array.isArray(block.rows)) {
               const isOpen = openHoursId === block.id;
+              const prevBlock = blockIndex > 0 ? visibleBlocks[blockIndex - 1] : null;
+              const tightTopMargin = prevBlock?.type === 'action_links' ? '!mt-2.5' : '';
               return (
-                <section key={block.id} data-block-id={block.id} className={`px-3.5 ${focusRingClass}`}>
+                <section
+                  key={block.id}
+                  data-block-id={block.id}
+                  className={`px-3.5 ${tightTopMargin} ${focusRingClass}`}
+                >
                   <div
                     className={`${litSurfaceClass} rounded-[16px] overflow-hidden`}
                     style={{
@@ -2334,17 +2340,18 @@ export const LinkHubCanvas: React.FC<{
                     <button
                       type="button"
                       onClick={() => setOpenHoursId(isOpen ? null : block.id)}
-                      className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between text-[13.5px] font-bold"
+                      className="w-full min-h-[66px] px-4 py-3.5 flex items-center justify-between gap-3.5 text-left text-[13.5px] font-bold leading-snug transition-transform active:scale-[0.985]"
                     >
-                      <span className="inline-flex items-center gap-3.5">
+                      <span className="inline-flex items-center gap-3.5 min-w-0">
                         <span className="w-5 h-5 flex items-center justify-center shrink-0">
                           <Clock className="w-5 h-5" style={{ color: blockAccent }} />
                         </span>
-                        <span>{block.title || 'Horários de funcionamento'}</span>
+                        <span className="truncate" style={{ fontFamily: fonts.buttonLabel }}>
+                          {block.title || 'Horários de funcionamento'}
+                        </span>
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                        style={{ color: theme.muted }}
+                        className={`w-4 h-4 shrink-0 opacity-75 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                       />
                     </button>
                     {isOpen && (

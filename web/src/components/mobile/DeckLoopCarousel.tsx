@@ -33,8 +33,8 @@ export function DeckLoopCarousel<T>({
   renderDesktopItem,
   renderMobileItem,
   desktopClassName = 'grid-cols-1 md:grid-cols-3 gap-6',
-  cardHeightClass = 'h-[418px]',
-  stageHeightClass = 'h-[446px]',
+  cardHeightClass = 'h-[416px]',
+  stageHeightClass = 'h-[462px]',
   autoPlayMs = 5200,
   ariaLabel = 'Carrossel de destaques',
   testId = 'deck-loop-carousel'
@@ -111,9 +111,9 @@ export function DeckLoopCarousel<T>({
       </div>
 
       {/* Mobile (< md): Deck 3D em loop com 3 cards visíveis, arraste fluido e timer circular */}
-      <div className="md:hidden space-y-2 overflow-x-clip">
+      <div className="md:hidden space-y-1.5 overflow-visible">
         <div
-          className={`relative w-full ${stageHeightClass} -my-2 py-3 flex items-center justify-center overflow-visible touch-pan-y select-none`}
+          className={`relative w-full ${stageHeightClass} py-5 flex items-center justify-center overflow-visible touch-pan-y select-none`}
           onMouseEnter={() => {
             pausedRef.current = true;
           }}
@@ -134,15 +134,15 @@ export function DeckLoopCarousel<T>({
             const isCenter = slot === 'center';
             const isSide = slot === 'prev' || slot === 'next';
 
-            // Alinhamento exato com a largura do container: w=82%, scale=0.87 -> x=±17.5% encosta em 0% e 100%
+            // Alinhamento exato com a largura do container: w=86%, scale=0.88 -> x=±14.2% encosta em 0% e 100%
             const animateState =
               slot === 'center'
                 ? { x: '0%', scale: 1, opacity: 1, filter: 'brightness(1)' }
                 : slot === 'prev'
-                ? { x: '-17.5%', scale: 0.87, opacity: 0.92, filter: 'brightness(0.84)' }
+                ? { x: '-14.2%', scale: 0.88, opacity: 0.98, filter: 'brightness(0.96)' }
                 : slot === 'next'
-                ? { x: '17.5%', scale: 0.87, opacity: 0.92, filter: 'brightness(0.84)' }
-                : { x: '0%', scale: 0.74, opacity: 0, filter: 'brightness(0.7)' };
+                ? { x: '14.2%', scale: 0.88, opacity: 0.98, filter: 'brightness(0.96)' }
+                : { x: '0%', scale: 0.78, opacity: 0, filter: 'brightness(0.92)' };
 
             const timerRing =
               isCenter && count > 1 ? (
@@ -217,7 +217,7 @@ export function DeckLoopCarousel<T>({
                   pointerEvents: slot === 'hidden' ? 'none' : 'auto'
                 }}
                 data-deck-slot={slot}
-                className={`absolute w-[82%] ${cardHeightClass} ${
+                className={`absolute w-[86%] ${cardHeightClass} ${
                   isCenter ? 'cursor-grab active:cursor-grabbing' : isSide ? 'cursor-pointer' : ''
                 }`}
               >

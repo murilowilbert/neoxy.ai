@@ -131,10 +131,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <main className="flex-1">
         {/* Hero Aberto e Arejado com Texto Neon Rotativo + DriftWall 3D Ampliado com Legenda em Profundidade */}
         <section className="relative pt-24 sm:pt-28 pb-16 sm:pb-24">
+          {/* Aura NEO Volt com máscara suave no topo para fundir sem corte com a barra do Safari iOS */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-24 right-[-10%] w-[560px] h-[560px] rounded-full blur-3xl opacity-70"
-            style={{ background: 'var(--nx-volt-aura)' }}
+            className="pointer-events-none absolute top-0 right-[-12%] w-[640px] h-[640px] rounded-full blur-3xl opacity-70"
+            style={{
+              background: 'var(--nx-volt-aura)',
+              WebkitMaskImage:
+                'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.08) 12%, rgba(0, 0, 0, 0.38) 28%, #000 56%)',
+              maskImage:
+                'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.08) 12%, rgba(0, 0, 0, 0.38) 28%, #000 56%)'
+            }}
           />
 
           <div className="relative max-w-[1260px] mx-auto w-full px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-6 items-center">
@@ -243,7 +250,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 getKey={(card) => card.id}
                 desktopClassName="grid-cols-1 md:grid-cols-3 gap-6"
                 cardHeightClass="h-[416px]"
-                stageHeightClass="h-[444px]"
+                stageHeightClass="h-[462px]"
                 autoPlayMs={5400}
                 testId="landing-features-carousel"
                 ariaLabel="Soluções digitais NEO"
@@ -304,9 +311,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   );
                 }}
                 renderMobileItem={(card, _idx, ctx) => {
-                  const Icon = FEATURE_ICONS[card.id];
                   return (
-                    <article className="nx-card-interactive group p-4 flex flex-col justify-between h-full shadow-[0_14px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_16px_34px_rgba(0,0,0,0.58)]">
+                    <article
+                      className={`nx-card-interactive group p-4 flex flex-col justify-between h-full transition-shadow duration-300 ${
+                        ctx.isCenter
+                          ? 'shadow-[0_12px_28px_rgba(0,0,0,0.09)] dark:shadow-[0_16px_32px_rgba(0,0,0,0.48)]'
+                          : 'shadow-[0_4px_12px_rgba(0,0,0,0.04)] dark:shadow-[0_6px_14px_rgba(0,0,0,0.26)]'
+                      }`}
+                    >
                       <div>
                         <div className="relative h-40 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-4">
                           <img
@@ -315,17 +327,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             draggable={false}
                             className="w-full h-full object-cover pointer-events-none"
                           />
-                          <div className="absolute top-2.5 left-2.5 nx-icon-tile nx-icon-tile--sm nx-icon-tile--dark !backdrop-blur-md">
-                            <Icon className="w-4 h-4 text-[#D4FF00]" />
-                          </div>
                           {ctx.timerRing && (
                             <div className="absolute top-2.5 right-2.5">{ctx.timerRing}</div>
                           )}
                         </div>
 
                         <h3 className="nx-card-headline text-[20px]">{card.headline}</h3>
-                        <p className="nx-card-subhead mt-0.5">{card.subhead}</p>
-                        <p className="nx-card-body mt-2.5 line-clamp-4">{card.body}</p>
+                        <p className="nx-card-subhead mt-0.5 text-[14.5px]">{card.subhead}</p>
+                        <p className="nx-card-body mt-2.5 text-[13.5px] line-clamp-4">{card.body}</p>
                       </div>
 
                       <div className="flex items-center gap-2 pt-4">
@@ -344,7 +353,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' });
                             }
                           }}
-                          className="nx-btn-secondary nx-card-btn-label px-3 py-2.5 flex-1 text-[12.5px] whitespace-nowrap"
+                          className="nx-btn-secondary shrink-0 px-3.5 py-2.5 text-[12.5px] font-semibold leading-tight whitespace-nowrap"
                         >
                           {card.secondaryCta}
                         </button>
@@ -359,9 +368,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               onGoToInquiry();
                             }
                           }}
-                          className="nx-btn-primary nx-card-btn-label px-3 py-2.5 flex-1 text-[12.5px] whitespace-nowrap"
+                          className="nx-btn-primary flex-1 min-w-0 px-3 py-2.5 text-[12.5px] font-semibold leading-tight"
                         >
-                          {card.primaryCta}
+                          <span className="truncate">{card.primaryCta}</span>
                         </button>
                       </div>
                     </article>

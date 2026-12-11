@@ -840,9 +840,21 @@ html {
 }
 
 .nx-card-btn-label {
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1.25;
   font-weight: 600;
+}
+
+@media (min-width: 640px) {
+  .nx-card-btn-label {
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .nx-card-btn-label {
+    font-size: 15.5px;
+  }
 }
 
 /* ─── Inputs com Floating Labels (Padrão Neoxy Industrial) ────────── */
