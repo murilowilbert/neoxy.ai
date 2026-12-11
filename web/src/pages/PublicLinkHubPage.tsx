@@ -2121,7 +2121,7 @@ export const LinkHubCanvas: React.FC<{
                   className={`relative px-3.5 ${focusRingClass}`}
                 >
                   <div
-                    className={`${litSurfaceClass} relative rounded-[22px] overflow-visible`}
+                    className={`${litSurfaceClass} relative rounded-[24px] overflow-visible`}
                     style={{
                       backgroundColor: blockSurface,
                       color: blockText,
@@ -2147,14 +2147,14 @@ export const LinkHubCanvas: React.FC<{
                       </span>
                     </div>
 
-                    {/* Trilha horizontal que rompe as bordas laterais do card base (full-bleed até a borda da tela) */}
-                    <div className="-mx-3.5 px-7 py-3.5 flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-pl-7">
+                    {/* Trilha horizontal rompendo bordas com raio concêntrico exato (24px - 12px = 12px) e 3º card visível */}
+                    <div className="-mx-3.5 pl-[26px] pr-6 py-3 flex gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-pl-[26px]">
                       {block.items.map((item: any, idx: number) => (
                         <button
                           key={item.id || idx}
                           type="button"
                           onClick={() => handleBlockClick(item.id || `${block.id}-${idx}`, item.title, item.url)}
-                          className="w-[188px] shrink-0 snap-start rounded-[16px] overflow-hidden flex flex-col text-left transition-transform duration-150 active:scale-[0.98]"
+                          className="w-[152px] sm:w-[162px] shrink-0 snap-start rounded-[12px] overflow-hidden flex flex-col text-left transition-transform duration-150 active:scale-[0.98]"
                           style={{
                             backgroundColor: cardBg,
                             color: blockText,
@@ -2165,7 +2165,7 @@ export const LinkHubCanvas: React.FC<{
                           }}
                         >
                           {/* Foto ampla ocupando todo o topo do card + selo recortado no canto inferior direito */}
-                          <div className="relative h-[156px] w-full overflow-hidden">
+                          <div className="relative h-[132px] w-full overflow-hidden">
                             {item.imageUrl ? (
                               <img
                                 src={item.imageUrl}
