@@ -73,6 +73,9 @@ function isCustomDomainHost(): boolean {
   if (
     host === 'localhost' ||
     host === '127.0.0.1' ||
+    host === 'useneo.tech' ||
+    host === 'www.useneo.tech' ||
+    host.endsWith('.useneo.tech') ||
     host === 'neoxy.ai' ||
     host === 'www.neoxy.ai' ||
     host.endsWith('.neoxy.ai') ||

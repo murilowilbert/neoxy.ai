@@ -1671,13 +1671,16 @@ export const LinkHubCanvas: React.FC<{
     const isInternalHost =
       host === 'localhost' ||
       host === '127.0.0.1' ||
+      host === 'useneo.tech' ||
+      host === 'www.useneo.tech' ||
+      host.endsWith('.useneo.tech') ||
       host === 'neoxy.ai' ||
       host === 'www.neoxy.ai' ||
       host.endsWith('.neoxy.ai') ||
       host.endsWith('.vercel.app') ||
       host.endsWith('.railway.app') ||
       host.endsWith('.onrender.com');
-    return isInternalHost ? '/?landing=1' : 'https://neoxy.ai/?landing=1';
+    return isInternalHost ? '/?landing=1' : 'https://useneo.tech/?landing=1';
   }, []);
 
   return (

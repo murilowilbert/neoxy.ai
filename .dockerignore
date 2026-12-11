@@ -1,0 +1,10 @@
+node_modules
+web/node_modules
+.git
+.env
+*.db
+*.db-journal
+uploads
+_ref_medpet
+obsidian
+neoxy.ai
