@@ -460,6 +460,174 @@ const BentoSpringCarousel: React.FC<{
 };
 
 /**
+ * Carrossel Horizontal de Ofertas com Física Elástica (resistência spring nas bordas)
+ * e cards rompendo as laterais do container base com raios concêntricos (24px / 12px).
+ */
+const OffersSpringCarousel: React.FC<{
+  items: any[];
+  blockId: string;
+  isLightTheme: boolean;
+  cardBg: string;
+  blockText: string;
+  blockAccent: string;
+  borderColor: string;
+  surfaceAlt: string;
+  mutedColor: string;
+  cardTitleFont?: string;
+  onItemClick: (id: string, title: string, url?: string) => void;
+  onManualSwipe?: () => void;
+}> = ({
+  items,
+  blockId,
+  isLightTheme,
+  cardBg,
+  blockText,
+  blockAccent,
+  borderColor,
+  surfaceAlt,
+  mutedColor,
+  cardTitleFont,
+  onItemClick,
+  onManualSwipe
+}) => {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+  const x = useMotionValue(0);
+  const [maxDrag, setMaxDrag] = useState(0);
+
+  useEffect(() => {
+    function measure() {
+      if (!viewportRef.current || !trackRef.current) return;
+      const overflow = Math.max(
+        0,
+        trackRef.current.scrollWidth - viewportRef.current.clientWidth
+      );
+      setMaxDrag(overflow);
+      if (x.get() < -overflow) {
+        x.set(-overflow);
+      }
+    }
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (viewportRef.current) ro.observe(viewportRef.current);
+    if (trackRef.current) ro.observe(trackRef.current);
+    return () => ro.disconnect();
+  }, [items.length, x]);
+
+  return (
+    <div
+      ref={viewportRef}
+      className="-mx-3.5 py-3 overflow-x-clip overflow-y-visible cursor-grab active:cursor-grabbing touch-pan-y"
+    >
+      <motion.div
+        ref={trackRef}
+        drag="x"
+        style={{ x }}
+        dragConstraints={{ left: -maxDrag, right: 0 }}
+        dragElastic={0.28}
+        dragMomentum={true}
+        dragTransition={{
+          bounceStiffness: 320,
+          bounceDamping: 26,
+          power: 0.24,
+          timeConstant: 190
+        }}
+        onDragStart={() => {
+          draggingRef.current = true;
+        }}
+        onDragEnd={() => {
+          onManualSwipe?.();
+          window.setTimeout(() => {
+            draggingRef.current = false;
+          }, 80);
+        }}
+        className="flex items-stretch gap-2.5 w-max pl-[26px] pr-6 select-none"
+      >
+        {items.map((item: any, idx: number) => (
+          <button
+            key={item.id || idx}
+            type="button"
+            onClick={() => {
+              if (draggingRef.current) return;
+              onItemClick(item.id || `${blockId}-${idx}`, item.title, item.url);
+            }}
+            className="w-[152px] sm:w-[162px] shrink-0 rounded-[12px] overflow-hidden flex flex-col text-left transition-transform duration-150 active:scale-[0.98] select-none"
+            style={{
+              backgroundColor: cardBg,
+              color: blockText,
+              border: `1px solid ${borderColor}`,
+              boxShadow: isLightTheme
+                ? '0 8px 20px rgba(15, 36, 71, 0.08)'
+                : '0 10px 24px rgba(0, 0, 0, 0.36)'
+            }}
+          >
+            {/* Foto ampla ocupando todo o topo do card + selo recortado no canto inferior direito */}
+            <div className="relative h-[132px] w-full overflow-hidden">
+              {item.imageUrl ? (
+                <img
+                  src={item.imageUrl}
+                  alt={item.title || ''}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  style={buildFramedImageStyle(item)}
+                  className="w-full h-full object-cover pointer-events-none"
+                />
+              ) : (
+                <div
+                  className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
+                  style={{ backgroundColor: surfaceAlt, color: mutedColor }}
+                >
+                  Sem foto
+                </div>
+              )}
+
+              {/* Selo esculpido com curva no canto inferior direito */}
+              {item.badgeValue && (
+                <div
+                  className="absolute bottom-0 right-0 pl-2.5 pr-2.5 py-1 rounded-tl-[14px] flex items-center gap-1.5 shadow-sm"
+                  style={{
+                    backgroundColor: isLightTheme ? '#0F172A' : '#0B0908',
+                    color: '#FFFFFF'
+                  }}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: blockAccent }}
+                  />
+                  <span className="text-[11.5px] font-extrabold tracking-tight tabular-data leading-none">
+                    {item.badgeValue}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Título da oferta + prova social discreta */}
+            <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+              <div
+                className="text-[12.5px] font-bold leading-snug line-clamp-2"
+                style={cardTitleFont ? { fontFamily: cardTitleFont } : undefined}
+              >
+                {item.title}
+              </div>
+              {item.footerText && (
+                <div
+                  className="text-[10.5px] font-medium truncate"
+                  style={{ color: mutedColor }}
+                >
+                  {item.footerText}
+                </div>
+              )}
+            </div>
+          </button>
+        ))}
+      </motion.div>
+    </div>
+  );
+};
+
+/**
  * Carrossel 3D em Profundidade (Deck em Loop Infinito) — exibe sempre no máximo 3 cards
  * (anterior à esquerda, ativo no centro em destaque, próximo à direita), com swipe suave
  * e timer circular minimalista no canto superior direito que avança automaticamente ao completar.
@@ -2147,83 +2315,23 @@ export const LinkHubCanvas: React.FC<{
                       </span>
                     </div>
 
-                    {/* Trilha horizontal rompendo bordas com raio concêntrico exato (24px - 12px = 12px) e 3º card visível */}
-                    <div className="-mx-3.5 pl-[26px] pr-6 py-3 flex gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-pl-[26px]">
-                      {block.items.map((item: any, idx: number) => (
-                        <button
-                          key={item.id || idx}
-                          type="button"
-                          onClick={() => handleBlockClick(item.id || `${block.id}-${idx}`, item.title, item.url)}
-                          className="w-[152px] sm:w-[162px] shrink-0 snap-start rounded-[12px] overflow-hidden flex flex-col text-left transition-transform duration-150 active:scale-[0.98]"
-                          style={{
-                            backgroundColor: cardBg,
-                            color: blockText,
-                            border: `1px solid ${theme.border}`,
-                            boxShadow: isLightTheme
-                              ? '0 8px 20px rgba(15, 36, 71, 0.08)'
-                              : '0 10px 24px rgba(0, 0, 0, 0.36)'
-                          }}
-                        >
-                          {/* Foto ampla ocupando todo o topo do card + selo recortado no canto inferior direito */}
-                          <div className="relative h-[132px] w-full overflow-hidden">
-                            {item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt={item.title || ''}
-                                loading="lazy"
-                                decoding="async"
-                                style={buildFramedImageStyle(item)}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div
-                                className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
-                                style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
-                              >
-                                Sem foto
-                              </div>
-                            )}
-
-                            {/* Selo esculpido com curva no canto inferior direito */}
-                            {item.badgeValue && (
-                              <div
-                                className="absolute bottom-0 right-0 pl-2.5 pr-2.5 py-1 rounded-tl-[14px] flex items-center gap-1.5 shadow-sm"
-                                style={{
-                                  backgroundColor: isLightTheme ? '#0F172A' : '#0B0908',
-                                  color: '#FFFFFF'
-                                }}
-                              >
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: blockAccent }}
-                                />
-                                <span className="text-[11.5px] font-extrabold tracking-tight tabular-data leading-none">
-                                  {item.badgeValue}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Título da oferta + prova social discreta */}
-                          <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
-                            <div
-                              className="text-[12.5px] font-bold leading-snug line-clamp-2"
-                              style={{ fontFamily: fonts.cardTitle }}
-                            >
-                              {item.title}
-                            </div>
-                            {item.footerText && (
-                              <div
-                                className="text-[10.5px] font-medium truncate"
-                                style={{ color: theme.muted }}
-                              >
-                                {item.footerText}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
+                    {/* Trilha horizontal com física elástica (resistência spring nas bordas) e 3º card visível */}
+                    <OffersSpringCarousel
+                      items={block.items}
+                      blockId={block.id}
+                      isLightTheme={isLightTheme}
+                      cardBg={cardBg}
+                      blockText={blockText}
+                      blockAccent={blockAccent}
+                      borderColor={theme.border}
+                      surfaceAlt={theme.surfaceAlt}
+                      mutedColor={theme.muted}
+                      cardTitleFont={fonts.cardTitle}
+                      onItemClick={handleBlockClick}
+                      onManualSwipe={() =>
+                        handleSlideSwipe(block.id, block.sectionTitle || 'Carrossel de Ofertas')
+                      }
+                    />
                   </div>
                 </section>
               );
