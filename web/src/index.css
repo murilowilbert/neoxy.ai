@@ -845,6 +845,52 @@ html {
   font-weight: 600;
 }
 
+/* Marquee duplo mobile-first (100% CSS compositor, zero loop JS, economia de bateria) */
+@keyframes nx-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes nx-marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nx-marquee-track {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+  will-change: transform;
+}
+
+.nx-marquee-track--left {
+  animation: nx-marquee-left 34s linear infinite;
+}
+
+.nx-marquee-track--right {
+  animation: nx-marquee-right 38s linear infinite;
+}
+
+.nx-marquee-track:hover,
+.nx-marquee-track:active {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-marquee-track--left,
+  .nx-marquee-track--right {
+    animation: none;
+  }
+}
+
 @media (min-width: 640px) {
   .nx-card-btn-label {
     font-size: 14.5px;

@@ -40,7 +40,9 @@ export function DeckLoopCarousel<T>({
   testId = 'deck-loop-carousel'
 }: DeckLoopCarouselProps<T>) {
   const count = items.length;
+  const rootRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [isVisible, setIsVisible] = useState(false);
   const pausedRef = useRef(false);
   const draggingRef = useRef(false);
   const elapsedRef = useRef(0);
@@ -53,9 +55,23 @@ export function DeckLoopCarousel<T>({
     if (activeIdx >= count && count > 0) setActiveIdx(0);
   }, [count, activeIdx]);
 
+  // Pausa o loop rAF automaticamente quando o carrossel está fora da tela (economiza bateria no mobile)
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsVisible(entries.some((e) => e.isIntersecting));
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // Timer circular contínuo 60fps via rAF mutando apenas o strokeDashoffset (zero re-renders)
   useEffect(() => {
-    if (count <= 1) return;
+    if (count <= 1 || !isVisible) return;
     elapsedRef.current = 0;
     if (ringRef.current) {
       ringRef.current.style.strokeDashoffset = String(ringCircumference);
@@ -68,7 +84,7 @@ export function DeckLoopCarousel<T>({
       const dt = Math.min(100, now - lastTs);
       lastTs = now;
 
-      if (!pausedRef.current) {
+      if (!pausedRef.current && !document.hidden) {
         elapsedRef.current += dt;
         const progress = Math.min(1, elapsedRef.current / autoPlayMs);
         if (ringRef.current) {
@@ -86,7 +102,7 @@ export function DeckLoopCarousel<T>({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeIdx, count, autoPlayMs, ringCircumference]);
+  }, [activeIdx, count, autoPlayMs, ringCircumference, isVisible]);
 
   if (count === 0) return null;
 
@@ -102,7 +118,7 @@ export function DeckLoopCarousel<T>({
   }
 
   return (
-    <div className="relative z-0 isolate" data-testid={testId} aria-label={ariaLabel}>
+    <div ref={rootRef} className="relative z-0 isolate" data-testid={testId} aria-label={ariaLabel}>
       {/* Desktop (md+): grade original preservada intacta */}
       <div className={`hidden md:grid ${desktopClassName}`}>
         {items.map((item, idx) => (

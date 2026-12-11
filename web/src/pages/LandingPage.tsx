@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Globe,
@@ -28,6 +28,7 @@ import PhoneScrollStorySection from '../components/landing/PhoneScrollStorySecti
 import CommunityContactSection from '../components/landing/CommunityContactSection';
 import ElasticCarousel from '../components/mobile/ElasticCarousel';
 import DeckLoopCarousel from '../components/mobile/DeckLoopCarousel';
+import MobileHeroShowcase from '../components/mobile/MobileHeroShowcase';
 
 interface LandingPageProps {
   onGoToLogin: (prefillEmail?: string) => void;
@@ -55,6 +56,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const { theme } = useTheme();
   const { lang } = useLanguage();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [isDesktopLg, setIsDesktopLg] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1024
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    const mqLg = window.matchMedia('(min-width: 1024px)');
+    const mqMob = window.matchMedia('(max-width: 767px)');
+    const sync = () => {
+      setIsDesktopLg(mqLg.matches);
+      setIsMobileViewport(mqMob.matches);
+    };
+    sync();
+    mqLg.addEventListener('change', sync);
+    mqMob.addEventListener('change', sync);
+    return () => {
+      mqLg.removeEventListener('change', sync);
+      mqMob.removeEventListener('change', sync);
+    };
+  }, []);
 
   const copy = LANDING_COPY[lang];
 
@@ -202,31 +225,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               duration={0.65}
               className="lg:col-span-7 relative lg:-mt-8 z-10"
             >
-              {/* Bleed horizontal generoso (-mx-14 / px-14) para que o mask-image vertical nunca corte sombras nem cantos no hover 3D */}
-              <div className="relative h-[300px] sm:h-[480px] lg:h-[600px] w-full lg:-mx-14 lg:w-[calc(100%+7rem)] overflow-clip lg:overflow-x-visible lg:overflow-y-clip">
-                <DriftWall
-                  items={copy.wallItems}
-                  columns={3}
-                  tileWidth={204}
-                  tileHeight={144}
-                  gap={16}
-                  radius={16}
-                  tilt={9}
-                  turn={-6}
-                  perspective={1250}
-                  depth={46}
-                  speed={28}
-                  direction="up"
-                  variance={0.42}
-                  parallax={0.46}
-                  lift={92}
-                  hoverScale={1.22}
-                  fade={0.58}
-                  dim={theme === 'dark' ? 0.72 : 0.90}
-                  overlayColor={theme === 'dark' ? '#050506' : '#FFFFFF'}
-                  style={{ paddingInline: '72px' }}
-                />
-              </div>
+              {isDesktopLg ? (
+                /* Desktop (lg+): DriftWall 3D com bleed horizontal generoso */
+                <div className="relative h-[600px] -mx-14 w-[calc(100%+7rem)] overflow-x-visible overflow-y-clip">
+                  <DriftWall
+                    items={copy.wallItems}
+                    columns={3}
+                    tileWidth={204}
+                    tileHeight={144}
+                    gap={16}
+                    radius={16}
+                    tilt={9}
+                    turn={-6}
+                    perspective={1250}
+                    depth={46}
+                    speed={28}
+                    direction="up"
+                    variance={0.42}
+                    parallax={0.46}
+                    lift={92}
+                    hoverScale={1.22}
+                    fade={0.58}
+                    dim={theme === 'dark' ? 0.72 : 0.90}
+                    overlayColor={theme === 'dark' ? '#050506' : '#FFFFFF'}
+                    style={{ paddingInline: '72px' }}
+                  />
+                </div>
+              ) : (
+                /* Mobile / Tablet (< lg): Dual-Row Marquee Ribbon 100% CSS (zero corte e zero aquecimento) */
+                <MobileHeroShowcase items={copy.wallItems} />
+              )}
             </AnimatedContent>
           </div>
         </section>
@@ -249,8 +277,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 items={copy.featuresSection.cards}
                 getKey={(card) => card.id}
                 desktopClassName="grid-cols-1 md:grid-cols-3 gap-6"
-                cardHeightClass="h-[416px]"
-                stageHeightClass="h-[462px]"
+                cardHeightClass="h-[396px]"
+                stageHeightClass="h-[440px]"
                 autoPlayMs={5400}
                 testId="landing-features-carousel"
                 ariaLabel="Soluções digitais NEO"
@@ -313,17 +341,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 renderMobileItem={(card, _idx, ctx) => {
                   return (
                     <article
-                      className={`nx-card-interactive group p-4 flex flex-col justify-between h-full transition-shadow duration-300 ${
+                      className={`nx-card-interactive group p-4 flex flex-col justify-between h-full overflow-hidden transition-shadow duration-300 ${
                         ctx.isCenter
                           ? 'shadow-[0_12px_28px_rgba(0,0,0,0.09)] dark:shadow-[0_16px_32px_rgba(0,0,0,0.48)]'
                           : 'shadow-[0_4px_12px_rgba(0,0,0,0.04)] dark:shadow-[0_6px_14px_rgba(0,0,0,0.26)]'
                       }`}
                     >
-                      <div>
-                        <div className="relative h-40 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-4">
+                      <div className="min-h-0">
+                        <div className="relative h-[152px] rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-3.5">
                           <img
                             src={card.imageUrl}
                             alt={card.headline}
+                            loading="lazy"
+                            decoding="async"
                             draggable={false}
                             className="w-full h-full object-cover pointer-events-none"
                           />
@@ -332,12 +362,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           )}
                         </div>
 
-                        <h3 className="nx-card-headline text-[20px]">{card.headline}</h3>
-                        <p className="nx-card-subhead mt-0.5 text-[14.5px]">{card.subhead}</p>
-                        <p className="nx-card-body mt-2.5 text-[13.5px] line-clamp-4">{card.body}</p>
+                        <h3 className="nx-card-headline !text-[19px] !leading-tight truncate">
+                          {card.headline}
+                        </h3>
+                        <p className="nx-card-subhead mt-0.5 !text-[13px] !leading-snug line-clamp-1">
+                          {card.subhead}
+                        </p>
+                        <p className="nx-card-body mt-2 !text-[13px] !leading-[1.46] line-clamp-3">
+                          {card.body}
+                        </p>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-4">
+                      <div className="flex items-center gap-2 pt-3 shrink-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -353,7 +389,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' });
                             }
                           }}
-                          className="nx-btn-secondary shrink-0 px-3.5 py-2.5 text-[12.5px] font-semibold leading-tight whitespace-nowrap"
+                          className="nx-btn-secondary shrink-0 h-10 px-3.5 text-[12.5px] font-semibold leading-tight whitespace-nowrap"
                         >
                           {card.secondaryCta}
                         </button>
@@ -368,7 +404,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               onGoToInquiry();
                             }
                           }}
-                          className="nx-btn-primary flex-1 min-w-0 px-3 py-2.5 text-[12.5px] font-semibold leading-tight"
+                          className="nx-btn-primary flex-1 min-w-0 h-10 px-3 text-[12.5px] font-semibold leading-tight"
                         >
                           <span className="truncate">{card.primaryCta}</span>
                         </button>
@@ -417,30 +453,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* Seção Scrollytelling Estilo Apple — iPhone 17 3D Fixo no Scroll */}
         <PhoneScrollStorySection />
 
-        {/* Seção de Planos — Preto Real (#050506) + GradientBlinds WebGL2 + StarBorder no Hover */}
+        {/* Seção de Planos — Preto Real (#050506) + GradientBlinds WebGL2 no Desktop / CSS Leve no Mobile */}
         <section id="planos" className="scroll-mt-24 bg-[#050506] text-white border-t border-[#1D1D21] relative overflow-hidden">
-          <GradientBlinds
-            gradientColors={['#0B0B0E', '#2B3606', '#8DB300', '#D4FF00']}
-            lightColor="#F0FF8A"
-            angle={18}
-            noise={0.2}
-            blindCount={18}
-            blindMinWidth={56}
-            spotlightRadius={0.62}
-            spotlightSoftness={1.1}
-            spotlightOpacity={0.96}
-            shine={0.55}
-            relief={0.55}
-            glow={0.7}
-            sway={0.32}
-            speed={0.85}
-            hoverTilt={0.65}
-            clickEffect="ripple"
-            idle="drift"
-            mixBlendMode="screen"
-            lightMode={false}
-            style={{ opacity: 0.78 }}
-          />
+          {!isMobileViewport ? (
+            <GradientBlinds
+              gradientColors={['#0B0B0E', '#2B3606', '#8DB300', '#D4FF00']}
+              lightColor="#F0FF8A"
+              angle={18}
+              noise={0.2}
+              blindCount={18}
+              blindMinWidth={56}
+              spotlightRadius={0.62}
+              spotlightSoftness={1.1}
+              spotlightOpacity={0.96}
+              shine={0.55}
+              relief={0.55}
+              glow={0.7}
+              sway={0.32}
+              speed={0.85}
+              hoverTilt={0.65}
+              clickEffect="ripple"
+              idle="drift"
+              mixBlendMode="screen"
+              lightMode={false}
+              style={{ opacity: 0.78 }}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 85% 45% at 50% 8%, rgba(212, 255, 0, 0.14) 0%, rgba(141, 179, 0, 0.05) 45%, transparent 78%), radial-gradient(ellipse 75% 40% at 85% 92%, rgba(212, 255, 0, 0.10) 0%, transparent 72%)'
+              }}
+            />
+          )}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
@@ -540,36 +587,50 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </ul>
                   </div>
 
-                  <StarBorder
-                    as="button"
-                    type="button"
-                    onClick={onGoToRegister}
-                    hover="reveal"
-                    theme="dark"
-                    radius={999}
-                    stars={2}
-                    duration={plan.featured ? 3.1 : 3.6}
-                    thickness={plan.featured ? 2 : 1.5}
-                    glow={plan.featured ? 0.85 : 0.72}
-                    sparkle={true}
-                    clickPulse={true}
-                    color={plan.featured ? '#FFFFFF' : '#D4FF00'}
-                    trailColor={plan.featured ? '#D4FF00' : '#BDFE01'}
-                    backgroundColor={
-                      plan.featured
-                        ? 'linear-gradient(135deg, #FFFD65 0%, #DBFF02 42%, #BDFE01 74%, #FFEA02 100%)'
-                        : '#16161C'
-                    }
-                    textColor={plan.featured ? '#09090B' : '#FFFFFF'}
-                    borderColor={plan.featured ? 'rgba(9, 9, 11, 0.16)' : 'rgba(255, 255, 255, 0.14)'}
-                    className={`w-full py-3.5 px-5 text-[16px] font-semibold ${
-                      plan.featured
-                        ? 'shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_22px_rgba(189,254,1,0.30)]'
-                        : 'hover:bg-[#1E1E26]'
-                    }`}
-                  >
-                    {plan.cta}
-                  </StarBorder>
+                  {isMobileViewport ? (
+                    <button
+                      type="button"
+                      onClick={onGoToRegister}
+                      className={`w-full py-3.5 px-5 rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] ${
+                        plan.featured
+                          ? 'nx-btn-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_22px_rgba(189,254,1,0.30)]'
+                          : 'bg-[#16161C] text-white border border-white/14 hover:bg-[#1E1E26]'
+                      }`}
+                    >
+                      {plan.cta}
+                    </button>
+                  ) : (
+                    <StarBorder
+                      as="button"
+                      type="button"
+                      onClick={onGoToRegister}
+                      hover="reveal"
+                      theme="dark"
+                      radius={999}
+                      stars={2}
+                      duration={plan.featured ? 3.1 : 3.6}
+                      thickness={plan.featured ? 2 : 1.5}
+                      glow={plan.featured ? 0.85 : 0.72}
+                      sparkle={true}
+                      clickPulse={true}
+                      color={plan.featured ? '#FFFFFF' : '#D4FF00'}
+                      trailColor={plan.featured ? '#D4FF00' : '#BDFE01'}
+                      backgroundColor={
+                        plan.featured
+                          ? 'linear-gradient(135deg, #FFFD65 0%, #DBFF02 42%, #BDFE01 74%, #FFEA02 100%)'
+                          : '#16161C'
+                      }
+                      textColor={plan.featured ? '#09090B' : '#FFFFFF'}
+                      borderColor={plan.featured ? 'rgba(9, 9, 11, 0.16)' : 'rgba(255, 255, 255, 0.14)'}
+                      className={`w-full py-3.5 px-5 text-[16px] font-semibold ${
+                        plan.featured
+                          ? 'shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_22px_rgba(189,254,1,0.30)]'
+                          : 'hover:bg-[#1E1E26]'
+                      }`}
+                    >
+                      {plan.cta}
+                    </StarBorder>
+                  )}
                 </div>
               ))}
               </ElasticCarousel>

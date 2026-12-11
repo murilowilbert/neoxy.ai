@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform, useSpring, type MotionValue } from 'motion/react';
 import {
   Check,
@@ -238,6 +238,7 @@ interface BentoCellProps {
   progress: MotionValue<number>;
   range: [number, number];
   dark?: boolean;
+  disableMotion?: boolean;
 }
 
 const BentoCell: React.FC<BentoCellProps> = ({
@@ -245,7 +246,8 @@ const BentoCell: React.FC<BentoCellProps> = ({
   className = '',
   progress,
   range,
-  dark = false
+  dark = false,
+  disableMotion = false
 }) => {
   const y = useTransform(progress, range, [18, 0]);
   const opacity = useTransform(progress, [range[0], Math.min(1, range[0] + 0.16)], [0.85, 1]);
@@ -253,11 +255,11 @@ const BentoCell: React.FC<BentoCellProps> = ({
 
   return (
     <motion.article
-      style={{ y, opacity, scale }}
-      className={`group relative rounded-[24px] p-5 sm:p-7 flex flex-col justify-between h-full transition-all duration-300 ${
+      style={disableMotion ? undefined : { y, opacity, scale }}
+      className={`group relative rounded-[22px] sm:rounded-[24px] p-4 sm:p-7 flex flex-col justify-between h-full transition-colors duration-300 ${
         dark
-          ? 'bg-[#0B0B0E] text-white border border-white/12 hover:border-[#D4FF00]/45 shadow-[0_24px_48px_-20px_rgba(0,0,0,0.55)]'
-          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-text)]/30 shadow-[0_14px_34px_-22px_rgba(10,10,11,0.18)]'
+          ? 'bg-[#0B0B0E] text-white border border-white/12 hover:border-[#D4FF00]/45 shadow-[0_18px_38px_-18px_rgba(0,0,0,0.48)]'
+          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-text)]/30 shadow-[0_12px_28px_-18px_rgba(10,10,11,0.14)]'
       } ${className}`}
     >
       {children}
@@ -272,6 +274,17 @@ export const BentoShowcaseSection: React.FC = () => {
 
   const [activeNicheIdx, setActiveNicheIdx] = useState(0);
   const [enabledMods, setEnabledMods] = useState<boolean[]>([true, true, true, true, false]);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -290,41 +303,46 @@ export const BentoShowcaseSection: React.FC = () => {
       id="como-funciona"
       ref={sectionRef}
       data-testid="bento-showcase-section"
-      className="scroll-mt-24 border-t border-[var(--nx-border)] bg-[var(--nx-bg)] py-20 sm:py-24"
+      className="scroll-mt-24 border-t border-[var(--nx-border)] bg-[var(--nx-bg)] py-14 sm:py-24"
     >
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="max-w-2xl mb-12 space-y-2">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6">
+        <div className="max-w-2xl mb-8 sm:mb-12 space-y-2">
           <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--nx-volt-ink)]">
             <span className="w-2 h-2 rounded-full bg-[#D4FF00] ring-2 ring-[#BDFE01]/40" />
             {copy.eyebrow}
           </span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--nx-text)] leading-[1.12]">
+          <h2 className="text-[26px] sm:text-4xl font-bold tracking-tight text-[var(--nx-text)] leading-[1.14]">
             {copy.heading}
           </h2>
         </div>
 
-        {/* Bento Grid Arquitetural no desktop (12 cols) / Carrossel iOS com resistência elástica no mobile */}
+        {/* Bento Grid Arquitetural no desktop (12 cols) / Carrossel iOS compacto e uniforme no mobile */}
         <ElasticCarousel
           desktopClassName="grid-cols-1 md:grid-cols-12 gap-5 items-stretch"
-          itemClassName="w-[86%] sm:w-[70%]"
-          gap={14}
+          itemClassName="w-[88%] sm:w-[72%]"
+          gap={12}
           testId="landing-bento-carousel"
           ariaLabel="Recursos da plataforma NEO"
         >
           {/* ROW 1 — Card 1: Para comércios de todos os nichos (7 cols) */}
-          <BentoCell className="md:col-span-7 gap-6" progress={smooth} range={[0.02, 0.28]}>
-            <div className="space-y-2 max-w-lg">
-              <h3 className="text-xl sm:text-[22px] font-bold tracking-tight">
+          <BentoCell
+            className="md:col-span-7 gap-4 sm:gap-6"
+            progress={smooth}
+            range={[0.02, 0.28]}
+            disableMotion={isMobileViewport}
+          >
+            <div className="space-y-1.5 sm:space-y-2 max-w-lg">
+              <h3 className="text-[18px] sm:text-[22px] font-bold tracking-tight leading-snug">
                 {copy.niches.title}
               </h3>
-              <p className="text-sm text-[var(--nx-muted)] leading-relaxed">
+              <p className="text-[13px] sm:text-sm text-[var(--nx-muted)] leading-relaxed">
                 {copy.niches.body}
               </p>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-3 sm:space-y-4">
               {/* Seletor interativo de nichos */}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5 sm:gap-2">
                 {copy.niches.tabs.map((tab, idx) => {
                   const selected = idx === activeNicheIdx;
                   return (
@@ -332,7 +350,7 @@ export const BentoShowcaseSection: React.FC = () => {
                       key={tab.label}
                       type="button"
                       onClick={() => setActiveNicheIdx(idx)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border ${
+                      className={`px-3 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-xs font-semibold transition-all border ${
                         selected
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
                           : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
@@ -344,17 +362,17 @@ export const BentoShowcaseSection: React.FC = () => {
                 })}
               </div>
 
-              {/* Painel contextual limpo do nicho selecionado */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-4">
-                <div className="sm:col-span-7 space-y-1">
-                  <div className="text-lg font-bold tracking-tight text-[var(--nx-text)] tabular-data">
+              {/* Painel contextual limpo do nicho selecionado (lado a lado também no mobile) */}
+              <div className="grid grid-cols-12 gap-3 sm:gap-4 items-center rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3 sm:p-4">
+                <div className="col-span-7 space-y-0.5 sm:space-y-1 min-w-0">
+                  <div className="text-base sm:text-lg font-bold tracking-tight text-[var(--nx-text)] tabular-data">
                     {activeNiche.stat}
                   </div>
-                  <p className="text-xs text-[var(--nx-muted)] leading-relaxed">
+                  <p className="text-[11.5px] sm:text-xs text-[var(--nx-muted)] leading-snug sm:leading-relaxed">
                     {activeNiche.detail}
                   </p>
                 </div>
-                <div className="sm:col-span-5 h-24 rounded-xl overflow-hidden border border-[var(--nx-border)]">
+                <div className="col-span-5 h-20 sm:h-24 rounded-xl overflow-hidden border border-[var(--nx-border)]">
                   <img
                     src="https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=600&q=80"
                     alt={activeNiche.label}
@@ -367,21 +385,26 @@ export const BentoShowcaseSection: React.FC = () => {
           </BentoCell>
 
           {/* ROW 1 — Card 2: Atendimento instantâneo (5 cols) */}
-          <BentoCell className="md:col-span-5 gap-6" progress={smooth} range={[0.06, 0.32]}>
+          <BentoCell
+            className="md:col-span-5 gap-4 sm:gap-6"
+            progress={smooth}
+            range={[0.06, 0.32]}
+            disableMotion={isMobileViewport}
+          >
             <div className="flex items-start justify-between gap-4">
-              <div className="space-y-2">
-                <h3 className="text-xl sm:text-[22px] font-bold tracking-tight">
+              <div className="space-y-1.5 sm:space-y-2">
+                <h3 className="text-[18px] sm:text-[22px] font-bold tracking-tight leading-snug">
                   {copy.instant.title}
                 </h3>
-                <p className="text-sm text-[var(--nx-muted)] leading-relaxed">
+                <p className="text-[13px] sm:text-sm text-[var(--nx-muted)] leading-relaxed">
                   {copy.instant.body}
                 </p>
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5 sm:space-y-3">
               <div className="flex items-baseline gap-2.5">
-                <span className="text-4xl font-bold tracking-tight tabular-data text-[var(--nx-text)]">
+                <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-data text-[var(--nx-text)]">
                   {copy.instant.metric}
                 </span>
                 <span className="text-xs font-medium text-[var(--nx-subtle)]">
@@ -389,11 +412,11 @@ export const BentoShowcaseSection: React.FC = () => {
                 </span>
               </div>
 
-              <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3.5 space-y-2 transition-transform duration-300 group-hover:-translate-y-1">
-                <div className="max-w-[85%] rounded-2xl rounded-tl-sm px-3 py-2 text-xs bg-[var(--nx-surface)] border border-[var(--nx-border)] text-[var(--nx-text)]">
+              <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3 sm:p-3.5 space-y-2 transition-transform duration-300 group-hover:-translate-y-1">
+                <div className="max-w-[88%] rounded-2xl rounded-tl-sm px-3 py-2 text-[11.5px] sm:text-xs bg-[var(--nx-surface)] border border-[var(--nx-border)] text-[var(--nx-text)]">
                   {copy.instant.userMsg}
                 </div>
-                <div className="ml-auto max-w-[88%] rounded-2xl rounded-tr-sm px-3 py-2 text-xs font-medium bg-[#005C4B] text-white">
+                <div className="ml-auto max-w-[90%] rounded-2xl rounded-tr-sm px-3 py-2 text-[11.5px] sm:text-xs font-medium bg-[#005C4B] text-white">
                   {copy.instant.replyMsg}
                 </div>
               </div>
@@ -401,15 +424,22 @@ export const BentoShowcaseSection: React.FC = () => {
           </BentoCell>
 
           {/* ROW 2 — Card 3: Dados de tráfego (4 cols) */}
-          <BentoCell className="md:col-span-4 gap-5" progress={smooth} range={[0.14, 0.42]}>
+          <BentoCell
+            className="md:col-span-4 gap-4 sm:gap-5"
+            progress={smooth}
+            range={[0.14, 0.42]}
+            disableMotion={isMobileViewport}
+          >
             <div className="space-y-1.5">
-              <h3 className="text-lg font-bold tracking-tight">{copy.traffic.title}</h3>
-              <p className="text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
+              <h3 className="text-[18px] sm:text-lg font-bold tracking-tight leading-snug">
+                {copy.traffic.title}
+              </h3>
+              <p className="text-[13px] sm:text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
                 {copy.traffic.body}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3.5 sm:p-4 space-y-2.5 sm:space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <div>
                   <div className="text-[11px] text-[var(--nx-subtle)]">{copy.traffic.visitsLabel}</div>
@@ -423,13 +453,13 @@ export const BentoShowcaseSection: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-end gap-1.5 h-20 pt-2">
+              <div className="flex items-end gap-1.5 h-16 sm:h-20 pt-2">
                 {[38, 52, 46, 68, 61, 84, 100].map((pct, i) => (
                   <motion.div
                     key={i}
                     style={{
                       height: `${pct}%`,
-                      scaleY: chartScale,
+                      scaleY: isMobileViewport ? 1 : chartScale,
                       transformOrigin: 'bottom'
                     }}
                     className={`flex-1 rounded-t-md ${
@@ -444,21 +474,28 @@ export const BentoShowcaseSection: React.FC = () => {
           </BentoCell>
 
           {/* ROW 2 — Card 4: Páginas atrativas (4 cols) */}
-          <BentoCell className="md:col-span-4 gap-5" progress={smooth} range={[0.18, 0.46]}>
+          <BentoCell
+            className="md:col-span-4 gap-4 sm:gap-5"
+            progress={smooth}
+            range={[0.18, 0.46]}
+            disableMotion={isMobileViewport}
+          >
             <div className="space-y-1.5">
-              <h3 className="text-lg font-bold tracking-tight">{copy.pages.title}</h3>
-              <p className="text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
+              <h3 className="text-[18px] sm:text-lg font-bold tracking-tight leading-snug">
+                {copy.pages.title}
+              </h3>
+              <p className="text-[13px] sm:text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
                 {copy.pages.body}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#0B0B0E] text-white border border-white/10 p-4 space-y-3 transition-transform duration-300 group-hover:-translate-y-1 shadow-lg">
+            <div className="rounded-2xl bg-[#0B0B0E] text-white border border-white/10 p-3.5 sm:p-4 space-y-2.5 sm:space-y-3 transition-transform duration-300 group-hover:-translate-y-1 shadow-lg">
               <div className="flex items-center justify-between text-[11px] text-zinc-400 pb-2 border-b border-white/10">
-                <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                  <Globe className="w-3.5 h-3.5 text-[#D4FF00]" />
+                <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200 truncate">
+                  <Globe className="w-3.5 h-3.5 text-[#D4FF00] shrink-0" />
                   {copy.pages.domain}
                 </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
+                <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               </div>
               <div className="space-y-1.5">
                 {copy.pages.links.map((label, idx) => (
@@ -479,15 +516,22 @@ export const BentoShowcaseSection: React.FC = () => {
           </BentoCell>
 
           {/* ROW 2 — Card 5: Personalização modular (4 cols, interativo) */}
-          <BentoCell className="md:col-span-4 gap-5" progress={smooth} range={[0.22, 0.5]}>
+          <BentoCell
+            className="md:col-span-4 gap-4 sm:gap-5"
+            progress={smooth}
+            range={[0.22, 0.5]}
+            disableMotion={isMobileViewport}
+          >
             <div className="space-y-1.5">
-              <h3 className="text-lg font-bold tracking-tight">{copy.modular.title}</h3>
-              <p className="text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
+              <h3 className="text-[18px] sm:text-lg font-bold tracking-tight leading-snug">
+                {copy.modular.title}
+              </h3>
+              <p className="text-[13px] sm:text-[13.5px] text-[var(--nx-muted)] leading-relaxed">
                 {copy.modular.body}
               </p>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5 sm:space-y-2">
               {copy.modular.items.map((label, idx) => {
                 const on = enabledMods[idx] ?? true;
                 return (
@@ -497,11 +541,11 @@ export const BentoShowcaseSection: React.FC = () => {
                     onClick={() =>
                       setEnabledMods((prev) => prev.map((v, i) => (i === idx ? !v : v)))
                     }
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] hover:border-[var(--nx-border-strong)] transition-colors text-left"
+                    className="w-full flex items-center justify-between px-3 py-1.5 sm:py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] hover:border-[var(--nx-border-strong)] transition-colors text-left"
                   >
                     <span className="text-xs font-semibold text-[var(--nx-text)]">{label}</span>
                     <span
-                      className={`w-8 h-4 rounded-full p-0.5 flex items-center transition-colors ${
+                      className={`w-8 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
                         on
                           ? 'bg-[#D4FF00] justify-end'
                           : 'bg-[var(--nx-border-strong)] justify-start'
@@ -518,15 +562,22 @@ export const BentoShowcaseSection: React.FC = () => {
           </BentoCell>
 
           {/* ROW 3 — Card 6: Acesse de qualquer lugar (5 cols) */}
-          <BentoCell className="md:col-span-5 gap-6" progress={smooth} range={[0.28, 0.58]}>
+          <BentoCell
+            className="md:col-span-5 gap-4 sm:gap-6"
+            progress={smooth}
+            range={[0.28, 0.58]}
+            disableMotion={isMobileViewport}
+          >
             <div className="space-y-1.5">
-              <h3 className="text-xl font-bold tracking-tight">{copy.anywhere.title}</h3>
-              <p className="text-sm text-[var(--nx-muted)] leading-relaxed">
+              <h3 className="text-[18px] sm:text-xl font-bold tracking-tight leading-snug">
+                {copy.anywhere.title}
+              </h3>
+              <p className="text-[13px] sm:text-sm text-[var(--nx-muted)] leading-relaxed">
                 {copy.anywhere.body}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-4">
+            <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3.5 sm:p-4">
               <div className="flex items-center justify-between text-[11px] font-medium text-[var(--nx-subtle)] mb-3">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -538,8 +589,8 @@ export const BentoShowcaseSection: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-12 gap-3 items-end">
-                <div className="col-span-8 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] p-3 space-y-2 shadow-sm">
+              <div className="grid grid-cols-12 gap-2.5 sm:gap-3 items-end">
+                <div className="col-span-8 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] p-2.5 sm:p-3 space-y-2 shadow-sm">
                   <div className="flex items-center justify-between">
                     <NeoxyLogo variant="wordmark" height={11} />
                     <span className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
@@ -559,8 +610,8 @@ export const BentoShowcaseSection: React.FC = () => {
                 </div>
 
                 <motion.div
-                  style={{ y: deviceFloat }}
-                  className="col-span-4 rounded-2xl bg-[#0B0B0E] border border-zinc-700 p-2.5 text-white shadow-xl space-y-2"
+                  style={isMobileViewport ? undefined : { y: deviceFloat }}
+                  className="col-span-4 rounded-2xl bg-[#0B0B0E] border border-zinc-700 p-2 sm:p-2.5 text-white shadow-xl space-y-2"
                 >
                   <div className="w-6 h-1 rounded-full bg-zinc-700 mx-auto" />
                   <div className="h-7 rounded-lg bg-[#D4FF00] text-[#09090B] text-[9px] font-bold flex items-center justify-center">
@@ -575,34 +626,42 @@ export const BentoShowcaseSection: React.FC = () => {
             </div>
           </BentoCell>
 
-          {/* ROW 3 — Card 7: IA de ponta para o seu negócio (7 cols, destaque escuro limpo) */}
-          <BentoCell className="md:col-span-7 gap-6" progress={smooth} range={[0.32, 0.62]} dark>
+          {/* ROW 3 — Card 7: IA de ponta para o seu negócio (7 cols, grade 2x2 compacta no mobile!) */}
+          <BentoCell
+            className="md:col-span-7 gap-4 sm:gap-6"
+            progress={smooth}
+            range={[0.32, 0.62]}
+            dark
+            disableMotion={isMobileViewport}
+          >
             <div className="flex items-start justify-between gap-4">
-              <div className="space-y-2 max-w-lg">
-                <h3 className="text-2xl font-bold tracking-tight text-white">
+              <div className="space-y-1.5 sm:space-y-2 max-w-lg">
+                <h3 className="text-[18px] sm:text-2xl font-bold tracking-tight text-white leading-snug">
                   {copy.ai.title}
                 </h3>
-                <p className="text-sm text-zinc-400 leading-relaxed">{copy.ai.body}</p>
+                <p className="text-[13px] sm:text-sm text-zinc-400 leading-relaxed">{copy.ai.body}</p>
               </div>
               <div className="hidden sm:flex w-12 h-12 rounded-2xl nx-volt-badge items-center justify-center shrink-0">
                 <NeoxyLogo variant="cube" height={24} tone="black" />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               {copy.ai.specs.map((spec, idx) => {
                 const Icon = specIcons[idx] || Database;
                 return (
                   <div
                     key={spec.label}
-                    className={`rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3 ${
-                      idx === 4 ? 'sm:col-span-2' : ''
+                    className={`rounded-xl sm:rounded-2xl bg-white/[0.04] border border-white/10 p-2.5 sm:p-3.5 flex items-start gap-2 sm:gap-3 ${
+                      idx === 4 ? 'col-span-2' : ''
                     }`}
                   >
-                    <Icon className="w-4 h-4 text-[#D4FF00] shrink-0 mt-0.5" />
+                    <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D4FF00] shrink-0 mt-0.5" />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white">{spec.label}</div>
-                      <div className="text-[11.5px] text-zinc-400 mt-0.5 leading-snug">
+                      <div className="text-[11px] sm:text-xs font-bold text-white leading-snug">
+                        {spec.label}
+                      </div>
+                      <div className="text-[10.5px] sm:text-[11.5px] text-zinc-400 mt-0.5 leading-snug line-clamp-2">
                         {spec.desc}
                       </div>
                     </div>

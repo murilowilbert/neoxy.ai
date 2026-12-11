@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import {
@@ -165,8 +165,35 @@ export const PhoneScrollStorySection: React.FC = () => {
   const { lang } = useLanguage();
   const copy = STORY_COPY[lang];
   const containerRef = useRef<HTMLElement>(null);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
   const scrollValueRef = useRef(0);
   const [activeStep, setActiveStep] = useState(1);
+  const [isCanvasVisible, setIsCanvasVisible] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  // Pausa o loop WebGL 3D (frameloop="demand") sempre que o iPhone 3D estiver fora da tela
+  useEffect(() => {
+    const el = canvasWrapRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsCanvasVisible(entries.some((e) => e.isIntersecting));
+      },
+      { rootMargin: '180px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
@@ -299,8 +326,9 @@ export const PhoneScrollStorySection: React.FC = () => {
 
           {/* COLUNA DIREITA: Modelo 3D real Apple iPhone 15 Pro Max (GLB) em escala ampla */}
           <div
+            ref={canvasWrapRef}
             data-testid="iphone17-3d-mockup"
-            className="lg:col-span-7 h-[560px] sm:h-[620px] lg:h-[min(680px,calc(100vh-104px))] w-full relative flex items-center justify-center"
+            className="lg:col-span-7 h-[520px] sm:h-[600px] lg:h-[min(680px,calc(100vh-104px))] w-full relative flex items-center justify-center"
           >
             {/* Sombra ambiente de estúdio projetada contra o fundo */}
             <div
@@ -317,22 +345,23 @@ export const PhoneScrollStorySection: React.FC = () => {
             />
 
             <Canvas
-              shadows
-              dpr={[1, 2]}
+              frameloop={isCanvasVisible ? 'always' : 'demand'}
+              shadows={!isMobileViewport}
+              dpr={isMobileViewport ? [1, 1.35] : [1, 2]}
               camera={{ position: [0, 0, 8.2], fov: 35 }}
-              gl={{ antialias: true, alpha: true }}
+              gl={{ antialias: !isMobileViewport, alpha: true, powerPreference: 'default' }}
             >
-              <ambientLight intensity={0.9} />
+              <ambientLight intensity={0.95} />
               <directionalLight
                 position={[6, 8, 7]}
                 intensity={2.6}
-                castShadow
-                shadow-mapSize={[1024, 1024]}
+                castShadow={!isMobileViewport}
+                shadow-mapSize={isMobileViewport ? [512, 512] : [1024, 1024]}
               />
               <directionalLight position={[-7, 3, 5]} intensity={1.55} color="#E6FF6A" />
               <directionalLight position={[0, -5, 5]} intensity={0.95} color="#FFFFFF" />
 
-              <Environment resolution={256}>
+              <Environment resolution={isMobileViewport ? 128 : 256}>
                 <Lightformer
                   form="rect"
                   intensity={3.2}
@@ -371,6 +400,8 @@ export const PhoneScrollStorySection: React.FC = () => {
               </Suspense>
 
               <ContactShadows
+                frames={1}
+                resolution={isMobileViewport ? 128 : 256}
                 position={[0, -2.42, 0]}
                 opacity={0.52}
                 scale={7.5}

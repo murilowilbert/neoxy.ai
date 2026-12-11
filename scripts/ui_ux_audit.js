@@ -16,6 +16,7 @@ const TARGET_FILES = [
   'web/src/components/landing/CommunityContactSection.tsx',
   'web/src/components/mobile/ElasticCarousel.tsx',
   'web/src/components/mobile/DeckLoopCarousel.tsx',
+  'web/src/components/mobile/MobileHeroShowcase.tsx',
   'web/src/components/mobile/MobileBottomDock.tsx',
   'web/src/components/GlobalSearchPopover.tsx',
   'web/src/components/NotificationsPopover.tsx',
