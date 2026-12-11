@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, animate } from 'motion/react';
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Tag,
+  Ticket,
   Truck,
   X
 } from 'lucide-react';
@@ -1340,7 +1341,7 @@ export const LinkHubCanvas: React.FC<{
   }, [theme.typography]);
 
   // Sincroniza a cor da barra superior/inferior do Safari iOS e Chrome Android com o fundo do LinkHub público
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previewMode) return;
     const chromeMode = theme.mode === 'light' ? 'light' : 'dark';
     applyBrowserChromeColor(theme.bg, chromeMode);
@@ -1537,7 +1538,7 @@ export const LinkHubCanvas: React.FC<{
         {navbarCfg && (
           <header
             data-testid="linkhub-glass-navbar"
-            className={`sticky top-3 z-40 px-3 ${firstBlockIsFullBleedHero ? '-mb-[46px]' : 'mb-3'}`}
+            className={`sticky top-[max(0.75rem,env(safe-area-inset-top))] z-40 px-3 ${firstBlockIsFullBleedHero ? '-mb-[46px]' : 'mb-3'}`}
           >
             <div
               className="h-[46px] rounded-full pl-4 pr-1.5 backdrop-blur-xl border border-white/25 shadow-[0_8px_28px_rgba(0,0,0,0.22)] flex items-center justify-between gap-2"
@@ -2103,6 +2104,153 @@ export const LinkHubCanvas: React.FC<{
                     </div>
                   </button>
                 </div>
+              );
+            }
+
+            // 3B. CARROSSEL HORIZONTAL DE OFERTAS / DESTAQUES (com selo recortado e prova social)
+            if (
+              block.type === 'offers_carousel' &&
+              Array.isArray(block.items) &&
+              block.items.length > 0
+            ) {
+              const cardBg = isLightTheme ? '#FFFFFF' : theme.surfaceAlt;
+              return (
+                <section
+                  key={block.id}
+                  data-block-id={block.id}
+                  data-testid="linkhub-offers-carousel"
+                  className={`px-3.5 ${focusRingClass}`}
+                >
+                  <div
+                    className={`${litSurfaceClass} rounded-[22px] overflow-hidden`}
+                    style={{
+                      backgroundColor: blockSurface,
+                      color: blockText,
+                      border: `1px solid ${theme.border}`
+                    }}
+                  >
+                    {/* Cabeçalho da seção com ícone e divisor fino */}
+                    <div
+                      className="px-4 py-3 flex items-center justify-between gap-2"
+                      style={{ borderBottom: `1px solid ${theme.border}` }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Tag className="w-4 h-4 shrink-0" style={{ color: blockAccent }} />
+                        <h2
+                          className="text-[14px] font-bold tracking-tight truncate"
+                          style={{ fontFamily: fonts.cardTitle }}
+                        >
+                          {block.sectionTitle || 'Ofertas em destaque:'}
+                        </h2>
+                      </div>
+                      <span className="text-[10.5px] font-medium shrink-0" style={{ color: theme.muted }}>
+                        Arraste →
+                      </span>
+                    </div>
+
+                    {/* Trilha horizontal com prévia do próximo card */}
+                    <div className="px-3.5 py-3.5 flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory">
+                      {block.items.map((item: any, idx: number) => (
+                        <button
+                          key={item.id || idx}
+                          type="button"
+                          onClick={() => handleBlockClick(item.id || `${block.id}-${idx}`, item.title, item.url)}
+                          className="w-[186px] shrink-0 snap-start rounded-[16px] overflow-hidden flex flex-col text-left transition-transform duration-150 active:scale-[0.98]"
+                          style={{
+                            backgroundColor: cardBg,
+                            color: blockText,
+                            border: `1px solid ${theme.border}`,
+                            boxShadow: isLightTheme
+                              ? '0 6px 16px rgba(15, 36, 71, 0.06)'
+                              : '0 8px 20px rgba(0, 0, 0, 0.28)'
+                          }}
+                        >
+                          {/* Faixa superior com marca/categoria */}
+                          <div className="px-2.5 py-2 flex items-center gap-1.5">
+                            <span
+                              className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-black shrink-0"
+                              style={{
+                                backgroundColor: blockAccent,
+                                color: theme.accentFg
+                              }}
+                            >
+                              {(item.brandName || page.title || 'N').trim().charAt(0).toUpperCase()}
+                            </span>
+                            <span
+                              className="text-[11px] font-semibold truncate"
+                              style={{ color: theme.muted }}
+                            >
+                              {item.brandName || page.title}
+                            </span>
+                          </div>
+
+                          {/* Palco da foto com ticket no topo direito + selo recortado no canto inferior direito */}
+                          <div className="relative h-[126px] w-full overflow-hidden">
+                            {item.imageUrl ? (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title || ''}
+                                loading="lazy"
+                                decoding="async"
+                                style={buildFramedImageStyle(item)}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div
+                                className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
+                                style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
+                              >
+                                Sem foto
+                              </div>
+                            )}
+
+                            {/* Ícone de cupom/ticket discreto no canto superior direito */}
+                            <span className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-black/45 backdrop-blur-sm border border-white/15 text-white flex items-center justify-center">
+                              <Ticket className="w-3.5 h-3.5" />
+                            </span>
+
+                            {/* Selo esculpido com curva no canto inferior direito */}
+                            {item.badgeValue && (
+                              <div
+                                className="absolute bottom-0 right-0 pl-2.5 pr-2.5 py-1 rounded-tl-[14px] flex items-center gap-1.5 shadow-sm"
+                                style={{
+                                  backgroundColor: isLightTheme ? '#0F172A' : '#0B0908',
+                                  color: '#FFFFFF'
+                                }}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: blockAccent }}
+                                />
+                                <span className="text-[11.5px] font-extrabold tracking-tight tabular-data leading-none">
+                                  {item.badgeValue}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Título da oferta + prova social discreta */}
+                          <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                            <div
+                              className="text-[12.5px] font-bold leading-snug line-clamp-2"
+                              style={{ fontFamily: fonts.cardTitle }}
+                            >
+                              {item.title}
+                            </div>
+                            {item.footerText && (
+                              <div
+                                className="text-[10.5px] font-medium truncate"
+                                style={{ color: theme.muted }}
+                              >
+                                {item.footerText}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
               );
             }
 
@@ -2865,7 +3013,7 @@ export const PublicLinkHubPage: React.FC<PublicLinkHubPageProps> = ({ slug }) =>
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0B0B0D] flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-[#0B0B0D] flex items-center justify-center p-6">
         <div className="w-full max-w-[400px] space-y-3.5 animate-pulse">
           <div className="h-[340px] rounded-b-[26px] bg-white/10" />
           <div className="h-[170px] rounded-[14px] bg-white/10" />
@@ -2880,7 +3028,7 @@ export const PublicLinkHubPage: React.FC<PublicLinkHubPageProps> = ({ slug }) =>
 
   if (notFound || !page) {
     return (
-      <div className="min-h-screen bg-[#0B0B0D] text-white flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-[#0B0B0D] text-white flex items-center justify-center p-6">
         <div className="max-w-sm w-full text-center space-y-3 p-6 rounded-2xl bg-[#141418] border border-white/10">
           <h1 className="text-lg font-bold">Página de links não encontrada</h1>
           <p className="text-xs text-zinc-400">
@@ -2893,7 +3041,7 @@ export const PublicLinkHubPage: React.FC<PublicLinkHubPageProps> = ({ slug }) =>
 
   return (
     <div
-      className="min-h-screen w-full"
+      className="min-h-[100dvh] w-full"
       style={{ backgroundColor: page.theme?.bg || '#0E0C0B' }}
     >
       <LinkHubCanvas

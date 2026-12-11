@@ -76,7 +76,6 @@ import { CompanyHoursTab } from '../components/dashboard/CompanyHoursTab';
 import { WhatsAppInboxTab } from '../components/dashboard/WhatsAppInboxTab';
 import {
   WhatsAppSyncTab,
-  WhatsAppNotSyncedBanner,
   WhatsAppSyncStatus,
   WhatsAppSyncPreferences
 } from '../components/dashboard/WhatsAppSyncTab';
@@ -2518,17 +2517,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col md:flex-row transition-colors">
+    <div className="min-h-[100dvh] bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col md:flex-row transition-colors">
       {toast && (
         <div className="fixed bottom-24 md:bottom-5 left-4 right-4 md:left-auto md:right-5 z-50 px-4 py-3 rounded-xl bg-[var(--nx-text)] text-[var(--nx-bg)] text-xs font-medium shadow-lg border border-[var(--nx-border-strong)] animate-fade-up text-center md:text-left">
           {toast}
         </div>
       )}
 
-      {/* TOPO COMPACTO ESTILO APP NATIVO MOBILE (< md) — apenas logo NEO no canto + utilidades */}
+      {/* TOPO COMPACTO ESTILO APP NATIVO MOBILE (< md) — fundido sem corte à barra iOS/Safari */}
       <header
         data-testid="mobile-dashboard-topbar"
-        className="md:hidden sticky top-0 z-30 bg-[var(--nx-surface)]/90 backdrop-blur-xl border-b border-[var(--nx-border)] px-4 py-3 flex items-center justify-between gap-2"
+        className="md:hidden sticky top-0 z-30 bg-[var(--nx-bg)]/92 backdrop-blur-xl border-b border-[var(--nx-border)] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2"
       >
         <button
           type="button"
@@ -3395,34 +3394,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </header>
         )}
-
-        {/* CARD DE AVISO: WHATSAPP AINDA NÃO SINCRONIZADO (Resumo e páginas operacionais) */}
-        {selectedTenant &&
-          [
-            'overview',
-            'inbox',
-            'contacts',
-            'quickreplies',
-            'radar',
-            'catalog',
-            'catalog_popular',
-            'catalog_opportunities',
-            'promotions',
-            'services',
-            'services_popular',
-            'services_opportunities',
-            'appointments',
-            'documents'
-          ].includes(activeTab) && (
-            <WhatsAppNotSyncedBanner
-              status={whatsappSyncStatus}
-              compact={activeTab !== 'overview'}
-              onGoToSync={() => {
-                setExpandedMenus((prev) => ({ ...prev, profile: true }));
-                setActiveTab('whatsapp_sync');
-              }}
-            />
-          )}
 
         {/* ABA 1: RESUMO OPERACIONAL & TELEMETRIA INDUSTRIAL */}
         {activeTab === 'overview' && (

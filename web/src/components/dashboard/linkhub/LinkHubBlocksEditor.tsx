@@ -78,6 +78,12 @@ function getBlockMeta(block: any): { icon: React.ReactNode; title: string; subti
             ? 'Escuro da marca'
             : 'Black Friday'
       };
+    case 'offers_carousel':
+      return {
+        icon: <Tag className="w-4 h-4" />,
+        title: block.sectionTitle || 'Carrossel de Ofertas',
+        subtitle: `${Array.isArray(block.items) ? block.items.length : 0} ofertas em destaque`
+      };
     case 'bento_grid':
       return {
         icon: <LayoutGrid className="w-4 h-4" />,
@@ -1458,7 +1464,183 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
                     </div>
                   )}
 
-                  {/* 8. DESTAQUE HORIZONTAL */}
+                  {/* 8. CARROSSEL DE OFERTAS HORIZONTAL */}
+                  {block.type === 'offers_carousel' && (
+                    <div className="space-y-3">
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={block.sectionTitle || ''}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({ ...b, sectionTitle: e.target.value }))
+                          }
+                        />
+                        <label>Título da seção (ex: Ofertas na chapa hoje:)</label>
+                      </div>
+
+                      {(block.items || []).map((item: any, oIdx: number) => (
+                        <div
+                          key={item.id || oIdx}
+                          className="p-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-muted)]">
+                              Oferta {oIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateBlock(block.id, (b) => ({
+                                  ...b,
+                                  items: (b.items || []).filter((_: any, i: number) => i !== oIdx)
+                                }))
+                              }
+                              className="w-7 h-7 rounded-lg flex items-center justify-center text-rose-500 hover:bg-rose-500/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <ImageFrameEditor
+                            tenantSlug={tenantSlug}
+                            label="Foto da oferta"
+                            aspectClass="aspect-[4/3]"
+                            imageUrl={item.imageUrl}
+                            imagePosX={item.imagePosX}
+                            imagePosY={item.imagePosY}
+                            imageZoom={item.imageZoom}
+                            onNotify={onNotify}
+                            onChange={(patch) =>
+                              updateBlock(block.id, (b) => ({
+                                ...b,
+                                items: (b.items || []).map((it: any, i: number) =>
+                                  i === oIdx ? { ...it, ...patch } : it
+                                )
+                              }))
+                            }
+                          />
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="nx-field !mb-0">
+                              <input
+                                type="text"
+                                placeholder=" "
+                                value={item.brandName || ''}
+                                onChange={(e) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    items: (b.items || []).map((it: any, i: number) =>
+                                      i === oIdx ? { ...it, brandName: e.target.value } : it
+                                    )
+                                  }))
+                                }
+                              />
+                              <label>Marca / Categoria</label>
+                            </div>
+                            <div className="nx-field !mb-0">
+                              <input
+                                type="text"
+                                placeholder=" "
+                                value={item.badgeValue || ''}
+                                onChange={(e) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    items: (b.items || []).map((it: any, i: number) =>
+                                      i === oIdx ? { ...it, badgeValue: e.target.value } : it
+                                    )
+                                  }))
+                                }
+                              />
+                              <label>Selo (ex: -15% / R$ 39)</label>
+                            </div>
+                          </div>
+
+                          <div className="nx-field !mb-0">
+                            <input
+                              type="text"
+                              placeholder=" "
+                              value={item.title || ''}
+                              onChange={(e) =>
+                                updateBlock(block.id, (b) => ({
+                                  ...b,
+                                  items: (b.items || []).map((it: any, i: number) =>
+                                    i === oIdx ? { ...it, title: e.target.value } : it
+                                  )
+                                }))
+                              }
+                            />
+                            <label>Descrição da oferta</label>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="nx-field !mb-0">
+                              <input
+                                type="text"
+                                placeholder=" "
+                                value={item.footerText || ''}
+                                onChange={(e) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    items: (b.items || []).map((it: any, i: number) =>
+                                      i === oIdx ? { ...it, footerText: e.target.value } : it
+                                    )
+                                  }))
+                                }
+                              />
+                              <label>Prova social (ex: 47 pedidos hoje.)</label>
+                            </div>
+                            <div className="nx-field !mb-0">
+                              <input
+                                type="url"
+                                placeholder=" "
+                                value={item.url || ''}
+                                onChange={(e) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    items: (b.items || []).map((it: any, i: number) =>
+                                      i === oIdx ? { ...it, url: e.target.value } : it
+                                    )
+                                  }))
+                                }
+                              />
+                              <label>Link de destino</label>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(block.id, (b) => ({
+                            ...b,
+                            items: [
+                              ...(b.items || []),
+                              {
+                                id: `offer_${Date.now().toString(36)}`,
+                                brandName: brandLabel || 'Destaque',
+                                badgeValue: '-10%',
+                                title: 'Nova oferta especial',
+                                footerText: 'Disponível hoje.',
+                                imageUrl: '',
+                                imagePosX: 50,
+                                imagePosY: 50,
+                                imageZoom: 1,
+                                url: ''
+                              }
+                            ]
+                          }))
+                        }
+                        className="w-full h-9 rounded-xl border border-dashed border-[var(--nx-border-strong)] text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar oferta
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 9. DESTAQUE HORIZONTAL */}
                   {block.type === 'featured_card' && (
                     <div className="space-y-3">
                       <ImageFrameEditor

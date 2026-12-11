@@ -1296,15 +1296,47 @@ async function main() {
       ]
     },
     {
-      id: 'featured-brasa',
-      type: 'featured_card',
-      eyebrow: 'LANÇAMENTO DA SEMANA',
-      title: 'Cheddar Trufado & Bacon',
-      tags: ['ANGUS 180G', 'BRIOCHE'],
-      priceLabel: 'R$ 42,90',
-      ctaLabel: 'Pedir agora',
-      imageUrl: 'https://images.unsplash.com/photo-1553979459-d2229ba7433b?auto=format&fit=crop&w=600&q=80',
-      url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20o%20lan%C3%A7amento%20Cheddar%20Trufado'
+      id: 'offers-brasa',
+      type: 'offers_carousel',
+      sectionTitle: 'Ofertas na chapa hoje:',
+      items: [
+        {
+          id: 'offer-smash-pix',
+          brandName: 'Brasa Delivery',
+          badgeValue: '-15%',
+          title: '15% OFF no Smash Duplo Angus 180g pedindo no WhatsApp!',
+          footerText: '47 pedidos hoje.',
+          imageUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20a%20oferta%20do%20Smash%20Duplo%20com%2015%25%20OFF'
+        },
+        {
+          id: 'offer-cheddar-trufado',
+          brandName: 'Lançamento',
+          badgeValue: 'R$ 42',
+          title: 'Cheddar Trufado & Bacon Crocante no pão brioche',
+          footerText: '32 pedidos hoje.',
+          imageUrl: 'https://images.unsplash.com/photo-1553979459-d2229ba7433b?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20o%20lan%C3%A7amento%20Cheddar%20Trufado'
+        },
+        {
+          id: 'offer-combo-casal',
+          brandName: 'Combo da Casa',
+          badgeValue: 'R$ 84',
+          title: 'Combo Casal: 2 Burgers + Fritas Trufadas + 2 Bebidas',
+          footerText: '19 combos hoje.',
+          imageUrl: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20pedir%20o%20Combo%20Casal'
+        },
+        {
+          id: 'offer-shake-ovo',
+          brandName: 'Sobremesa',
+          badgeValue: 'R$ 22',
+          title: 'Milkshake Artesanal de Ovomaltine 400ml bem cremoso',
+          footerText: '25 pedidos hoje.',
+          imageUrl: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=600&q=80',
+          url: 'https://wa.me/5551981112233?text=Oi!%20Quero%20o%20Milkshake%20de%20Ovomaltine'
+        }
+      ]
     },
     {
       id: 'bento-brasa',

@@ -15,6 +15,7 @@ export type LinkHubBlockType =
   | 'hero_carousel'
   | 'coupon_ticket'
   | 'countdown_banner'
+  | 'offers_carousel'
   | 'bento_grid'
   | 'featured_card'
   | 'action_links'
@@ -719,6 +720,11 @@ export const LINK_HUB_BLOCK_CATALOG: Array<{
     description: 'Contagem regressiva Black Friday / Lançamento com botão Ativar lembrete.'
   },
   {
+    type: 'offers_carousel',
+    label: 'Carrossel de Ofertas',
+    description: 'Cards horizontais com marca, foto, selo recortado de preço/desconto e prova social.'
+  },
+  {
     type: 'bento_grid',
     label: 'Vitrine / Carrossel',
     description: 'Cards visuais em Deck 3D Loop, Carrossel Elástico ou Grade 2×2.'
@@ -798,6 +804,53 @@ export function createDefaultBlock(type: LinkHubBlockType, brandLabel = 'SUA EMP
         ctaActiveLabel: 'Lembrete ativado',
         fallbackOffsetSeconds: 259200,
         reminderWhatsappUrl: ''
+      };
+    case 'offers_carousel':
+      return {
+        id: uid('offers'),
+        type: 'offers_carousel',
+        sectionTitle: 'Ofertas em destaque:',
+        items: [
+          {
+            id: uid('offer'),
+            brandName: 'Oferta da Casa',
+            badgeValue: '-15%',
+            title: '15% OFF no seu primeiro pedido pelo WhatsApp!',
+            footerText: '47 pedidos hoje.',
+            imageUrl:
+              'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          },
+          {
+            id: uid('offer'),
+            brandName: 'Combo Especial',
+            badgeValue: 'R$ 49',
+            title: 'Combo completo com acompanhamento e bebida',
+            footerText: '28 pedidos hoje.',
+            imageUrl:
+              'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=600&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          },
+          {
+            id: uid('offer'),
+            brandName: 'Edição Limitada',
+            badgeValue: 'Novo',
+            title: 'Lançamento exclusivo desta semana na chapa',
+            footerText: '19 pedidos hoje.',
+            imageUrl:
+              'https://images.unsplash.com/photo-1553979459-d2229ba7433b?auto=format&fit=crop&w=600&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          }
+        ]
       };
     case 'bento_grid':
       return {
