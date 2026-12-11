@@ -153,11 +153,11 @@ export function App() {
               }}
               onRefreshSession={restoreSession}
             />
-          ) : view === 'inquiry' ? (
+          ) : view === 'inquiry' || view === 'register' ? (
             <ServiceInquiryTab onBackToLanding={() => setView('landing')} />
-          ) : view === 'login' || view === 'register' ? (
+          ) : view === 'login' ? (
             <AuthPage
-              initialMode={view === 'register' ? 'register' : 'login'}
+              initialMode="login"
               prefillEmail={prefillEmail}
               onSuccess={(authData) => {
                 setUser(authData.user);
@@ -173,8 +173,8 @@ export function App() {
                 setView('login');
               }}
               onGoToRegister={() => {
-                setPrefillEmail('');
-                setView('register');
+                window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                setView('inquiry');
               }}
               onGoToInquiry={() => {
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
