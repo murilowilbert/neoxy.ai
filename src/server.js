@@ -20,11 +20,16 @@ const agendaService = require('./modules/business/agendaService');
 const linkHubService = require('./modules/business/linkHubService');
 const holidaysService = require('./modules/business/holidaysService');
 const notificationService = require('./modules/notifications/notificationService');
+const leadNotificationService = require('./modules/notifications/leadNotificationService');
 const {
   securityHeaders,
   buildCorsOptions,
   createRateLimiter,
+  createLoginBruteForceGuard,
+  validateLoginPayload,
   sanitizeRequestPayload,
+  protectErrorResponses,
+  globalErrorHandler,
   validateMediaUpload,
   timingSafeEqualStr
 } = require('./middleware/security');
@@ -38,6 +43,14 @@ app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.text({ type: 'text/plain', limit: '64kb' }));
 app.use(sanitizeRequestPayload);
+app.use(protectErrorResponses);
+
+const loginBruteForceGuard = createLoginBruteForceGuard({
+  windowMs: 15 * 60 * 1000,
+  maxFailedPerAccount: 5,
+  maxFailedPerIp: 25,
+  message: 'Muitas tentativas incorretas de login. Aguarde 15 minutos e tente novamente.'
+});
 
 const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -87,16 +100,15 @@ app.post('/api/webhooks/whatsapp', (req, res) => {
 // =========================================================================
 // 2. AUTENTICAÇÃO & ONBOARDING DE EMPRESAS
 // =========================================================================
-app.post('/api/auth/login', authRateLimiter, async (req, res) => {
+app.post('/api/auth/login', validateLoginPayload, loginBruteForceGuard.middleware, async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, error: 'Informe e-mail e senha.' });
-    }
     const result = await authService.login(email, password);
+    loginBruteForceGuard.recordSuccess(req, email);
     res.json({ success: true, ...result });
   } catch (err) {
-    res.status(401).json({ success: false, error: err.message });
+    loginBruteForceGuard.recordFailure(req, req.body?.email);
+    res.status(401).json({ success: false, error: 'E-mail ou senha inválidos.' });
   }
 });
 
@@ -324,6 +336,7 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
       niche = '',
       interests = [],
       otherInterest = '',
+      urgency = '',
       phone = '',
       email = '',
       message = ''
@@ -332,6 +345,7 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
     const cleanName = String(name).trim();
     const cleanCompany = String(company || '').trim() || null;
     const cleanNiche = String(niche).trim();
+    const cleanUrgency = String(urgency || '').trim().slice(0, 80) || 'O quanto antes';
     const cleanPhone = String(phone).trim();
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanMessage = String(message || '').trim() || null;
@@ -343,11 +357,11 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
     if (!cleanNiche || cleanNiche.length > 120) {
       return res.status(400).json({ success: false, error: 'Selecione o nicho da sua empresa.' });
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       return res.status(400).json({ success: false, error: 'Informe um e-mail válido.' });
     }
-    if (cleanPhone.replace(/[^0-9]/g, '').length < 8) {
-      return res.status(400).json({ success: false, error: 'Informe um celular / WhatsApp válido.' });
+    if (cleanPhone.replace(/[^0-9]/g, '').length < 10) {
+      return res.status(400).json({ success: false, error: 'Informe um celular / WhatsApp com DDD.' });
     }
 
     const interestList = Array.isArray(interests)
@@ -357,6 +371,7 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Selecione pelo menos um serviço de interesse.' });
     }
 
+    // 1. Salvar PRIMEIRO no banco de dados (nenhum lead se perde se uma API externa falhar)
     const lead = await prismaClient.serviceLead.create({
       data: {
         name: cleanName,
@@ -364,6 +379,7 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
         niche: cleanNiche,
         interests: JSON.stringify(interestList),
         otherInterest: cleanOther,
+        urgency: cleanUrgency,
         phone: cleanPhone,
         email: cleanEmail,
         message: cleanMessage ? cleanMessage.slice(0, 1500) : null,
@@ -371,13 +387,13 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
       }
     });
 
-    // Dispara alerta exclusivo no Sino do Super Admin (adminOnly: true — nunca visível a clientes)
+    // 2. Dispara alerta exclusivo no Sino do Super Admin (adminOnly: true — nunca visível a clientes)
     const servicesLabel = interestList.join(', ') + (cleanOther ? ` (${cleanOther})` : '');
     await prismaClient.systemNotification
       .create({
         data: {
           title: `Novo pedido: ${cleanName}${cleanCompany ? ` · ${cleanCompany}` : ''}`,
-          message: `Nicho: ${cleanNiche} | Interesse: ${servicesLabel} | WhatsApp: ${cleanPhone} | E-mail: ${cleanEmail}${
+          message: `Nicho: ${cleanNiche} | Interesse: ${servicesLabel} | Prazo: ${cleanUrgency} | WhatsApp: ${cleanPhone} | E-mail: ${cleanEmail}${
             cleanMessage ? `\n"${cleanMessage.slice(0, 180)}"` : ''
           }`,
           category: 'ALERT',
@@ -390,13 +406,34 @@ app.post('/api/public/leads', publicLeadRateLimiter, async (req, res) => {
       })
       .catch(() => {});
 
+    // 3. Dispara em paralelo (Promise.allSettled, assíncrono e não-bloqueante) os 4 avisos (WhatsApp + E-mail) e webhook opcional
+    void leadNotificationService
+      .dispatchLeadNotifications({
+        id: lead.id,
+        name: lead.name,
+        company: lead.company,
+        niche: lead.niche,
+        interests: interestList,
+        otherInterest: lead.otherInterest,
+        urgency: lead.urgency,
+        phone: lead.phone,
+        email: lead.email,
+        message: lead.message,
+        createdAt: lead.createdAt
+      })
+      .catch((err) => {
+        logger.warn({ err: err?.message || err, leadId: lead.id }, 'Erro inesperado no dispatcher de notificações de lead');
+      });
+
     res.status(201).json({
       success: true,
       lead: {
         id: lead.id,
         name: lead.name,
+        company: lead.company,
         niche: lead.niche,
         interests: interestList,
+        urgency: lead.urgency,
         createdAt: lead.createdAt
       }
     });
@@ -1418,6 +1455,9 @@ app.get('*', (req, res, next) => {
   }
   res.status(404).json({ error: 'Frontend não encontrado.' });
 });
+
+// Handler global de erros (oculta stack traces, SQL e detalhes internos em produção)
+app.use(globalErrorHandler);
 
 const { ensureDatabaseReady } = require('./database/bootstrap');
 

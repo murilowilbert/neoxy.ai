@@ -5,6 +5,8 @@ const tenantService = require('../tenants/tenantService');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'neoxy-super-secret-jwt-key-2026';
 const JWT_EXPIRES_IN = '7d';
+// Hash dummy válido (bcrypt cost 10) para comparação em tempo constante anti-enumeração de e-mail
+const DUMMY_BCRYPT_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8l4yK1zM8R1Y1mC0vP7hE7tX2K9w2W';
 
 function generateToken(user) {
   return jwt.sign(
@@ -35,10 +37,12 @@ async function login(email, password) {
   });
 
   if (!user) {
+    // Executa comparação bcrypt dummy para evitar timing attack de enumeração de contas
+    await bcrypt.compare(String(password || ''), DUMMY_BCRYPT_HASH).catch(() => {});
     throw new Error('E-mail ou senha inválidos.');
   }
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
+  const valid = await bcrypt.compare(String(password || ''), user.passwordHash);
   if (!valid) {
     throw new Error('E-mail ou senha inválidos.');
   }

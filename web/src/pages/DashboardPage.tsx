@@ -40,7 +40,8 @@ import {
   Image as ImageIcon,
   PanelLeftClose,
   PanelLeftOpen,
-  Key,
+  Power,
+  FlaskConical,
   ChevronRight,
   Tag,
   Radio,
@@ -147,45 +148,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [stockActionsSheetOpen, setStockActionsSheetOpen] = useState(false);
-
-  // Chave API Gemini (IA & Visão de Fotos)
-  const [aiKeyStatus, setAiKeyStatus] = useState<{ configured: boolean; masked: string }>({
-    configured: false,
-    masked: ''
-  });
-  const [aiKeyInput, setAiKeyInput] = useState('');
-  const [savingAiKey, setSavingAiKey] = useState(false);
-
-  useEffect(() => {
-    apiFetch('/api/system/ai-key/status')
-      .then((res) => {
-        if (res.success) {
-          setAiKeyStatus({ configured: Boolean(res.configured), masked: res.masked || '' });
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  async function handleSaveAiKey(e: React.FormEvent) {
-    e.preventDefault();
-    if (!aiKeyInput.trim()) return;
-    setSavingAiKey(true);
-    try {
-      const res = await apiFetch('/api/system/ai-key', {
-        method: 'POST',
-        body: JSON.stringify({ apiKey: aiKeyInput.trim() })
-      });
-      setAiKeyStatus({ configured: true, masked: res.masked || '' });
-      setAiKeyInput('');
-      setToast('Chave API Gemini salva e ativada imediatamente.');
-      setTimeout(() => setToast(null), 3500);
-    } catch (err: any) {
-      setToast(err.message || 'Erro ao salvar chave API.');
-      setTimeout(() => setToast(null), 3500);
-    } finally {
-      setSavingAiKey(false);
-    }
-  }
+  const [aiTestPickerOpen, setAiTestPickerOpen] = useState(false);
+  const [testPhoneInput, setTestPhoneInput] = useState('');
 
   // Dados dos módulos
   const [metrics, setMetrics] = useState<any>(null);
@@ -419,6 +383,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [simLoading, setSimLoading] = useState(false);
 
   const [botFeatures, setBotFeatures] = useState({
+    aiMasterEnabled: true,
+    testModeEnabled: false,
+    testModePhone: '',
+    testModeContactName: '',
     audioUnderstandingEnabled: true,
     pdfReadingEnabled: true,
     antiBanEnabled: true,
@@ -504,7 +472,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setPdvProviderUrl(s.pdvSync?.providerUrl || '');
       setPdvApiKey(s.pdvSync?.apiKey || '');
       const bf = s.botFeatures || {};
+      const nextPhone = String(bf.testModePhone || '').replace(/\D/g, '');
+      setTestPhoneInput(nextPhone);
       setBotFeatures({
+        aiMasterEnabled: bf.aiMasterEnabled !== false,
+        testModeEnabled: bf.testModeEnabled === true,
+        testModePhone: nextPhone,
+        testModeContactName: String(bf.testModeContactName || '').trim(),
         audioUnderstandingEnabled: bf.audioUnderstandingEnabled !== false,
         pdfReadingEnabled: bf.pdfReadingEnabled !== false,
         antiBanEnabled: bf.antiBanEnabled !== false,
@@ -5310,59 +5284,238 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {/* SUB-ABA CONFIGURAÇÕES: AJUSTES DA IA (PERSONA, REGRAS, GEMINI, RECURSOS E COMPORTAMENTO NO WHATSAPP) */}
+        {/* SUB-ABA CONFIGURAÇÕES: AJUSTES DA IA (CONTROLES OPERACIONAIS, PERSONA, REGRAS E COMPORTAMENTO NO WHATSAPP) */}
         {activeTab === 'ai_settings' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up" data-testid="ai-settings-tab">
-            {/* Coluna Esquerda (7 cols): Chave Gemini, Recursos Inteligentes e Comportamento no WhatsApp */}
+            {/* Coluna Esquerda (7 cols): Controles Operacionais (Kill Switch + Modo Teste) e Comportamento no WhatsApp */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Card de Chave API Gemini */}
-              <form
-                onSubmit={handleSaveAiKey}
-                className="nx-spotlight-card p-6 space-y-4"
-              >
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-3">
-                    <div className="nx-icon-tile nx-icon-tile--sm">
-                      <Key className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-[var(--nx-text)]">
-                        Chave API Gemini (IA & Visão de Fotos)
-                      </h3>
-                      <p className="text-[11px] text-[var(--nx-muted)]">
-                        Salva diretamente no arquivo <code className="font-mono">.env</code> local e ativa na hora.
-                      </p>
+              {/* Controles Operacionais da IA no WhatsApp (substitui o antigo card Chave API Gemini) */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {/* CONTROLE A — Chave Mestre Liga/Desliga da IA (Kill Switch) */}
+                <div
+                  data-testid="ai-kill-switch-card"
+                  className={`nx-spotlight-card p-5 flex flex-col justify-between gap-4 border transition-colors ${
+                    botFeatures.aiMasterEnabled
+                      ? ''
+                      : '!border-rose-500/45 bg-rose-500/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={`nx-icon-tile nx-icon-tile--sm shrink-0 ${
+                          botFeatures.aiMasterEnabled
+                            ? ''
+                            : '!bg-rose-500/15 !text-rose-600 dark:!text-rose-400 !border-rose-500/30'
+                        }`}
+                      >
+                        <Power className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-[var(--nx-text)] leading-snug">
+                          Atendimento da IA
+                        </h3>
+                        <p className="text-[11px] text-[var(--nx-muted)] leading-relaxed mt-0.5">
+                          Liga ou pausa imediatamente todas as respostas automáticas no WhatsApp.
+                        </p>
+                      </div>
                     </div>
                   </div>
 
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
-                      aiKeyStatus.configured
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
-                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30'
-                    }`}
-                  >
-                    {aiKeyStatus.configured ? `Ativa (${aiKeyStatus.masked})` : 'Não configurada'}
-                  </span>
+                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--nx-border)]">
+                    <span
+                      data-testid="ai-master-status-badge"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                        botFeatures.aiMasterEnabled
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          botFeatures.aiMasterEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                        }`}
+                      />
+                      {botFeatures.aiMasterEnabled ? 'IA Ativa' : 'IA Pausada'}
+                    </span>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={botFeatures.aiMasterEnabled}
+                      aria-label={botFeatures.aiMasterEnabled ? 'Pausar IA no WhatsApp' : 'Ativar IA no WhatsApp'}
+                      data-testid="ai-master-kill-switch"
+                      disabled={savingBotFeatures}
+                      onClick={() =>
+                        handleUpdateBotFeatures({
+                          aiMasterEnabled: !botFeatures.aiMasterEnabled
+                        })
+                      }
+                      className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors shrink-0 disabled:opacity-60 ${
+                        botFeatures.aiMasterEnabled
+                          ? 'bg-emerald-500'
+                          : 'bg-zinc-300 dark:bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                          botFeatures.aiMasterEnabled ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <input
-                    type="password"
-                    value={aiKeyInput}
-                    onChange={(e) => setAiKeyInput(e.target.value)}
-                    placeholder="Cole sua chave AIzaSy..."
-                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingAiKey || !aiKeyInput.trim()}
-                    className="nx-btn-primary px-5 py-2.5 text-xs shrink-0 disabled:opacity-50"
-                  >
-                    {savingAiKey ? 'Salvando...' : 'Salvar Chave'}
-                  </button>
+                {/* CONTROLE B — Modo de Teste em Contato Específico */}
+                <div
+                  data-testid="ai-test-mode-card"
+                  className={`nx-spotlight-card p-5 flex flex-col justify-between gap-4 border transition-colors ${
+                    botFeatures.testModeEnabled
+                      ? '!border-amber-500/50 bg-amber-500/[0.04]'
+                      : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={`nx-icon-tile nx-icon-tile--sm shrink-0 ${
+                          botFeatures.testModeEnabled
+                            ? '!bg-amber-500/15 !text-amber-700 dark:!text-amber-300 !border-amber-500/30'
+                            : ''
+                        }`}
+                      >
+                        <FlaskConical className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-[var(--nx-text)] leading-snug">
+                          Modo de Teste
+                        </h3>
+                        <p className="text-[11px] text-[var(--nx-muted)] leading-relaxed mt-0.5">
+                          Quando ativo, a IA responde <strong>exclusivamente</strong> ao contato escolhido.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={botFeatures.testModeEnabled}
+                      aria-label={botFeatures.testModeEnabled ? 'Desativar Modo de Teste' : 'Ativar Modo de Teste'}
+                      data-testid="ai-test-mode-switch"
+                      disabled={savingBotFeatures}
+                      onClick={() => {
+                        const nextEnabled = !botFeatures.testModeEnabled;
+                        const typedDigits = testPhoneInput.replace(/\D/g, '');
+                        if (nextEnabled && !typedDigits) {
+                          setAiTestPickerOpen(true);
+                          showToast('Digite um número ou selecione um contato do WhatsApp.');
+                          return;
+                        }
+                        handleUpdateBotFeatures({
+                          testModeEnabled: nextEnabled,
+                          testModePhone: typedDigits
+                        });
+                      }}
+                      className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors shrink-0 disabled:opacity-60 ${
+                        botFeatures.testModeEnabled
+                          ? 'bg-amber-500'
+                          : 'bg-zinc-300 dark:bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                          botFeatures.testModeEnabled ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Campo editável para digitar qualquer número + ícone do WhatsApp ao lado para escolher contato */}
+                  <div className="flex items-center gap-2 pt-3 border-t border-[var(--nx-border)]">
+                    <div
+                      data-testid="ai-test-contact-box"
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] focus-within:border-[var(--nx-primary)] flex items-center gap-2 transition-colors"
+                    >
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        data-testid="ai-test-phone-input"
+                        value={testPhoneInput}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/[^\d+\s()-]/g, '');
+                          setTestPhoneInput(val);
+                        }}
+                        onBlur={() => {
+                          const digits = testPhoneInput.replace(/\D/g, '');
+                          if (digits !== botFeatures.testModePhone) {
+                            handleUpdateBotFeatures({
+                              testModePhone: digits,
+                              testModeContactName: '',
+                              testModeEnabled: digits ? botFeatures.testModeEnabled : false
+                            });
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            (e.currentTarget as HTMLInputElement).blur();
+                          }
+                        }}
+                        placeholder="Digite o número ou escolha..."
+                        aria-label="Número de WhatsApp para Modo de Teste"
+                        className="w-full min-w-0 bg-transparent text-xs font-medium text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] tabular-data focus:outline-none"
+                      />
+                      {botFeatures.testModeContactName &&
+                        testPhoneInput.replace(/\D/g, '') === botFeatures.testModePhone && (
+                          <span className="hidden sm:inline-block max-w-[96px] truncate px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] text-[10px] font-semibold text-[var(--nx-muted)] shrink-0">
+                            {botFeatures.testModeContactName}
+                          </span>
+                        )}
+                      {testPhoneInput && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTestPhoneInput('');
+                            handleUpdateBotFeatures({
+                              testModeEnabled: false,
+                              testModePhone: '',
+                              testModeContactName: ''
+                            });
+                          }}
+                          aria-label="Remover contato de teste"
+                          title="Limpar contato de teste"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <WhatsAppPickerButton
+                      active={aiTestPickerOpen}
+                      onClick={() => setAiTestPickerOpen((v) => !v)}
+                    />
+                  </div>
                 </div>
-              </form>
+              </div>
+
+              <WhatsAppContactsSidePanel
+                standalone
+                isOpen={aiTestPickerOpen}
+                onClose={() => setAiTestPickerOpen(false)}
+                contacts={contacts}
+                selectedPhone={botFeatures.testModePhone}
+                onSelect={(contact) => {
+                  const cleanPhone = String(contact.phone || '').replace(/\D/g, '');
+                  const displayName = contact.name || contact.pushName || cleanPhone;
+                  setTestPhoneInput(cleanPhone);
+                  handleUpdateBotFeatures({
+                    testModePhone: cleanPhone,
+                    testModeContactName: displayName,
+                    testModeEnabled: true
+                  });
+                }}
+              />
 
               {/* Comportamento do Atendente no WhatsApp (movido de Sincronização para Ajustes da IA) */}
               <div className="nx-spotlight-card p-6 space-y-4">

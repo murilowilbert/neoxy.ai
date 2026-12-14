@@ -573,6 +573,140 @@ export const IPhone15ProModel: React.FC<IPhone15ProModelProps> = ({
   );
 };
 
+export interface IPhone15ProMeshProps {
+  texture: THREE.Texture;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  scale?: number;
+  chassisColor?: string;
+  lightFrame?: boolean;
+  children?: React.ReactNode;
+}
+
+/**
+ * Malha reutilizável do iPhone 15 Pro Max em Three.js (/models/iphone.glb).
+ * Aceita qualquer CanvasTexture na tela OLED + filhos 3D (como balões flutuantes no eixo Z).
+ */
+export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
+  texture,
+  position = [0, 0, 0],
+  rotation = [0, Math.PI, 0],
+  scale = 26,
+  chassisColor = '#8F8A81',
+  lightFrame = false,
+  children
+}) => {
+  const { nodes, materials } = useGLTF('/models/iphone.glb', '/draco/') as any;
+
+  const { silverFrameMat, silverButtonMat, thinBlackBezelMat } = useMemo(
+    () => ({
+      silverFrameMat: new THREE.MeshStandardMaterial({
+        color: chassisColor,
+        metalness: 0.34,
+        roughness: 0.28
+      }),
+      silverButtonMat: new THREE.MeshStandardMaterial({
+        color: '#C7CFC7',
+        metalness: 0.38,
+        roughness: 0.26
+      }),
+      thinBlackBezelMat: new THREE.MeshStandardMaterial({
+        color: '#09090B',
+        metalness: 0.14,
+        roughness: 0.16
+      })
+    }),
+    [chassisColor]
+  );
+
+  useEffect(() => {
+    return () => {
+      silverFrameMat.dispose();
+      silverButtonMat.dispose();
+      thinBlackBezelMat.dispose();
+    };
+  }, [silverFrameMat, silverButtonMat, thinBlackBezelMat]);
+
+  useEffect(() => {
+    if (lightFrame) return;
+    const locked = new Set([
+      'zFdeDaGNRwzccye',
+      'ujsvqBWRMnqdwPx',
+      'hUlRcbieVuIiOXG',
+      'jlzuBkUzuJqgiAK',
+      'xNrofRCqOXXHVZt',
+      'pIJKfZsazmcpEiU'
+    ]);
+    Object.entries(materials).forEach(([name, mat]: [string, any]) => {
+      if (!locked.has(name) && mat?.color) {
+        mat.color = new THREE.Color(chassisColor);
+        if (typeof mat.metalness === 'number') {
+          mat.metalness = Math.max(mat.metalness, 0.72);
+        }
+        if (typeof mat.roughness === 'number') {
+          mat.roughness = Math.min(mat.roughness, 0.34);
+        }
+        mat.needsUpdate = true;
+      }
+    });
+  }, [materials, chassisColor, lightFrame]);
+
+  return (
+    <group position={position} rotation={rotation} scale={scale} dispose={null}>
+      <mesh geometry={nodes.ttmRoLdJipiIOmf.geometry} material={lightFrame ? thinBlackBezelMat : materials.hUlRcbieVuIiOXG} scale={0.01} />
+      <mesh geometry={nodes.DjsDkGiopeiEJZK.geometry} material={lightFrame ? silverFrameMat : materials.PaletteMaterial001} scale={0.01} />
+      <mesh geometry={nodes.buRWvyqhBBgcJFo.geometry} material={lightFrame ? silverFrameMat : materials.PaletteMaterial002} scale={0.01} />
+      <mesh geometry={nodes.MrMmlCAsAxJpYqQ_0.geometry} material={lightFrame ? silverFrameMat : materials.dxCVrUCvYhjVxqy} scale={0.01} />
+      <mesh geometry={nodes.wqbHSzWaUxBCwxY_0.geometry} material={lightFrame ? silverFrameMat : materials.MHFGNLrDQbTNima} scale={0.01} />
+      <mesh geometry={nodes.QvGDcbDApaGssma.geometry} material={lightFrame ? silverFrameMat : materials.kUhjpatHUvkBwfM} scale={0.01} />
+      <mesh geometry={nodes.vFwJFNASGvEHWhs.geometry} material={lightFrame ? silverFrameMat : materials.RJoymvEsaIItifI} scale={0.01} />
+      <mesh geometry={nodes.evAxFwhaQUwXuua.geometry} material={lightFrame ? silverFrameMat : materials.KSIxMqttXxxmOYl} scale={0.01} />
+      <mesh geometry={nodes.USxQiqZgxHbRvqB.geometry} material={lightFrame ? silverButtonMat : materials.mcPrzcBUcdqUybC} scale={0.01} />
+      <mesh geometry={nodes.TvgBVmqNmSrFVfW.geometry} material={lightFrame ? silverFrameMat : materials.pIhYLPqiSQOZTjn} scale={0.01} />
+      <mesh geometry={nodes.GuYJryuYunhpphO.geometry} material={lightFrame ? silverFrameMat : materials.eShKpuMNVJTRrgg} scale={0.01} />
+      <mesh geometry={nodes.pvdHknDTGDzVpwc.geometry} material={lightFrame ? silverFrameMat : materials.xdyiJLYTYRfJffH} scale={0.01} />
+      <mesh geometry={nodes.CfghdUoyzvwzIum.geometry} material={lightFrame ? silverButtonMat : materials.jpGaQNgTtEGkTfo} scale={0.01} />
+      <mesh geometry={nodes.DjdhycfQYjKMDyn.geometry} material={lightFrame ? thinBlackBezelMat : materials.ujsvqBWRMnqdwPx} scale={0.01} />
+      <mesh geometry={nodes.usFLmqcyrnltBUr.geometry} material={lightFrame ? silverFrameMat : materials.sxNzrmuTqVeaXdg} scale={0.01} />
+
+      <mesh geometry={nodes.xXDHkMplTIDAXLN.geometry} scale={0.01}>
+        {lightFrame ? (
+          <meshBasicMaterial map={texture} toneMapped={false} />
+        ) : (
+          <meshPhysicalMaterial
+            map={texture}
+            emissiveMap={texture}
+            emissive="#ffffff"
+            emissiveIntensity={0.68}
+            roughness={0.14}
+            metalness={0.04}
+            clearcoat={1}
+            clearcoatRoughness={0.06}
+            toneMapped={false}
+          />
+        )}
+      </mesh>
+
+      <mesh geometry={nodes.vELORlCJixqPHsZ.geometry} material={lightFrame ? thinBlackBezelMat : materials.zFdeDaGNRwzccye} scale={0.01} />
+      <mesh geometry={nodes.EbQGKrWAqhBHiMv.geometry} material={lightFrame ? silverFrameMat : materials.TBLSREBUyLMVtJa} scale={0.01} />
+      <mesh geometry={nodes.EddVrWkqZTlvmci.geometry} material={lightFrame ? thinBlackBezelMat : materials.xNrofRCqOXXHVZt} scale={0.01} />
+      <mesh geometry={nodes.KSWlaxBcnPDpFCs.geometry} material={lightFrame ? silverFrameMat : materials.yQQySPTfbEJufve} scale={0.01} />
+      <mesh geometry={nodes.TakBsdEjEytCAMK.geometry} material={lightFrame ? silverFrameMat : materials.PaletteMaterial003} scale={0.01} />
+      <mesh geometry={nodes.IykfmVvLplTsTEW.geometry} material={lightFrame ? silverFrameMat : materials.PaletteMaterial004} scale={0.01} />
+      <mesh geometry={nodes.wLfSXtbwRlBrwof.geometry} material={lightFrame ? silverFrameMat : materials.oZRkkORNzkufnGD} scale={0.01} />
+      <mesh geometry={nodes.WJwwVjsahIXbJpU.geometry} material={lightFrame ? silverFrameMat : materials.yhcAXNGcJWCqtIS} scale={0.01} />
+      <mesh geometry={nodes.YfrJNXgMvGOAfzz.geometry} material={lightFrame ? silverFrameMat : materials.bCgzXjHOanGdTFV} scale={0.01} />
+      <mesh geometry={nodes.DCLCbjzqejuvsqH.geometry} material={lightFrame ? silverFrameMat : materials.vhaEJjZoqGtyLdo} scale={0.01} />
+      <mesh geometry={nodes.CdalkzDVnwgdEhS.geometry} material={lightFrame ? thinBlackBezelMat : materials.jlzuBkUzuJqgiAK} scale={0.01} />
+      <mesh geometry={nodes.NtjcIgolNGgYlCg.geometry} material={lightFrame ? silverFrameMat : materials.PpwUTnTFZJXxCoE} scale={0.01} />
+      <mesh geometry={nodes.pXBNoLiaMwsDHRF.geometry} material={lightFrame ? silverFrameMat : materials.yiDkEwDSyEhavuP} scale={0.01} />
+      <mesh geometry={nodes.IkoiNqATMVoZFKD.geometry} material={lightFrame ? silverFrameMat : materials.hiVunnLeAHkwGEo} scale={0.01} />
+      <mesh geometry={nodes.rqgRAGHOwnuBypi.geometry} material={lightFrame ? silverButtonMat : materials.HGhEhpqSBZRnjHC} scale={0.01} />
+      {children}
+    </group>
+  );
+};
+
 useGLTF.preload('/models/iphone.glb', '/draco/');
 
 export default IPhone15ProModel;

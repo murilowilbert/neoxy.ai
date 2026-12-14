@@ -125,6 +125,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shaking, setShaking] = useState(false);
+
+  function triggerShake() {
+    setShaking(false);
+    requestAnimationFrame(() => {
+      setShaking(true);
+      setTimeout(() => setShaking(false), 380);
+    });
+  }
 
   useEffect(() => {
     apiFetch('/api/public/auth-slides')
@@ -184,7 +193,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setTouched({ email: true, password: true, userName: true, companyName: true });
-    if (Object.keys(fieldErrors).length > 0) return;
+    if (Object.keys(fieldErrors).length > 0) {
+      triggerShake();
+      return;
+    }
 
     setError(null);
     setLoading(true);
@@ -214,6 +226,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       }
     } catch (err: any) {
       setError(err.message || 'Falha na autenticação. Verifique suas credenciais.');
+      triggerShake();
     } finally {
       setLoading(false);
     }
@@ -277,9 +290,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </div>
         </div>
 
-        {/* Cartão Centralizado Amplo em 2 Colunas (altura fluida entre monitores) */}
+        {/* Cartão Centralizado Amplo em 2 Colunas (fundo sólido sem transparência) */}
         <div className="w-full animate-fade-up">
-          <div className="bg-[var(--nx-surface)]/95 backdrop-blur-sm border border-[var(--nx-border-strong)] rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 md:min-h-[540px]">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 md:min-h-[540px]">
           {/* COLUNA ESQUERDA: Carrossel de Imagens / Promoções gerenciado pelo Admin (oculto no mobile para tela única sem scroll) */}
           <div className="hidden md:flex md:col-span-6 relative md:h-full bg-[#070708] overflow-hidden flex-col justify-between">
             {slides.map((slide, idx) => (
@@ -399,7 +412,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               </div>
 
               {error && (
-                <div className="nx-api-error mb-4 max-h-24 overflow-y-auto text-xs" role="alert">
+                <div
+                  className={`nx-api-error mb-4 max-h-24 overflow-y-auto text-xs ${shaking ? 'nx-shake' : ''}`}
+                  role="alert"
+                  data-testid="auth-error-alert"
+                >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span className="break-words">{error}</span>
                 </div>
@@ -407,8 +424,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
               {/* MODO LOGIN */}
               {mode === 'login' && (
-                <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-                  <div className="nx-field !mb-0">
+                <form
+                  onSubmit={handleSubmit}
+                  noValidate
+                  className="flex flex-col gap-4"
+                  data-testid="auth-login-form"
+                >
+                  <div
+                    className={`nx-field !mb-0 ${
+                      shaking && ((touched.email && fieldErrors.email) || error) ? 'nx-shake' : ''
+                    }`}
+                  >
                     <input
                       id={emailId}
                       type="email"
@@ -425,7 +451,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         setTouched((p) => ({ ...p, email: true }));
                         setTimeout(() => setShowEmailSuggestions(false), 150);
                       }}
-                      className={touched.email && fieldErrors.email ? 'has-error' : ''}
+                      className={(touched.email && fieldErrors.email) || error ? 'has-error' : ''}
                       disabled={loading}
                     />
                     <label htmlFor={emailId}>E-mail</label>
@@ -458,7 +484,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     )}
                   </div>
 
-                  <div className="nx-field !mb-0">
+                  <div
+                    className={`nx-field !mb-0 ${
+                      shaking && ((touched.password && fieldErrors.password) || error) ? 'nx-shake' : ''
+                    }`}
+                  >
                     <input
                       id={passwordId}
                       type={showPass ? 'text' : 'password'}
@@ -470,7 +500,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         setError(null);
                       }}
                       onBlur={() => setTouched((p) => ({ ...p, password: true }))}
-                      className={touched.password && fieldErrors.password ? 'has-error' : ''}
+                      className={(touched.password && fieldErrors.password) || error ? 'has-error' : ''}
                       style={{ paddingRight: '42px' }}
                       disabled={loading}
                     />
@@ -646,7 +676,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         setTouched((p) => ({ ...p, email: true }));
                         setTimeout(() => setShowEmailSuggestions(false), 150);
                       }}
-                      className={touched.email && fieldErrors.email ? 'has-error' : ''}
+                      className={(touched.email && fieldErrors.email) || error ? 'has-error' : ''}
                       disabled={loading}
                     />
                     <label htmlFor={emailId}>E-mail</label>
@@ -677,7 +707,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     )}
                   </div>
 
-                  <div className="nx-field !mb-0">
+                  <div
+                    className={`nx-field !mb-0 ${
+                      shaking && ((touched.password && fieldErrors.password) || error) ? 'nx-shake' : ''
+                    }`}
+                  >
                     <input
                       id={passwordId}
                       type={showPass ? 'text' : 'password'}
@@ -689,7 +723,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         setError(null);
                       }}
                       onBlur={() => setTouched((p) => ({ ...p, password: true }))}
-                      className={touched.password && fieldErrors.password ? 'has-error' : ''}
+                      className={(touched.password && fieldErrors.password) || error ? 'has-error' : ''}
                       style={{ paddingRight: '42px' }}
                       disabled={loading}
                     />

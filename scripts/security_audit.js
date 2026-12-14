@@ -367,7 +367,99 @@ async function runAudit() {
       });
     });
 
-    console.log(`\n🛡️  AUDITORIA CONCLUÍDA: ${passed}/10 verificações OWASP aprovadas com 100% de sucesso!\n`);
+    // 11. Rate Limit Anti-Força Bruta no Login (5 tentativas incorretas -> 429)
+    await check('Rate Limit no Login bloqueia força bruta após 5 tentativas incorretas (429)', async () => {
+      const prevDisable = process.env.DISABLE_RATE_LIMIT;
+      process.env.DISABLE_RATE_LIMIT = 'false';
+      try {
+        const victimEmail = `bruteforce_${runId}@teste.com`;
+        for (let i = 0; i < 5; i += 1) {
+          const failRes = await requestJson(baseUrl, 'POST', '/api/auth/login', {
+            body: { email: victimEmail, password: `wrong-pass-${i}` }
+          });
+          assert.strictEqual(failRes.status, 401, `Tentativa ${i + 1} deveria retornar 401`);
+        }
+        const blockedRes = await requestJson(baseUrl, 'POST', '/api/auth/login', {
+          body: { email: victimEmail, password: 'wrong-pass-6' }
+        });
+        assert.strictEqual(blockedRes.status, 429, '6ª tentativa incorreta deve retornar 429 Too Many Requests');
+        assert(blockedRes.headers['retry-after'], 'Header Retry-After deve estar presente no 429');
+      } finally {
+        process.env.DISABLE_RATE_LIMIT = prevDisable;
+      }
+    });
+
+    // 12. Validação de Schema, Zero Vazamento de passwordHash e Ocultação de Erros Técnicos
+    await check('Login/Me nunca vazam passwordHash, rejeitam type confusion e ocultam stack traces', async () => {
+      // Type confusion / NoSQL-like object injection no login
+      const typeConfRes = await requestJson(baseUrl, 'POST', '/api/auth/login', {
+        body: { email: { $ne: null }, password: { $ne: null } }
+      });
+      assert.strictEqual(typeConfRes.status, 400);
+
+      // JSON malformado nunca deve retornar stack trace HTML
+      const badJsonRes = await requestJson(baseUrl, 'POST', '/api/auth/login', {
+        rawBody: '{"email": "quebrado'
+      });
+      assert.strictEqual(badJsonRes.status, 400);
+      assert.strictEqual(badJsonRes.json?.success, false);
+      assert(!String(badJsonRes.text || '').includes('at JSON.parse'), 'Não deve expor stack trace em JSON inválido');
+
+      // /api/auth/me nunca pode retornar passwordHash
+      const meRes = await requestJson(baseUrl, 'GET', '/api/auth/me', { token: tokenA });
+      assert.strictEqual(meRes.status, 200);
+      assert.strictEqual(meRes.json?.user?.passwordHash, undefined, 'passwordHash jamais pode vazar na API');
+      assert(!meRes.text.includes('passwordHash'), 'Campo passwordHash não pode aparecer no JSON de sessão');
+    });
+
+    // 13. Controles Operacionais da IA no WhatsApp (Kill Switch + Modo de Teste por Contato)
+    await check('Kill Switch pausa IA imediatamente e Modo de Teste restringe respostas ao contato selecionado', async () => {
+      const testPhoneAllowed = '5551999110001';
+      const testPhoneOther = '5551999110002';
+
+      // A) Desliga a IA na Chave Mestre (Kill Switch)
+      const offRes = await requestJson(baseUrl, 'PUT', `/api/tenants/${slugA}/settings`, {
+        token: tokenA,
+        body: { settings: { botFeatures: { aiMasterEnabled: false, testModeEnabled: false } } }
+      });
+      assert.strictEqual(offRes.status, 200);
+
+      const chatPaused = await requestJson(baseUrl, 'POST', `/api/tenants/${slugA}/test-chat`, {
+        token: tokenA,
+        body: { message: 'Oi, tem produto?', customerPhone: testPhoneAllowed }
+      });
+      assert.strictEqual(chatPaused.status, 200);
+      assert.strictEqual(chatPaused.json?.response?.pausedByKillSwitch, true, 'Kill Switch deve pausar a IA');
+
+      // B) Liga a IA + Ativa Modo de Teste exclusivamente para testPhoneAllowed
+      const testModeRes = await requestJson(baseUrl, 'PUT', `/api/tenants/${slugA}/settings`, {
+        token: tokenA,
+        body: {
+          settings: {
+            botFeatures: {
+              aiMasterEnabled: true,
+              testModeEnabled: true,
+              testModePhone: testPhoneAllowed,
+              testModeContactName: 'Contato Teste'
+            }
+          }
+        }
+      });
+      assert.strictEqual(testModeRes.status, 200);
+
+      const chatIgnored = await requestJson(baseUrl, 'POST', `/api/tenants/${slugA}/test-chat`, {
+        token: tokenA,
+        body: { message: 'Oi, quero orçamento', customerPhone: testPhoneOther }
+      });
+      assert.strictEqual(chatIgnored.status, 200);
+      assert.strictEqual(
+        chatIgnored.json?.response?.ignoredByTestMode,
+        true,
+        'Modo de Teste deve ignorar outros contatos'
+      );
+    });
+
+    console.log(`\n🛡️  AUDITORIA CONCLUÍDA: ${passed}/13 verificações OWASP & Controles IA aprovadas com 100% de sucesso!\n`);
   } finally {
     // Limpeza dos dados sintéticos de teste
     for (const id of cleanup.leadIds) {

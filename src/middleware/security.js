@@ -411,11 +411,225 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+// =========================================================================
+// 8. RATE LIMIT ANTI-FORÇA BRUTA NO LOGIN (IP + E-MAIL · MÁX 5 FALHAS / 15 MIN)
+// =========================================================================
+function extractClientIp(req) {
+  return (
+    (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() ||
+    req.ip ||
+    req.socket?.remoteAddress ||
+    'unknown'
+  );
+}
+
+function createLoginBruteForceGuard({
+  windowMs = 15 * 60 * 1000,
+  maxFailedPerAccount = 5,
+  maxFailedPerIp = 25,
+  message = 'Muitas tentativas incorretas de login. Aguarde 15 minutos e tente novamente.'
+} = {}) {
+  const accountStore = new Map();
+  const ipStore = new Map();
+
+  const cleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of accountStore.entries()) {
+      if (now >= v.resetAt) accountStore.delete(k);
+    }
+    for (const [k, v] of ipStore.entries()) {
+      if (now >= v.resetAt) ipStore.delete(k);
+    }
+  }, Math.max(60000, windowMs));
+  if (cleanup.unref) cleanup.unref();
+
+  function getKeys(req, rawEmail) {
+    const ip = extractClientIp(req);
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    return {
+      ip,
+      email,
+      accountKey: email ? `${ip}:${email}` : null
+    };
+  }
+
+  function middleware(req, res, next) {
+    if (process.env.DISABLE_RATE_LIMIT === 'true') return next();
+
+    const { ip, accountKey } = getKeys(req, req.body?.email);
+    const now = Date.now();
+
+    const ipEntry = ipStore.get(ip);
+    if (ipEntry && now < ipEntry.resetAt && ipEntry.count >= maxFailedPerIp) {
+      const retryAfterSec = Math.max(1, Math.ceil((ipEntry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.setHeader('X-RateLimit-Limit', String(maxFailedPerIp));
+      res.setHeader('X-RateLimit-Remaining', '0');
+      logger.warn({ ip, reason: 'ip_cap' }, 'Login bloqueado por proteção anti-força bruta');
+      return res.status(429).json({ success: false, error: message });
+    }
+
+    if (accountKey) {
+      const accEntry = accountStore.get(accountKey);
+      if (accEntry && now < accEntry.resetAt && accEntry.count >= maxFailedPerAccount) {
+        const retryAfterSec = Math.max(1, Math.ceil((accEntry.resetAt - now) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSec));
+        res.setHeader('X-RateLimit-Limit', String(maxFailedPerAccount));
+        res.setHeader('X-RateLimit-Remaining', '0');
+        logger.warn({ ip, accountKey }, 'Login bloqueado após 5 tentativas incorretas');
+        return res.status(429).json({ success: false, error: message });
+      }
+      const remaining = Math.max(
+        0,
+        maxFailedPerAccount - (accEntry && now < accEntry.resetAt ? accEntry.count : 0)
+      );
+      res.setHeader('X-RateLimit-Limit', String(maxFailedPerAccount));
+      res.setHeader('X-RateLimit-Remaining', String(remaining));
+    }
+
+    next();
+  }
+
+  function recordFailure(req, rawEmail) {
+    if (process.env.DISABLE_RATE_LIMIT === 'true') return;
+    const { ip, accountKey } = getKeys(req, rawEmail);
+    const now = Date.now();
+
+    let ipEntry = ipStore.get(ip);
+    if (!ipEntry || now >= ipEntry.resetAt) {
+      ipEntry = { count: 0, resetAt: now + windowMs };
+    }
+    ipEntry.count += 1;
+    ipStore.set(ip, ipEntry);
+
+    if (accountKey) {
+      let accEntry = accountStore.get(accountKey);
+      if (!accEntry || now >= accEntry.resetAt) {
+        accEntry = { count: 0, resetAt: now + windowMs };
+      }
+      accEntry.count += 1;
+      accountStore.set(accountKey, accEntry);
+    }
+  }
+
+  function recordSuccess(req, rawEmail) {
+    const { accountKey } = getKeys(req, rawEmail);
+    if (accountKey) {
+      accountStore.delete(accountKey);
+    }
+  }
+
+  return { middleware, recordFailure, recordSuccess };
+}
+
+// =========================================================================
+// 9. VALIDAÇÃO ESTRITA DE SCHEMA PARA LOGIN (ANTI-TYPE CONFUSION)
+// =========================================================================
+function validateLoginPayload(req, res, next) {
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ success: false, error: 'Informe e-mail e senha válidos.' });
+  }
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    return res.status(400).json({ success: false, error: 'Informe um endereço de e-mail válido.' });
+  }
+  if (!password || password.length > 200) {
+    return res.status(400).json({ success: false, error: 'Informe sua senha.' });
+  }
+  req.body.email = cleanEmail;
+  next();
+}
+
+// =========================================================================
+// 10. OCULTAÇÃO DE DETALHES INTERNOS DE ERRO (PRODUÇÃO & VAZAMENTO SQL/STACK)
+// =========================================================================
+const SENSITIVE_ERROR_PATTERNS = [
+  /prisma/i,
+  /sqlite_/i,
+  /postgres/i,
+  /econnrefused/i,
+  /enoent/i,
+  /select\s+.+\s+from\s+/i,
+  /insert\s+into\s+/i,
+  /update\s+.+\s+set\s+/i,
+  /delete\s+from\s+/i,
+  /\bat\s+[a-z0-9_$.]+\s*\(/i,
+  /[a-z]:\\users\\/i,
+  /\/app\/src\//i
+];
+
+const GENERIC_SERVER_ERROR = 'Ocorreu um erro interno. Tente novamente em instantes.';
+
+function looksLikeTechnicalError(msg) {
+  if (typeof msg !== 'string' || !msg) return false;
+  return SENSITIVE_ERROR_PATTERNS.some((re) => re.test(msg));
+}
+
+function protectErrorResponses(req, res, next) {
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode >= 500 && body && typeof body === 'object') {
+      const rawErr = typeof body.error === 'string' ? body.error : '';
+      const isProd = process.env.NODE_ENV === 'production';
+      if (rawErr && (isProd || looksLikeTechnicalError(rawErr))) {
+        logger.error(
+          { path: req.originalUrl, method: req.method, statusCode: res.statusCode, rawError: rawErr },
+          'Erro 5xx sanitizado antes de responder ao cliente'
+        );
+        const safeBody = { ...body, error: GENERIC_SERVER_ERROR };
+        delete safeBody.stack;
+        delete safeBody.details;
+        return originalJson(safeBody);
+      }
+      if ('stack' in body || 'details' in body) {
+        const safeBody = { ...body };
+        delete safeBody.stack;
+        delete safeBody.details;
+        return originalJson(safeBody);
+      }
+    }
+    return originalJson(body);
+  };
+  next();
+}
+
+function globalErrorHandler(err, req, res, next) {
+  if (res.headersSent) return next(err);
+
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      error: 'Formato JSON inválido na requisição.'
+    });
+  }
+
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      error: 'O arquivo ou conteúdo enviado excede o tamanho máximo permitido.'
+    });
+  }
+
+  logger.error(
+    { path: req.originalUrl, method: req.method, err: err?.message, stack: err?.stack },
+    'Erro não tratado capturado pelo handler global'
+  );
+  return res.status(500).json({
+    success: false,
+    error: GENERIC_SERVER_ERROR
+  });
+}
+
 module.exports = {
   securityHeaders,
   buildCorsOptions,
   createRateLimiter,
+  createLoginBruteForceGuard,
+  validateLoginPayload,
   sanitizeRequestPayload,
+  protectErrorResponses,
+  globalErrorHandler,
   containsXssPayload,
   isValidSlug,
   validateSafeExternalUrl,

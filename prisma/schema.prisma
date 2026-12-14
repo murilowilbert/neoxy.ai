@@ -374,6 +374,7 @@ model ServiceLead {
   niche         String
   interests     String   // JSON array de serviços selecionados
   otherInterest String?
+  urgency       String?  // "O quanto antes" | "Próximos 30 dias" | "Só pesquisando"
   phone         String
   email         String
   message       String?

@@ -19,6 +19,10 @@ class MessageQueueService {
     const raw = tenant?.parsedSettings?.botFeatures || {};
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
     return {
+      aiMasterEnabled: raw.aiMasterEnabled !== false,
+      testModeEnabled: raw.testModeEnabled === true,
+      testModePhone: String(raw.testModePhone || '').replace(/\D/g, ''),
+      testModeContactName: String(raw.testModeContactName || '').trim(),
       audioUnderstandingEnabled: raw.audioUnderstandingEnabled !== false,
       pdfReadingEnabled: raw.pdfReadingEnabled !== false,
       antiBanEnabled: raw.antiBanEnabled !== false,
@@ -28,6 +32,24 @@ class MessageQueueService {
       sentimentAlertEnabled: raw.sentimentAlertEnabled !== false,
       reviewMode: raw.reviewMode || (storeInfo.googleReviewUrl ? 'google_review' : 'poll_csat')
     };
+  }
+
+  /**
+   * Compara dois números de WhatsApp tolerando prefixo DDI 55 e formatação.
+   */
+  phonesMatch(phoneA, phoneB) {
+    const a = String(phoneA || '').replace(/\D/g, '');
+    const b = String(phoneB || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const normA = a.startsWith('55') && a.length >= 12 ? a.slice(2) : a;
+    const normB = b.startsWith('55') && b.length >= 12 ? b.slice(2) : b;
+    if (normA === normB) return true;
+    // Tolera diferença do 9º dígito celular mantendo DDD + últimos 8 dígitos iguais
+    if (normA.length >= 10 && normB.length >= 10) {
+      return normA.slice(0, 2) === normB.slice(0, 2) && normA.slice(-8) === normB.slice(-8);
+    }
+    return false;
   }
 
   /**
@@ -442,6 +464,39 @@ class MessageQueueService {
         }
       }
 
+      // 0.35 Chave Mestre Liga/Desliga da IA (Kill Switch)
+      if (!features.aiMasterEnabled) {
+        logger.info({ tenantId: tenant.id, customerPhone }, 'IA pausada via Chave Mestre (Kill Switch). Mensagem apenas registrada.');
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: mediaSummaryLabel,
+          mediaType
+        });
+        return { text: '', isNoResponse: true, pausedByKillSwitch: true };
+      }
+
+      // 0.40 Modo de Teste em Contato Específico (ignora todos os outros chats)
+      if (features.testModeEnabled) {
+        const isAllowedTestContact =
+          Boolean(features.testModePhone) && this.phonesMatch(customerPhone, features.testModePhone);
+        if (!isAllowedTestContact) {
+          logger.info(
+            { tenantId: tenant.id, customerPhone, testModePhone: features.testModePhone },
+            'Modo de Teste ativo: mensagem de outro contato ignorada pela IA.'
+          );
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'user',
+            content: mediaSummaryLabel,
+            mediaType
+          });
+          return { text: '', isNoResponse: true, ignoredByTestMode: true };
+        }
+      }
+
       // 0.5 Verifica se o contato está na Lista de Bloqueio da IA
       const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
       if (isBlocked) {
@@ -793,6 +848,60 @@ class MessageQueueService {
           photoCodes: [],
           resolvedMedia: [],
           sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: false,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
+
+    // Chave Mestre Liga/Desliga da IA (Kill Switch)
+    if (!features.aiMasterEnabled) {
+      await chatSessionService.appendMessage({
+        tenantId: tenant.id,
+        customerPhone,
+        role: 'user',
+        content: userLabel,
+        mediaType
+      });
+      return {
+        text: '',
+        replyText: '[IA Pausada pela Chave Mestre em Configurações → Ajustes da IA. Nenhuma resposta automática foi enviada.]',
+        isNoResponse: true,
+        isHandoff: false,
+        pausedByKillSwitch: true,
+        photoCodes: [],
+        resolvedMedia: [],
+        imageAnalyzed: false,
+        audioAnalyzed: false,
+        documentAnalyzed: false,
+        matchedStockCount: 0,
+        sampleMatchedStock: []
+      };
+    }
+
+    // Modo de Teste em Contato Específico
+    if (features.testModeEnabled) {
+      const isAllowedTestContact =
+        Boolean(features.testModePhone) && this.phonesMatch(customerPhone, features.testModePhone);
+      if (!isAllowedTestContact) {
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: userLabel,
+          mediaType
+        });
+        return {
+          text: '',
+          replyText: `[Modo de Teste ativo: a IA está respondendo exclusivamente ao contato ${features.testModeContactName || features.testModePhone || 'selecionado'}.]`,
+          isNoResponse: true,
+          isHandoff: false,
+          ignoredByTestMode: true,
+          photoCodes: [],
+          resolvedMedia: [],
           imageAnalyzed: false,
           audioAnalyzed: false,
           documentAnalyzed: false,

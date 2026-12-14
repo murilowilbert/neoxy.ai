@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Search, X } from 'lucide-react';
 import { WhatsAppContactItem } from './dashboard/WhatsAppContactsTab';
 
@@ -99,18 +100,22 @@ interface WhatsAppContactsSidePanelProps {
   contacts: WhatsAppContactItem[];
   selectedPhone?: string;
   onSelect: (contact: WhatsAppContactItem) => void;
+  standalone?: boolean;
 }
 
 /**
  * Gaveta lateral acoplada (mesmo padrão da gaveta de Modelos Salvos) listando contatos
  * na ordem exata de conversas mais recentes do WhatsApp (lastMessageAt DESC).
+ * Quando `standalone={true}`, renderiza via portal como modal centralizado no desktop
+ * e bottom sheet nativo no mobile.
  */
 export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps> = ({
   isOpen,
   onClose,
   contacts,
   selectedPhone = '',
-  onSelect
+  onSelect,
+  standalone = false
 }) => {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -140,6 +145,139 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
 
   const selectedDigits = String(selectedPhone || '').replace(/\D/g, '');
 
+  const panelBody = (
+    <>
+      {/* Pílula visual de Bottom Sheet no mobile */}
+      <div className={`${standalone ? 'sm:hidden' : 'min-[901px]:hidden'} pt-3 pb-1 flex justify-center shrink-0`}>
+        <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
+      </div>
+
+      <div className="px-5 py-3.5 sm:py-4 border-b border-[var(--nx-border)] flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold text-[var(--nx-text)] flex items-center gap-1.5">
+            <span className="text-emerald-600 dark:text-emerald-400">
+              <WhatsAppBrandIcon className="w-3.5 h-3.5" />
+            </span>
+            Contatos do WhatsApp
+          </h3>
+          <p className="text-[11px] text-[var(--nx-subtle)] mt-0.5">
+            Conversas mais recentes primeiro
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-9 h-9 sm:w-8 sm:h-8 rounded-full sm:rounded-lg bg-[var(--nx-surface-alt)] sm:bg-transparent flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors shrink-0"
+          aria-label="Fechar contatos do WhatsApp"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="px-4 py-3 border-b border-[var(--nx-border)] shrink-0">
+        <div className="flex items-center gap-2 h-11 sm:h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] focus-within:border-[var(--nx-primary)]">
+          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--nx-subtle)] shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            inputMode="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar contato ou número..."
+            className="w-full bg-transparent text-[15px] sm:text-xs text-[var(--nx-text)] outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+              aria-label="Limpar busca"
+            >
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
+        {orderedContacts.length === 0 ? (
+          <div className="p-6 text-center text-xs text-[var(--nx-subtle)]">
+            {contacts.length === 0
+              ? 'Nenhum contato sincronizado do WhatsApp ainda.'
+              : 'Nenhum contato encontrado para essa busca.'}
+          </div>
+        ) : (
+          orderedContacts.map((contact) => {
+            const digits = String(contact.phone || '').replace(/\D/g, '');
+            const isSelected = Boolean(selectedDigits && digits === selectedDigits);
+            const displayName = contact.name || contact.pushName || 'Contato WhatsApp';
+            const recentLabel = formatRecentTime(contact.lastMessageAt);
+
+            return (
+              <button
+                key={contact.id}
+                type="button"
+                onClick={() => {
+                  onSelect(contact);
+                  onClose();
+                }}
+                className={`w-full px-4 py-3.5 sm:py-3 flex items-center gap-3 text-left transition-colors active:bg-[var(--nx-surface-alt)] ${
+                  isSelected
+                    ? 'bg-emerald-500/10'
+                    : 'hover:bg-[var(--nx-surface-alt)]/70'
+                }`}
+              >
+                <PickerAvatar contact={contact} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] sm:text-xs font-bold text-[var(--nx-text)] truncate">
+                      {displayName}
+                    </span>
+                    {recentLabel && (
+                      <span className="text-[10.5px] sm:text-[10px] text-[var(--nx-subtle)] tabular-data shrink-0">
+                        {recentLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs sm:text-[11px] text-[var(--nx-subtle)] tabular-data truncate mt-0.5">
+                    +{contact.phone}
+                  </div>
+                </div>
+                {isSelected && (
+                  <span className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                )}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </>
+  );
+
+  if (standalone) {
+    if (!isOpen || typeof document === 'undefined') return null;
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[10015] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+        onClick={onClose}
+      >
+        <div
+          data-testid="whatsapp-contacts-side-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Contatos do WhatsApp"
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-[400px] h-[76svh] sm:h-auto sm:max-h-[78svh] bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] rounded-t-[26px] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        >
+          {panelBody}
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
   return (
     <>
       {/* Backdrop escuro exclusivo no Mobile/Tablet (< 900px) para fechar o Bottom Sheet tocando fora */}
@@ -157,112 +295,7 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
         role={isOpen ? 'dialog' : undefined}
         aria-label="Contatos do WhatsApp"
       >
-        {/* Pílula visual de Bottom Sheet no mobile */}
-        <div className="min-[901px]:hidden pt-3 pb-1 flex justify-center shrink-0">
-          <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
-        </div>
-
-        <div className="px-5 py-3.5 sm:py-4 border-b border-[var(--nx-border)] flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-[var(--nx-text)] flex items-center gap-1.5">
-              <span className="text-emerald-600 dark:text-emerald-400">
-                <WhatsAppBrandIcon className="w-3.5 h-3.5" />
-              </span>
-              Contatos do WhatsApp
-            </h3>
-            <p className="text-[11px] text-[var(--nx-subtle)] mt-0.5">
-              Conversas mais recentes primeiro
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 sm:w-8 sm:h-8 rounded-full sm:rounded-lg bg-[var(--nx-surface-alt)] sm:bg-transparent flex items-center justify-center text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors shrink-0"
-            aria-label="Fechar contatos do WhatsApp"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="px-4 py-3 border-b border-[var(--nx-border)] shrink-0">
-          <div className="flex items-center gap-2 h-11 sm:h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] focus-within:border-[var(--nx-primary)]">
-            <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--nx-subtle)] shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              inputMode="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar contato ou número..."
-              className="w-full bg-transparent text-[15px] sm:text-xs text-[var(--nx-text)] outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
-                aria-label="Limpar busca"
-              >
-                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
-          {orderedContacts.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[var(--nx-subtle)]">
-              {contacts.length === 0
-                ? 'Nenhum contato sincronizado do WhatsApp ainda.'
-                : 'Nenhum contato encontrado para essa busca.'}
-            </div>
-          ) : (
-            orderedContacts.map((contact) => {
-              const digits = String(contact.phone || '').replace(/\D/g, '');
-              const isSelected = Boolean(selectedDigits && digits === selectedDigits);
-              const displayName = contact.name || contact.pushName || 'Contato WhatsApp';
-              const recentLabel = formatRecentTime(contact.lastMessageAt);
-
-              return (
-                <button
-                  key={contact.id}
-                  type="button"
-                  onClick={() => {
-                    onSelect(contact);
-                    onClose();
-                  }}
-                  className={`w-full px-4 py-3.5 sm:py-3 flex items-center gap-3 text-left transition-colors active:bg-[var(--nx-surface-alt)] ${
-                    isSelected
-                      ? 'bg-emerald-500/10'
-                      : 'hover:bg-[var(--nx-surface-alt)]/70'
-                  }`}
-                >
-                  <PickerAvatar contact={contact} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] sm:text-xs font-bold text-[var(--nx-text)] truncate">
-                        {displayName}
-                      </span>
-                      {recentLabel && (
-                        <span className="text-[10.5px] sm:text-[10px] text-[var(--nx-subtle)] tabular-data shrink-0">
-                          {recentLabel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs sm:text-[11px] text-[var(--nx-subtle)] tabular-data truncate mt-0.5">
-                      +{contact.phone}
-                    </div>
-                  </div>
-                  {isSelected && (
-                    <span className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5" />
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
+        {panelBody}
       </div>
     </>
   );
