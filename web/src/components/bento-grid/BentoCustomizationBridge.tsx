@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Environment } from '@react-three/drei';
+import { Environment, Lightformer } from '@react-three/drei';
 import { motion } from 'motion/react';
 import { BarChart2, Image as ImageIcon, LayoutGrid, Palette, Type } from 'lucide-react';
 import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
@@ -117,15 +117,52 @@ const ThreePhonesBridgeScene: React.FC = () => {
 
   return (
     <>
-      <ambientLight intensity={1.15} />
-      <directionalLight position={[6, 5, 5]} intensity={1.35} color="#ffffff" />
-      <directionalLight position={[-4, 4, 4]} intensity={0.85} color="#ffffff" />
-      <Environment preset="studio" environmentIntensity={0.68} />
+      <ambientLight intensity={0.62} />
+      <directionalLight position={[6, 5, 4]} intensity={1.4} color="#ffffff" />
+      <directionalLight position={[-5, 5, 3]} intensity={0.75} color="#F8FAFC" />
+      <directionalLight position={[0, -4, 3]} intensity={0.3} color="#E9D5FF" />
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.65}
+          color="#ffffff"
+          position={[4.2, 2.8, 3.8]}
+          rotation={[0, -0.62, 0.42]}
+          scale={[1.6, 6.2, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.15}
+          color="#F8FAFC"
+          position={[0, 6.2, 2]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[9, 4, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.9}
+          color="#E2E8F0"
+          position={[-4.8, 1.5, 2.5]}
+          rotation={[0, Math.PI / 2.8, 0]}
+          scale={[2.2, 5.5, 1]}
+        />
+      </Environment>
 
-      {/* iPhone 1 (Esquerda/Frente — Brasa & Malte real, aberto à esquerda do leque) */}
-      <group position={[-1.08, -0.82, 0.46]} rotation={[0.04, Math.PI - 0.42, -0.24]}>
+      {/* iPhone 1 (Esquerda/Frente — Brasa & Malte real, com folga limpa à esquerda da barra branca e aberto à esquerda do leque) */}
+      <group position={[-0.36, -0.82, 0.46]} rotation={[0.04, Math.PI - 0.42, -0.24]}>
         <IPhone15ProMesh
           texture={brasaState.tex}
+          rotation={[0, 0, 0]}
+          scale={19.2}
+          chassisColor="#E2E8E2"
+          lightFrame
+        />
+      </group>
+
+      {/* iPhone 2 (Centro — Desentupidora Guri real, ângulo central do leque) */}
+      <group position={[0.50, -0.58, 0.14]} rotation={[0.03, Math.PI - 0.50, -0.11]}>
+        <IPhone15ProMesh
+          texture={guriState.tex}
           rotation={[0, 0, 0]}
           scale={19.6}
           chassisColor="#E2E8E2"
@@ -133,23 +170,12 @@ const ThreePhonesBridgeScene: React.FC = () => {
         />
       </group>
 
-      {/* iPhone 2 (Centro — Desentupidora Guri real, ângulo central do leque) */}
-      <group position={[-0.08, -0.58, 0.14]} rotation={[0.03, Math.PI - 0.50, -0.11]}>
-        <IPhone15ProMesh
-          texture={guriState.tex}
-          rotation={[0, 0, 0]}
-          scale={20.0}
-          chassisColor="#E2E8E2"
-          lightFrame
-        />
-      </group>
-
-      {/* iPhone 3 (Direita/Fundo — página clara real, subindo para o Card 3 fechando o leque) */}
-      <group position={[0.92, -0.34, -0.18]} rotation={[0.02, Math.PI - 0.58, 0.02]}>
+      {/* iPhone 3 (Direita/Fundo — página clara real, subindo para o Card 3 fechando o leque dentro do card) */}
+      <group position={[1.36, -0.34, -0.18]} rotation={[0.02, Math.PI - 0.58, 0.02]}>
         <IPhone15ProMesh
           texture={studioState.tex}
           rotation={[0, 0, 0]}
-          scale={20.4}
+          scale={20.0}
           chassisColor="#E2E8E2"
           lightFrame
         />
@@ -231,9 +257,9 @@ export const BentoCustomizationCard: React.FC = () => {
           Customização
         </motion.h3>
 
-        {/* Barra branca saindo sutilmente pela lateral esquerda (fiel à Referência 7) */}
+        {/* Barra branca maior saindo sutilmente pela lateral esquerda, com folga até o 1º celular */}
         <div
-          className="md:-ml-12 lg:-ml-14 md:w-[348px] rounded-2xl bg-white p-2.5 shadow-[0_16px_38px_rgba(10,10,11,0.16)] border border-black/6 grid grid-cols-5 gap-1.5 select-none"
+          className="md:-ml-12 lg:-ml-16 md:w-[368px] lg:w-[396px] rounded-[22px] bg-white p-3 shadow-[0_20px_48px_rgba(10,10,11,0.18)] border border-black/8 grid grid-cols-5 gap-1.5 select-none"
           aria-label="Ferramentas de personalização NEO"
         >
           {TOOLBAR_ITEMS.map((item, idx) => {
@@ -242,20 +268,20 @@ export const BentoCustomizationCard: React.FC = () => {
             return (
               <div
                 key={item.id}
-                className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 transition-all duration-300 ${
+                className={`rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 transition-all duration-300 ${
                   isActive
                     ? 'bg-[#0A0A0B] text-[#D4FF00] scale-[1.05] shadow-sm'
                     : 'text-[#0A0A0B]/75'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px] shrink-0" />
-                <span className="text-[10px] font-bold leading-none">{item.label}</span>
+                <Icon className="w-[21px] h-[21px] shrink-0" />
+                <span className="text-[11px] font-bold leading-none">{item.label}</span>
               </div>
             );
           })}
         </div>
 
-        <p className="text-[13.5px] text-[#0A0A0B]/78 leading-relaxed font-medium">
+        <p className="text-[13.5px] text-[#0A0A0B]/78 leading-relaxed font-medium max-w-[300px]">
           Monte blocos, fotos, cores e fontes com a cara da sua marca em poucos cliques.
         </p>
       </div>
@@ -264,15 +290,18 @@ export const BentoCustomizationCard: React.FC = () => {
       {!isMobile ? (
         <div
           aria-label="Três variações de Agregadores de Links NEO em iPhones 3D"
-          style={{ clipPath: 'inset(-180px 0px 0px -24px round 0 0 24px 24px)' }}
-          className="hidden md:block absolute right-0 bottom-0 top-0 w-[56%] z-30 pointer-events-none select-none"
+          style={{ clipPath: 'inset(-200px 0px 0px -60px round 0 0 24px 24px)' }}
+          className="hidden md:block absolute right-0 bottom-0 top-0 w-[68%] z-30 pointer-events-none select-none"
         >
-          <div className="absolute right-0 -top-28 bottom-0 w-full">
+          <div
+            className="absolute right-0 -top-28 bottom-0 w-full"
+            style={{ filter: 'drop-shadow(0 16px 24px rgba(10, 10, 11, 0.22))' }}
+          >
             {inView && (
               <Canvas
                 dpr={[1, 1.5]}
                 frameloop={inView ? 'always' : 'demand'}
-                camera={{ position: [0.0, 0.0, 5.7], fov: 34 }}
+                camera={{ position: [0.0, 0.0, 5.9], fov: 34 }}
                 gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
                 style={{ background: 'transparent' }}
               >

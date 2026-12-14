@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Environment } from '@react-three/drei';
+import { Environment, Lightformer } from '@react-three/drei';
 import { motion } from 'motion/react';
 import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
 import {
@@ -93,10 +93,36 @@ const AutomationPhoneScene: React.FC = () => {
 
   return (
     <>
-      <ambientLight intensity={1.15} />
-      <directionalLight position={[4, 6, 6]} intensity={1.15} />
-      <directionalLight position={[-6, 4, 5]} intensity={1.25} color="#ffffff" />
-      <Environment preset="studio" environmentIntensity={0.72} />
+      <ambientLight intensity={0.62} />
+      <directionalLight position={[-6, 5, 4]} intensity={1.35} color="#ffffff" />
+      <directionalLight position={[4, 6, 3]} intensity={0.75} color="#F8FAFC" />
+      <directionalLight position={[0, -4, 3]} intensity={0.35} color="#D4FF00" />
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          color="#ffffff"
+          position={[-3.5, 2.5, 4]}
+          rotation={[0, 0.55, -0.45]}
+          scale={[1.8, 6, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.1}
+          color="#F1F5F9"
+          position={[0, 6, 2]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[8, 4, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.95}
+          color="#E2E8F0"
+          position={[5, 1, 2]}
+          rotation={[0, -Math.PI / 2.6, 0]}
+          scale={[2.5, 6, 1]}
+        />
+      </Environment>
 
       {/* iPhone fixo saindo pela borda esquerda do card verde e cortado rente à base */}
       <group position={[-0.48, -0.46, 0]} rotation={[-0.04, Math.PI + 0.34, -0.22]}>
@@ -166,7 +192,10 @@ export const BentoAutomationCard: React.FC = () => {
           style={{ clipPath: 'inset(-32px -12px 0px -150px round 0 0 24px 24px)' }}
           className="absolute inset-x-0 bottom-0 h-[375px] z-20 pointer-events-none select-none"
         >
-          <div className="w-[calc(100%+140px)] -ml-[115px] h-full">
+          <div
+            className="w-[calc(100%+140px)] -ml-[115px] h-full"
+            style={{ filter: 'drop-shadow(0 18px 26px rgba(10, 10, 11, 0.22))' }}
+          >
             {inView && (
               <Canvas
                 dpr={[1, 1.5]}

@@ -11,6 +11,10 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
+import {
+  createBrushedTitaniumTexture,
+  createSoftPhoneShadowTexture
+} from '../bento-grid/bentoTextures';
 
 export interface WhatsAppScreenData {
   contactName: string;
@@ -598,17 +602,35 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
 }) => {
   const { nodes, materials } = useGLTF('/models/iphone.glb', '/draco/') as any;
 
+  const { brushedTex, softShadowTex } = useMemo(() => {
+    if (!lightFrame) {
+      return { brushedTex: null, softShadowTex: null };
+    }
+    return {
+      brushedTex: createBrushedTitaniumTexture(),
+      softShadowTex: createSoftPhoneShadowTexture()
+    };
+  }, [lightFrame]);
+
   const { silverFrameMat, silverButtonMat, thinBlackBezelMat } = useMemo(
     () => ({
       silverFrameMat: new THREE.MeshStandardMaterial({
         color: chassisColor,
-        metalness: 0.34,
-        roughness: 0.28
+        metalness: 0.62,
+        roughness: 0.34,
+        roughnessMap: brushedTex,
+        bumpMap: brushedTex,
+        bumpScale: 0.0012,
+        envMapIntensity: 1.15
       }),
       silverButtonMat: new THREE.MeshStandardMaterial({
-        color: '#C7CFC7',
-        metalness: 0.38,
-        roughness: 0.26
+        color: '#BFC8BF',
+        metalness: 0.68,
+        roughness: 0.28,
+        roughnessMap: brushedTex,
+        bumpMap: brushedTex,
+        bumpScale: 0.001,
+        envMapIntensity: 1.2
       }),
       thinBlackBezelMat: new THREE.MeshStandardMaterial({
         color: '#09090B',
@@ -616,7 +638,7 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
         roughness: 0.16
       })
     }),
-    [chassisColor]
+    [chassisColor, brushedTex]
   );
 
   useEffect(() => {
@@ -624,8 +646,10 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
       silverFrameMat.dispose();
       silverButtonMat.dispose();
       thinBlackBezelMat.dispose();
+      brushedTex?.dispose();
+      softShadowTex?.dispose();
     };
-  }, [silverFrameMat, silverButtonMat, thinBlackBezelMat]);
+  }, [silverFrameMat, silverButtonMat, thinBlackBezelMat, brushedTex, softShadowTex]);
 
   useEffect(() => {
     if (lightFrame) return;
@@ -671,7 +695,18 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
 
       <mesh geometry={nodes.xXDHkMplTIDAXLN.geometry} scale={0.01}>
         {lightFrame ? (
-          <meshBasicMaterial map={texture} toneMapped={false} />
+          <meshPhysicalMaterial
+            map={texture}
+            emissiveMap={texture}
+            emissive="#ffffff"
+            emissiveIntensity={0.82}
+            roughness={0.22}
+            metalness={0.04}
+            clearcoat={0.55}
+            clearcoatRoughness={0.22}
+            envMapIntensity={0.44}
+            toneMapped={false}
+          />
         ) : (
           <meshPhysicalMaterial
             map={texture}
@@ -702,6 +737,17 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
       <mesh geometry={nodes.pXBNoLiaMwsDHRF.geometry} material={lightFrame ? silverFrameMat : materials.yiDkEwDSyEhavuP} scale={0.01} />
       <mesh geometry={nodes.IkoiNqATMVoZFKD.geometry} material={lightFrame ? silverFrameMat : materials.hiVunnLeAHkwGEo} scale={0.01} />
       <mesh geometry={nodes.rqgRAGHOwnuBypi.geometry} material={lightFrame ? silverButtonMat : materials.HGhEhpqSBZRnjHC} scale={0.01} />
+      {lightFrame && softShadowTex && (
+        <mesh position={[0.008, -0.007, 0.012]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.104, 0.194]} />
+          <meshBasicMaterial
+            map={softShadowTex}
+            transparent
+            opacity={0.52}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
       {children}
     </group>
   );

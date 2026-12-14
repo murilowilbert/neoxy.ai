@@ -545,3 +545,69 @@ export function getSmoothPingPongScroll(
   const clamped = Math.max(0, Math.min(1, (cosine - 0.08) / 0.84));
   return clamped * clamped * (3 - 2 * clamped);
 }
+
+/**
+ * Textura procedural de titânio escovado anodizado para bumpMap/roughnessMap
+ * das bordas e botões dos iPhones 3D.
+ */
+export function createBrushedTitaniumTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#A8A8A8';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Micro-estrias lineares determinísticas simulando aço/titânio escovado
+  for (let i = 0; i < 420; i++) {
+    const y = (i * 19.37) % 256;
+    const x = (i * 47.13) % 256;
+    const len = 36 + ((i * 29) % 140);
+    const isLight = i % 2 === 0;
+    ctx.strokeStyle = isLight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+    ctx.lineWidth = (i % 3 === 0 ? 1.4 : 0.8);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y);
+    ctx.stroke();
+    if (x + len > 256) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(x + len - 256, y);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 6);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Sombra projetada suave em alpha para plano 3D atrás de cada iPhone
+ * (esmaecimento completo até alpha 0 antes das bordas, sem recorte quadrado).
+ */
+export function createSoftPhoneShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 256, 512);
+  ctx.save();
+  ctx.filter = 'blur(26px)';
+  ctx.fillStyle = 'rgba(8, 10, 16, 0.58)';
+  roundedRect(ctx, 48, 52, 160, 408, 36);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
