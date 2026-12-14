@@ -30,76 +30,325 @@ function roundedRect(
  */
 export function createAutomationScreenTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 540;
-  canvas.height = 1170;
+  canvas.width = 720;
+  canvas.height = 1556;
   const ctx = canvas.getContext('2d')!;
 
-  // Fundo escuro WhatsApp + grade de pontos sutil
+  // Fundo escuro WhatsApp iOS Dark Mode (#0B141A) + textura sutil de ícones/motivos WhatsApp
   ctx.fillStyle = '#0B141A';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
-  for (let x = 20; x < canvas.width; x += 34) {
-    for (let y = 170; y < canvas.height - 95; y += 34) {
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.028)';
+  ctx.lineWidth = 2;
+  for (let gx = 28; gx < canvas.width; gx += 68) {
+    for (let gy = 250; gy < canvas.height - 135; gy += 68) {
+      const shiftX = (Math.floor(gy / 68) % 2) * 34;
+      const px = gx + shiftX;
       ctx.beginPath();
-      ctx.arc(x + ((y / 34) % 2 === 0 ? 0 : 17), y, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      if ((Math.floor(gx / 68) + Math.floor(gy / 68)) % 2 === 0) {
+        ctx.arc(px, gy, 10, 0, Math.PI * 1.65);
+      } else {
+        ctx.roundRect(px - 9, gy - 7, 18, 13, 5);
+      }
+      ctx.stroke();
     }
   }
 
-  // Cabeçalho WhatsApp
+  // Cabeçalho WhatsApp iOS Dark (#1F2C34)
   ctx.fillStyle = '#1F2C34';
-  ctx.fillRect(0, 0, canvas.width, 168);
+  ctx.fillRect(0, 0, canvas.width, 218);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fillRect(0, 217, canvas.width, 1.5);
 
-  // Status bar + Dynamic Island
+  // Barra de status iOS 2x (sem pílula duplicada — usa Dynamic Island física do GLB)
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `600 20px ${FONT}`;
-  ctx.fillText('09:41', 38, 44);
-  roundedRect(ctx, canvas.width / 2 - 72, 22, 144, 38, 19);
-  ctx.fillStyle = '#000000';
+  ctx.font = `700 26px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('09:41', 50, 56);
+
+  // 4 barras de sinal + Wi-Fi + bateria à direita
+  [10, 15, 20, 25].forEach((bh, i) => {
+    roundedRect(ctx, 550 + i * 9, 64 - bh, 6, bh, 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+  });
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  [16, 10].forEach((rArc) => {
+    ctx.beginPath();
+    ctx.arc(604, 62, rArc, Math.PI * 1.24, Math.PI * 1.76);
+    ctx.stroke();
+  });
+  ctx.beginPath();
+  ctx.arc(604, 62, 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
 
-  // Avatar NEO Volt + Nome do Atendente
-  ctx.beginPath();
-  ctx.arc(78, 118, 28, 0, Math.PI * 2);
-  ctx.fillStyle = '#D4FF00';
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+  ctx.lineWidth = 2.5;
+  roundedRect(ctx, 630, 42, 42, 22, 6);
+  ctx.stroke();
+  roundedRect(ctx, 634, 46, 32, 14, 3);
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.fillStyle = '#09090B';
-  ctx.font = `800 20px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('NEO', 78, 119);
+  ctx.fillRect(674, 49, 3.5, 9);
+
+  // Botão voltar "<" estilo WhatsApp iOS
+  ctx.strokeStyle = '#25D366';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(46, 142);
+  ctx.lineTo(32, 156);
+  ctx.lineTo(46, 170);
+  ctx.stroke();
+
+  // Avatar circular do cliente fictício (Lucas Ferreira) + fallback instantâneo + foto real via Unsplash
+  const drawAvatarFallback = () => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(104, 156, 36, 0, Math.PI * 2);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(68, 120, 140, 192);
+    grad.addColorStop(0, '#475569');
+    grad.addColorStop(1, '#1E293B');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = `700 24px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LF', 104, 157);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawAvatarFallback();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 22px ${FONT}`;
-  ctx.fillText('Atendimento NEO', 120, 108);
+  ctx.fillStyle = '#E9EDEF';
+  ctx.font = `700 28px ${FONT}`;
+  ctx.fillText('Lucas Ferreira', 156, 142);
   ctx.fillStyle = '#25D366';
-  ctx.font = `500 17px ${FONT}`;
-  ctx.fillText('online · resposta em 0,9s', 120, 134);
+  ctx.font = `500 21px ${FONT}`;
+  ctx.fillText('online', 156, 174);
+
+  // Ícones de Vídeo e Chamada à direita do cabeçalho WhatsApp (#00A884 / #E9EDEF)
+  ctx.strokeStyle = '#E9EDEF';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  roundedRect(ctx, 594, 144, 28, 22, 5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(622, 151);
+  ctx.lineTo(634, 144);
+  ctx.lineTo(634, 166);
+  ctx.lineTo(622, 159);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(668, 156, 12, Math.PI * 0.65, Math.PI * 1.45, false);
+  ctx.stroke();
 
   // Pill "Hoje"
-  roundedRect(ctx, canvas.width / 2 - 44, 192, 88, 30, 10);
+  roundedRect(ctx, canvas.width / 2 - 58, 246, 116, 38, 13);
   ctx.fillStyle = '#182229';
   ctx.fill();
   ctx.fillStyle = '#8696A0';
   ctx.textAlign = 'center';
-  ctx.font = `600 15px ${FONT}`;
-  ctx.fillText('Hoje', canvas.width / 2, 208);
+  ctx.font = `600 19px ${FONT}`;
+  ctx.fillText('Hoje', canvas.width / 2, 266);
 
-  // Silhuetas sutis de contexto na base (os balões principais flutuam em Z na frente)
-  ctx.textAlign = 'left';
-  roundedRect(ctx, 26, canvas.height - 86, canvas.width - 102, 54, 27);
+  // Barra inferior realista do WhatsApp iOS (#1F2C34 + "+", campo Mensagem + mic #00A884)
   ctx.fillStyle = '#1F2C34';
-  ctx.fill();
-  ctx.fillStyle = '#8696A0';
-  ctx.font = `400 18px ${FONT}`;
-  ctx.fillText('Mensagem...', 52, canvas.height - 59);
+  ctx.fillRect(0, canvas.height - 130, canvas.width, 130);
 
+  // Botão "+" à esquerda
+  ctx.strokeStyle = '#8696A0';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(canvas.width - 48, canvas.height - 59, 25, 0, Math.PI * 2);
+  ctx.moveTo(46, canvas.height - 80);
+  ctx.lineTo(46, canvas.height - 52);
+  ctx.moveTo(32, canvas.height - 66);
+  ctx.lineTo(60, canvas.height - 66);
+  ctx.stroke();
+
+  // Campo de entrada pill "Mensagem"
+  roundedRect(ctx, 82, canvas.height - 96, canvas.width - 178, 60, 30);
+  ctx.fillStyle = '#2A3942';
+  ctx.fill();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#8696A0';
+  ctx.font = `400 23px ${FONT}`;
+  ctx.fillText('Mensagem', 112, canvas.height - 65);
+
+  // Ícone câmera sutil dentro da pílula
+  ctx.strokeStyle = '#8696A0';
+  ctx.lineWidth = 2.6;
+  roundedRect(ctx, canvas.width - 144, canvas.height - 77, 24, 18, 4);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(canvas.width - 132, canvas.height - 68, 4.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Botão circular verde #00A884 com microfone à direita
+  ctx.beginPath();
+  ctx.arc(canvas.width - 52, canvas.height - 66, 30, 0, Math.PI * 2);
   ctx.fillStyle = '#00A884';
   ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 3;
+  roundedRect(ctx, canvas.width - 57, canvas.height - 80, 10, 18, 5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(canvas.width - 52, canvas.height - 66, 9, 0.1, Math.PI - 0.1);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(canvas.width - 52, canvas.height - 57);
+  ctx.lineTo(canvas.width - 52, canvas.height - 51);
+  ctx.stroke();
+
+  // Indicador home iOS na base
+  roundedRect(ctx, canvas.width / 2 - 96, canvas.height - 20, 192, 6.5, 3.25);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.fill();
+
+  // Brilho diagonal sutil de vidro sobre o terço superior-direito da tela
+  const drawGlassHighlight = () => {
+    ctx.save();
+    const sheen = ctx.createLinearGradient(canvas.width * 0.22, 0, canvas.width, canvas.height * 0.62);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
+    sheen.addColorStop(0.38, 'rgba(255, 255, 255, 0.022)');
+    sheen.addColorStop(0.75, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.moveTo(canvas.width * 0.18, 0);
+    ctx.lineTo(canvas.width, 0);
+    ctx.lineTo(canvas.width, canvas.height * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  drawGlassHighlight();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 16;
+  tex.needsUpdate = true;
+
+  if (typeof Image !== 'undefined') {
+    const avatarImg = new Image();
+    avatarImg.crossOrigin = 'anonymous';
+    avatarImg.onload = () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(104, 156, 36, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(avatarImg, 68, 120, 72, 72);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(104, 156, 36, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.stroke();
+      ctx.restore();
+      drawGlassHighlight();
+      tex.needsUpdate = true;
+    };
+    avatarImg.src =
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&h=160&q=80';
+  }
+
+  return tex;
+}
+
+/**
+ * Textura de balão flutuante 3D estilo WhatsApp iOS Dark (profundidade real no eixo Z no Card 1).
+ */
+export function createFloatingBubbleTexture(opts: {
+  sender: 'client' | 'ai';
+  text: string[];
+  time: string;
+}): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 580;
+  canvas.height = opts.text.length > 2 ? 226 : 168;
+  const ctx = canvas.getContext('2d')!;
+
+  const isClient = opts.sender === 'client';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Sombra projetada realista do balão WhatsApp sobre a tela
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetX = isClient ? 4 : -4;
+  ctx.shadowOffsetY = 7;
+
+  roundedRect(ctx, 14, 10, canvas.width - 28, canvas.height - 24, 24);
+  ctx.fillStyle = isClient ? '#202C33' : '#005C4B';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = isClient ? 'rgba(255, 255, 255, 0.10)' : 'rgba(37, 211, 102, 0.34)';
+  roundedRect(ctx, 14, 10, canvas.width - 28, canvas.height - 24, 24);
+  ctx.stroke();
+
+  // Tag discreta IA no balão da resposta automática
+  if (!isClient) {
+    roundedRect(ctx, 32, 24, 106, 26, 13);
+    ctx.fillStyle = '#D4FF00';
+    ctx.fill();
+    ctx.fillStyle = '#09090B';
+    ctx.font = `800 14px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText('IA · 0,9s', 85, 37);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#E9EDEF';
+  ctx.font = `500 25px ${FONT}`;
+  ctx.textBaseline = 'top';
+  const startY = isClient ? 30 : 62;
+  opts.text.forEach((line, idx) => {
+    ctx.fillText(line, 34, startY + idx * 35);
+  });
+
+  // Timestamp + duplo check azul (#53BDEB) no balão enviado pela IA
+  const cleanTime = opts.time.replace(/\s*✓+/g, '');
+  ctx.fillStyle = isClient ? '#8696A0' : '#A6C9BE';
+  ctx.font = `500 17px ${FONT}`;
+  ctx.textAlign = 'right';
+  const timeX = isClient ? canvas.width - 34 : canvas.width - 66;
+  const timeY = canvas.height - 42;
+  ctx.fillText(cleanTime, timeX, timeY);
+
+  if (!isClient) {
+    ctx.strokeStyle = '#53BDEB';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const cx = canvas.width - 54;
+    const cy = canvas.height - 32;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 4.5, cy + 4.5);
+    ctx.lineTo(cx + 12.5, cy - 5.5);
+    ctx.moveTo(cx + 6.5, cy);
+    ctx.lineTo(cx + 11, cy + 4.5);
+    ctx.lineTo(cx + 19, cy - 5.5);
+    ctx.stroke();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -109,56 +358,92 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Textura de balão flutuante 3D (para deslocamento real no eixo Z no Card 1).
+ * Textura frontal transparente para os balões 3D extrudados (RoundedBox) do Card 1:
+ * desenha apenas a pílula IA, texto nítido, horário e check azul sobre fundo 100% transparente.
  */
-export function createFloatingBubbleTexture(opts: {
+export function createFloatingBubbleFaceTexture(opts: {
   sender: 'client' | 'ai';
   text: string[];
   time: string;
 }): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = opts.text.length > 2 ? 196 : 148;
+  canvas.width = 580;
+  canvas.height = opts.text.length > 2 ? 226 : 168;
   const ctx = canvas.getContext('2d')!;
 
   const isClient = opts.sender === 'client';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Sombra suave interna do balão
-  roundedRect(ctx, 8, 8, canvas.width - 16, canvas.height - 16, 26);
-  ctx.fillStyle = isClient ? '#FFFFFF' : '#0A0A0B';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = isClient ? 'rgba(10,10,11,0.10)' : 'rgba(212,255,0,0.45)';
-  ctx.stroke();
-
-  // Tag discreta IA
   if (!isClient) {
-    roundedRect(ctx, 26, 20, 96, 24, 12);
+    roundedRect(ctx, 22, 16, 108, 28, 14);
     ctx.fillStyle = '#D4FF00';
     ctx.fill();
     ctx.fillStyle = '#09090B';
-    ctx.font = `700 13px ${FONT}`;
+    ctx.font = `800 14.5px ${FONT}`;
     ctx.textBaseline = 'middle';
-    ctx.fillText('IA · 0,9s', 44, 32);
+    ctx.textAlign = 'center';
+    ctx.fillText('IA · 0,9s', 76, 30);
   }
 
-  ctx.fillStyle = isClient ? '#0A0A0B' : '#FAFAFA';
-  ctx.font = `600 23px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F2F5F7';
+  ctx.font = `500 25px ${FONT}`;
   ctx.textBaseline = 'top';
-  const startY = isClient ? 26 : 54;
+  const startY = isClient ? 24 : 56;
   opts.text.forEach((line, idx) => {
-    ctx.fillText(line, 26, startY + idx * 32);
+    ctx.fillText(line, 24, startY + idx * 35);
   });
 
-  ctx.fillStyle = isClient ? '#71717A' : '#A1A1AA';
-  ctx.font = `500 16px ${FONT}`;
+  const cleanTime = opts.time.replace(/\s*✓+/g, '');
+  ctx.fillStyle = isClient ? '#94A3B8' : '#A6C9BE';
+  ctx.font = `500 17px ${FONT}`;
   ctx.textAlign = 'right';
-  ctx.fillText(opts.time, canvas.width - 28, canvas.height - 34);
+  const timeX = isClient ? canvas.width - 24 : canvas.width - 58;
+  const timeY = canvas.height - 34;
+  ctx.fillText(cleanTime, timeX, timeY);
+
+  if (!isClient) {
+    ctx.strokeStyle = '#53BDEB';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const cx = canvas.width - 46;
+    const cy = canvas.height - 24;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 4.5, cy + 4.5);
+    ctx.lineTo(cx + 12.5, cy - 5.5);
+    ctx.moveTo(cx + 6.5, cy);
+    ctx.lineTo(cx + 11, cy + 4.5);
+    ctx.lineTo(cx + 19, cy - 5.5);
+    ctx.stroke();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Sombra projetada suave de cada balão 3D sobre a tela OLED do WhatsApp.
+ */
+export function createBubbleShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.save();
+  ctx.filter = 'blur(18px)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  roundedRect(ctx, 28, 22, canvas.width - 56, canvas.height - 44, 20);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
 }
@@ -600,14 +885,79 @@ export function createSoftPhoneShadowTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, 256, 512);
   ctx.save();
-  ctx.filter = 'blur(26px)';
-  ctx.fillStyle = 'rgba(8, 10, 16, 0.58)';
-  roundedRect(ctx, 48, 52, 160, 408, 36);
+  ctx.filter = 'blur(20px)';
+  ctx.fillStyle = 'rgba(6, 8, 14, 0.78)';
+  roundedRect(ctx, 44, 46, 168, 420, 36);
   ctx.fill();
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Tela de bloqueio iOS luminosa para o iPhone 3D do Card 6 (Lembretes),
+ * com horário 09:41 e Dynamic Island grande/nítida no topo.
+ */
+export function createRemindersLockScreenTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 540;
+  canvas.height = 1170;
+  const ctx = canvas.getContext('2d')!;
+
+  // Wallpaper iOS aurora azul-gelo luminoso
+  const bgGrad = ctx.createRadialGradient(120, 210, 40, 270, 520, 980);
+  bgGrad.addColorStop(0, '#E0F2FE');
+  bgGrad.addColorStop(0.38, '#93C5FD');
+  bgGrad.addColorStop(0.68, '#60A5FA');
+  bgGrad.addColorStop(1, '#1E3A5F');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Aura dourada quente suave no topo direito
+  const warmGlow = ctx.createRadialGradient(420, 140, 20, 420, 140, 320);
+  warmGlow.addColorStop(0, 'rgba(254, 243, 199, 0.72)');
+  warmGlow.addColorStop(0.55, 'rgba(253, 186, 116, 0.42)');
+  warmGlow.addColorStop(1, 'rgba(253, 186, 116, 0)');
+  ctx.fillStyle = warmGlow;
+  ctx.fillRect(0, 0, canvas.width, 520);
+
+  // Aura celeste suave inferior esquerda
+  const coolGlow = ctx.createRadialGradient(130, 540, 20, 130, 540, 340);
+  coolGlow.addColorStop(0, 'rgba(186, 230, 253, 0.65)');
+  coolGlow.addColorStop(0.6, 'rgba(56, 189, 248, 0.25)');
+  coolGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = coolGlow;
+  ctx.fillRect(0, 180, canvas.width, 640);
+
+  // Horário iOS 09:41 à esquerda (Dynamic Island física já vem do modelo 3D — zero duplicação)
+  ctx.fillStyle = '#0A0A0B';
+  ctx.font = `700 28px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('09:41', 58, 52);
+
+  // Barra de sinal + bateria no canto superior direito (corta fora no enquadramento da Imagem 3)
+  ctx.fillStyle = '#0A0A0B';
+  [10, 15, 20, 25].forEach((barH, idx) => {
+    roundedRect(ctx, 412 + idx * 8, 62 - barH, 5, barH, 2);
+    ctx.fill();
+  });
+  ctx.strokeStyle = 'rgba(10, 10, 11, 0.85)';
+  ctx.lineWidth = 2.4;
+  roundedRect(ctx, 456, 40, 38, 20, 5);
+  ctx.stroke();
+  roundedRect(ctx, 460, 44, 28, 12, 2);
+  ctx.fillStyle = '#0A0A0B';
+  ctx.fill();
+  ctx.fillRect(496, 46, 3, 8);
+
+  // Brilho suave de vidro sutil no canto superior direito da tela de bloqueio (sem avatares)
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   return tex;
 }

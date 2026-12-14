@@ -1,15 +1,10 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import { motion } from 'motion/react';
 import { BarChart2, Image as ImageIcon, LayoutGrid, Palette, Type } from 'lucide-react';
 import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
-import {
-  createLinkHubScreenTexture,
-  getSmoothPingPongScroll,
-  loadLinkHubScreenshotTexture
-} from './bentoTextures';
+import { createLiveLinkHubController } from './liveLinkHubRenderer';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
 import { useBentoInView, useIsBentoMobile } from './useBentoVisibility';
 
@@ -21,98 +16,29 @@ const TOOLBAR_ITEMS = [
   { id: 'text', label: 'Texto', icon: Type }
 ] as const;
 
-interface ScreenshotState {
-  tex: THREE.Texture;
-  visibleFraction: number;
-  isScreenshot: boolean;
-}
-
 /**
- * Cena 3D dos 3 iPhones em leque suave:
- * - Menores (~20), titânio claro e voltados para frente-esquerda;
- * - Exibem prints reais de página inteira dos nossos Agregadores de Links rolando suavemente.
+ * Cena 3D dos 3 iPhones em leque à direita (-3° / +4° / +11°) com motor Retina 2x ao vivo:
+ * - Barra iOS fixa (09:41, rede, Wi-Fi, bateria) + Navbar pill flutuante fixa sobre o scroll;
+ * - Cores OLED fiéis, fotos reais, timer Black Friday contando ao vivo e carrosséis deslizando.
  */
 const ThreePhonesBridgeScene: React.FC = () => {
-  const fallbackBrasa = useMemo(() => createLinkHubScreenTexture('brasa'), []);
-  const fallbackGuri = useMemo(() => createLinkHubScreenTexture('guri'), []);
-  const fallbackStudio = useMemo(() => createLinkHubScreenTexture('studio'), []);
-
-  const [brasaState, setBrasaState] = useState<ScreenshotState>(() => ({
-    tex: fallbackBrasa,
-    visibleFraction: 0.84,
-    isScreenshot: false
-  }));
-  const [guriState, setGuriState] = useState<ScreenshotState>(() => ({
-    tex: fallbackGuri,
-    visibleFraction: 0.84,
-    isScreenshot: false
-  }));
-  const [studioState, setStudioState] = useState<ScreenshotState>(() => ({
-    tex: fallbackStudio,
-    visibleFraction: 0.84,
-    isScreenshot: false
-  }));
-
-  const loadedTexturesRef = useRef<THREE.Texture[]>([]);
+  const brasaCtrl = useMemo(() => createLiveLinkHubController('brasa', 0), []);
+  const guriCtrl = useMemo(() => createLiveLinkHubController('guri', 6.5), []);
+  const studioCtrl = useMemo(() => createLiveLinkHubController('studio', 10.5), []);
 
   useEffect(() => {
-    const cancelBrasa = loadLinkHubScreenshotTexture(
-      '/assets/bento/linkhub-brasa.png',
-      (tex, visibleFraction) => {
-        loadedTexturesRef.current.push(tex);
-        setBrasaState({ tex, visibleFraction, isScreenshot: true });
-      }
-    );
-    const cancelGuri = loadLinkHubScreenshotTexture(
-      '/assets/bento/linkhub-guri.png',
-      (tex, visibleFraction) => {
-        loadedTexturesRef.current.push(tex);
-        setGuriState({ tex, visibleFraction, isScreenshot: true });
-      }
-    );
-    const cancelStudio = loadLinkHubScreenshotTexture(
-      '/assets/bento/linkhub-studio.png',
-      (tex, visibleFraction) => {
-        loadedTexturesRef.current.push(tex);
-        setStudioState({ tex, visibleFraction, isScreenshot: true });
-      }
-    );
-
     return () => {
-      cancelBrasa();
-      cancelGuri();
-      cancelStudio();
-      fallbackBrasa.dispose();
-      fallbackGuri.dispose();
-      fallbackStudio.dispose();
-      loadedTexturesRef.current.forEach((t) => t.dispose());
-      loadedTexturesRef.current = [];
+      brasaCtrl.dispose();
+      guriCtrl.dispose();
+      studioCtrl.dispose();
     };
-  }, [fallbackBrasa, fallbackGuri, fallbackStudio]);
+  }, [brasaCtrl, guriCtrl, studioCtrl]);
 
-  useFrame((state, delta) => {
+  useFrame((state) => {
     const t = state.clock.getElapsedTime();
-
-    if (brasaState.isScreenshot) {
-      const p = getSmoothPingPongScroll(t, 0.0, 18);
-      brasaState.tex.offset.y = (1 - brasaState.visibleFraction) * (1 - p);
-    } else {
-      brasaState.tex.offset.y = (brasaState.tex.offset.y - delta * 0.045 + 1) % 1;
-    }
-
-    if (guriState.isScreenshot) {
-      const p = getSmoothPingPongScroll(t, 0.33, 18);
-      guriState.tex.offset.y = (1 - guriState.visibleFraction) * (1 - p);
-    } else {
-      guriState.tex.offset.y = (guriState.tex.offset.y - delta * 0.038 + 1) % 1;
-    }
-
-    if (studioState.isScreenshot) {
-      const p = getSmoothPingPongScroll(t, 0.66, 18);
-      studioState.tex.offset.y = (1 - studioState.visibleFraction) * (1 - p);
-    } else {
-      studioState.tex.offset.y = (studioState.tex.offset.y - delta * 0.042 + 1) % 1;
-    }
+    brasaCtrl.update(t);
+    guriCtrl.update(t);
+    studioCtrl.update(t);
   });
 
   return (
@@ -148,36 +74,42 @@ const ThreePhonesBridgeScene: React.FC = () => {
         />
       </Environment>
 
-      {/* iPhone 1 (Esquerda/Frente — Brasa & Malte real, com folga limpa à esquerda da barra branca e aberto à esquerda do leque) */}
-      <group position={[-0.36, -0.82, 0.46]} rotation={[0.04, Math.PI - 0.42, -0.24]}>
+      {/* iPhone 1 (Esquerda/Frente — Brasa & Malte real, -3° e sombra caindo à direita sobre o 2º) */}
+      <group position={[-0.34, -0.80, 0.48]} rotation={[0.03, Math.PI - 0.44, -0.052]}>
         <IPhone15ProMesh
-          texture={brasaState.tex}
+          texture={brasaCtrl.texture}
           rotation={[0, 0, 0]}
-          scale={19.2}
+          scale={19.0}
           chassisColor="#E2E8E2"
           lightFrame
+          shadowOffset={[-0.016, -0.005, 0.011]}
+          shadowOpacity={0.76}
         />
       </group>
 
-      {/* iPhone 2 (Centro — Desentupidora Guri real, ângulo central do leque) */}
-      <group position={[0.50, -0.58, 0.14]} rotation={[0.03, Math.PI - 0.50, -0.11]}>
+      {/* iPhone 2 (Centro — Desentupidora Guri real, +4° e sombra caindo à direita sobre o 3º) */}
+      <group position={[0.44, -0.58, 0.14]} rotation={[0.02, Math.PI - 0.50, 0.070]}>
         <IPhone15ProMesh
-          texture={guriState.tex}
+          texture={guriCtrl.texture}
           rotation={[0, 0, 0]}
-          scale={19.6}
+          scale={19.4}
           chassisColor="#E2E8E2"
           lightFrame
+          shadowOffset={[-0.016, -0.005, 0.011]}
+          shadowOpacity={0.74}
         />
       </group>
 
-      {/* iPhone 3 (Direita/Fundo — página clara real, subindo para o Card 3 fechando o leque dentro do card) */}
-      <group position={[1.36, -0.34, -0.18]} rotation={[0.02, Math.PI - 0.58, 0.02]}>
+      {/* iPhone 3 (Direita/Fundo — Studio Lumina claro real, +11° subindo para o Card 3) */}
+      <group position={[1.18, -0.36, -0.20]} rotation={[0.02, Math.PI - 0.56, 0.192]}>
         <IPhone15ProMesh
-          texture={studioState.tex}
+          texture={studioCtrl.texture}
           rotation={[0, 0, 0]}
-          scale={20.0}
+          scale={19.8}
           chassisColor="#E2E8E2"
           lightFrame
+          shadowOffset={[-0.010, -0.006, 0.011]}
+          shadowOpacity={0.48}
         />
       </group>
     </>
@@ -257,7 +189,7 @@ export const BentoCustomizationCard: React.FC = () => {
           Customização
         </motion.h3>
 
-        {/* Barra branca maior saindo sutilmente pela lateral esquerda, com folga até o 1º celular */}
+        {/* Barra branca maior saindo sutilmente pela lateral esquerda, com efeito jelly fluido sem escalar o botão */}
         <div
           className="md:-ml-12 lg:-ml-16 md:w-[368px] lg:w-[396px] rounded-[22px] bg-white p-3 shadow-[0_20px_48px_rgba(10,10,11,0.18)] border border-black/8 grid grid-cols-5 gap-1.5 select-none"
           aria-label="Ferramentas de personalização NEO"
@@ -266,17 +198,29 @@ export const BentoCustomizationCard: React.FC = () => {
             const Icon = item.icon;
             const isActive = idx === activeToolIdx;
             return (
-              <div
+              <button
                 key={item.id}
-                className={`rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 transition-all duration-300 ${
-                  isActive
-                    ? 'bg-[#0A0A0B] text-[#D4FF00] scale-[1.05] shadow-sm'
-                    : 'text-[#0A0A0B]/75'
-                }`}
+                type="button"
+                onClick={() => setActiveToolIdx(idx)}
+                className="relative rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 cursor-pointer focus:outline-none"
               >
-                <Icon className="w-[21px] h-[21px] shrink-0" />
-                <span className="text-[11px] font-bold leading-none">{item.label}</span>
-              </div>
+                {isActive && (
+                  <motion.span
+                    layoutId="bento-custom-jelly-pill"
+                    initial={false}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24, mass: 0.9 }}
+                    className="absolute inset-0 rounded-2xl bg-[#0A0A0B] shadow-sm"
+                  />
+                )}
+                <span
+                  className={`relative z-10 flex flex-col items-center justify-center gap-1.5 transition-colors duration-200 ${
+                    isActive ? 'text-[#D4FF00]' : 'text-[#0A0A0B]/75 hover:text-[#0A0A0B]'
+                  }`}
+                >
+                  <Icon className="w-[21px] h-[21px] shrink-0" />
+                  <span className="text-[11px] font-bold leading-none">{item.label}</span>
+                </span>
+              </button>
             );
           })}
         </div>
@@ -299,7 +243,7 @@ export const BentoCustomizationCard: React.FC = () => {
           >
             {inView && (
               <Canvas
-                dpr={[1, 1.5]}
+                dpr={[1, 2]}
                 frameloop={inView ? 'always' : 'demand'}
                 camera={{ position: [0.0, 0.0, 5.9], fov: 34 }}
                 gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}

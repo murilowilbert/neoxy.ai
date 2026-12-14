@@ -584,6 +584,9 @@ export interface IPhone15ProMeshProps {
   scale?: number;
   chassisColor?: string;
   lightFrame?: boolean;
+  screenGloss?: boolean;
+  shadowOffset?: [number, number, number];
+  shadowOpacity?: number;
   children?: React.ReactNode;
 }
 
@@ -598,6 +601,9 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
   scale = 26,
   chassisColor = '#8F8A81',
   lightFrame = false,
+  screenGloss = false,
+  shadowOffset = [-0.014, -0.006, 0.011],
+  shadowOpacity = 0.68,
   children
 }) => {
   const { nodes, materials } = useGLTF('/models/iphone.glb', '/draco/') as any;
@@ -696,15 +702,16 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
       <mesh geometry={nodes.xXDHkMplTIDAXLN.geometry} scale={0.01}>
         {lightFrame ? (
           <meshPhysicalMaterial
-            map={texture}
+            color="#000000"
             emissiveMap={texture}
             emissive="#ffffff"
-            emissiveIntensity={0.82}
-            roughness={0.22}
-            metalness={0.04}
-            clearcoat={0.55}
-            clearcoatRoughness={0.22}
-            envMapIntensity={0.44}
+            emissiveIntensity={1.0}
+            roughness={screenGloss ? 0.09 : 0.22}
+            metalness={screenGloss ? 0.05 : 0.04}
+            clearcoat={screenGloss ? 0.95 : 0.48}
+            clearcoatRoughness={screenGloss ? 0.06 : 0.22}
+            reflectivity={screenGloss ? 0.92 : 0.5}
+            envMapIntensity={screenGloss ? 0.95 : 0.30}
             toneMapped={false}
           />
         ) : (
@@ -738,12 +745,12 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
       <mesh geometry={nodes.IkoiNqATMVoZFKD.geometry} material={lightFrame ? silverFrameMat : materials.hiVunnLeAHkwGEo} scale={0.01} />
       <mesh geometry={nodes.rqgRAGHOwnuBypi.geometry} material={lightFrame ? silverButtonMat : materials.HGhEhpqSBZRnjHC} scale={0.01} />
       {lightFrame && softShadowTex && (
-        <mesh position={[0.008, -0.007, 0.012]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[0.104, 0.194]} />
+        <mesh position={shadowOffset} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.100, 0.190]} />
           <meshBasicMaterial
             map={softShadowTex}
             transparent
-            opacity={0.52}
+            opacity={shadowOpacity}
             depthWrite={false}
           />
         </mesh>

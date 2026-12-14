@@ -50,11 +50,11 @@ export const BentoInsightsCard: React.FC = () => {
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
       style={{ background: BENTO_GRADIENTS.insights }}
-      className="nx-bento-lit relative md:col-span-3 rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-hidden min-h-[232px] text-[#0A0A0B]"
+      className="nx-bento-lit relative md:col-span-3 rounded-3xl p-5 flex flex-col justify-between gap-4 overflow-hidden min-h-[248px] text-[#0A0A0B]"
     >
       {/* Pilha em leque de papéis (3 camadas empilhadas alternando em deck) */}
       <div
-        className="relative h-[112px] mt-2 select-none cursor-pointer"
+        className="relative h-[132px] mt-1 -mx-1.5 sm:-mx-2 select-none cursor-pointer"
         onClick={() => setFrontIdx((prev) => (prev + 1) % INSIGHT_SLIDES.length)}
         role="button"
         tabIndex={0}
@@ -93,14 +93,14 @@ export const BentoInsightsCard: React.FC = () => {
                 mass: 0.85
               }}
               style={{ zIndex, transformOrigin: 'center bottom' }}
-              className={`absolute inset-x-0 bottom-0 h-[96px] rounded-2xl bg-white border border-black/8 p-2.5 flex items-stretch gap-2.5 ${
+              className={`absolute inset-x-0 bottom-0 h-[116px] rounded-[20px] bg-white border border-black/8 p-3 flex items-stretch gap-3 ${
                 isFront
                   ? 'shadow-[0_14px_28px_rgba(10,10,11,0.14)]'
                   : 'shadow-[0_6px_14px_rgba(10,10,11,0.08)]'
               }`}
             >
               {/* Foto real quadrada à esquerda (fiel à referência) */}
-              <div className="w-[74px] h-full rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+              <div className="w-[90px] h-full rounded-[14px] overflow-hidden bg-zinc-100 shrink-0">
                 <img
                   src={slide.photo}
                   alt={slide.title}
@@ -112,16 +112,16 @@ export const BentoInsightsCard: React.FC = () => {
               {/* Conteúdo + Botão escuro à direita */}
               <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
                 <div className="min-w-0">
-                  <div className="text-[11.5px] font-extrabold text-[#0A0A0B] leading-tight truncate">
+                  <div className="text-[13px] font-extrabold text-[#0A0A0B] leading-tight truncate">
                     {slide.title}
                   </div>
-                  <p className="text-[10px] text-zinc-600 leading-snug line-clamp-2 mt-0.5 font-medium">
+                  <p className="text-[11px] text-zinc-600 leading-snug line-clamp-2 mt-0.5 font-medium">
                     {slide.body}
                   </p>
                 </div>
 
                 <div className="flex justify-end">
-                  <span className="px-2.5 py-1 rounded-full bg-[#0A0A0B] text-white text-[9px] font-bold leading-none">
+                  <span className="px-3 py-1.5 rounded-full bg-[#0A0A0B] text-white text-[10px] font-bold leading-none">
                     {slide.cta}
                   </span>
                 </div>

@@ -24,7 +24,6 @@ import GradientBlinds from '../components/reactbits/GradientBlinds';
 import RotatingText from '../components/reactbits/RotatingText';
 import StarBorder from '../components/reactbits/StarBorder';
 import BentoShowcaseSection from '../components/landing/BentoShowcaseSection';
-import PhoneScrollStorySection from '../components/landing/PhoneScrollStorySection';
 import CommunityContactSection from '../components/landing/CommunityContactSection';
 import ElasticCarousel from '../components/mobile/ElasticCarousel';
 import DeckLoopCarousel from '../components/mobile/DeckLoopCarousel';
@@ -89,7 +88,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         links: [
           { label: copy.nav.cards.modules, href: '#recursos' },
           { label: copy.nav.cards.agendaOs, href: '#como-funciona' },
-          { label: copy.nav.cards.catalogPdv, href: '#experiencia-ia' }
+          { label: copy.nav.cards.catalogPdv, href: '#como-funciona' }
         ]
       },
       {
@@ -449,9 +448,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Seção "Como funciona?" — Bento Grid 3D Scroll-Driven com Pop-Out */}
         <BentoShowcaseSection />
-
-        {/* Seção Scrollytelling Estilo Apple — iPhone 17 3D Fixo no Scroll */}
-        <PhoneScrollStorySection />
 
         {/* Seção de Planos — Preto Real (#050506) + GradientBlinds WebGL2 no Desktop / CSS Leve no Mobile */}
         <section id="planos" className="scroll-mt-24 bg-[#050506] text-white border-t border-[#1D1D21] relative overflow-hidden">

@@ -3,7 +3,7 @@
  * Mantém a cor principal fiel à referência adicionando profundidade luminosa sutil.
  */
 export const BENTO_GRADIENTS = {
-  automation: 'linear-gradient(148deg, #C3DF9E 0%, #B5D38E 52%, #A3C578 100%)',
+  automation: 'linear-gradient(148deg, #CCE4A8 0%, #C2DC9A 52%, #B2CF87 100%)',
   agenda: 'linear-gradient(148deg, #FCA3C4 0%, #F78EB5 52%, #EC76A2 100%)',
   interactive: 'linear-gradient(148deg, #FDA59F 0%, #FA908A 52%, #F17871 100%)',
   insights: 'linear-gradient(148deg, #FEEB98 0%, #FCE078 52%, #F6D258 100%)',
