@@ -225,7 +225,7 @@ async function main() {
   await runTest('Auth API: login admin@neoxy.ai retorna JWT válido', async () => {
     const { status, data } = await httpJson('/api/auth/login', {
       method: 'POST',
-      body: { email: 'admin@neoxy.ai', password: 'neoxy123' }
+      body: { email: 'admin@neoxy.ai', password: 'neo123' }
     });
     assert.strictEqual(status, 200);
     assert.strictEqual(data.success, true);

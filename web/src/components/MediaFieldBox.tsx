@@ -428,7 +428,7 @@ export const MediaFieldBox: React.FC<MediaFieldBoxProps> = ({
                   handleAddUrl();
                 }
               }}
-              placeholder="Cole a URL da foto ou vídeo..."
+              placeholder="URL da foto ou vídeo"
               data-testid="media-stage-url-input"
               className="w-full h-[46px] pl-8 pr-3 rounded-xl bg-[var(--nx-surface)] border-[1.5px] border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-primary)] transition-colors"
             />

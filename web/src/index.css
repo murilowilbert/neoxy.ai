@@ -96,12 +96,6 @@ html {
   }
 }
 
-/* Modal 2 colunas (Serviços e Produtos com palco de mídia) */
-.nx-modal-main--2col {
-  width: min(920px, calc(100vw - 32px));
-  max-width: 920px;
-}
-
 :root {
   /* Paleta NEO — Alabastro Neutro, Preto Carbono & NEO Volt (Amarelo Neon) */
   --nx-bg: #F6F6F4;
@@ -1507,6 +1501,12 @@ input[type='number'] {
 
 .nx-modal-main--wide {
   width: 860px;
+  max-width: 95vw;
+}
+
+/* Modal 2 colunas (Serviços e Produtos com palco de mídia amplo sem truncamento) */
+.nx-modal-main.nx-modal-main--2col {
+  width: min(1040px, calc(100vw - 32px));
   max-width: 95vw;
 }
 

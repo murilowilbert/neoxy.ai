@@ -14,7 +14,7 @@ async function run() {
     // Login Ferragens Marlene
     const loginRes = await axios.post(`${baseUrl}/api/auth/login`, {
       email: 'contato@ferragensmarlene.com.br',
-      password: 'neoxy123'
+      password: 'neo123'
     });
     const token = loginRes.data.token;
     assert(token, 'Token JWT deve ser retornado');
@@ -193,7 +193,7 @@ async function run() {
     // 12. Promoções aplicadas a SERVIÇOS (Desentupidora Guri)
     const guriLogin = await axios.post(`${baseUrl}/api/auth/login`, {
       email: 'contato@desentupidoraguri.com.br',
-      password: 'neoxy123'
+      password: 'neo123'
     });
     const guriAuth = { headers: { Authorization: `Bearer ${guriLogin.data.token}` } };
     const guriSrvBefore = await axios.get(`${baseUrl}/api/tenants/desentupidora-guri/services`, guriAuth);

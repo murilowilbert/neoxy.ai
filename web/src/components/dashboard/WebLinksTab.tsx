@@ -295,7 +295,7 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
   }
 
   return (
-    <div className="space-y-4 animate-fade-up pb-6" data-testid="web-links-tab">
+    <div className="space-y-4 animate-fade-up pb-36 lg:pb-8" data-testid="web-links-tab">
       {/* CABEÇALHO UNIFICADO + 3 SUB-ABAS + AÇÕES RÁPIDAS */}
       <div className="nx-spotlight-card p-4 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -377,19 +377,19 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
           </div>
         </div>
 
-        {/* 3 SUB-ABAS LIMPAS: EDITOR VISUAL | INSIGHTS | DOMÍNIO & QR */}
-        <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-[var(--nx-border)]">
+        {/* 3 SUB-ABAS LIMPAS: EDITOR VISUAL | INSIGHTS | DOMÍNIO & QR (1 linha sem quebra no mobile) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-[var(--nx-border)]">
           <div
-            className="inline-flex items-center p-1 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)]"
+            className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)]"
             role="tablist"
             aria-label="Seções de Web Links"
           >
             {(
               [
-                { id: 'editor', label: 'Editor Visual', icon: <Layers className="w-3.5 h-3.5" /> },
-                { id: 'insights', label: 'Insights', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-                { id: 'domain', label: 'Domínio & QR', icon: <Globe className="w-3.5 h-3.5" /> }
-              ] as Array<{ id: StudioSubTab; label: string; icon: React.ReactNode }>
+                { id: 'editor', label: 'Editor Visual', mobileLabel: 'Editor', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
+                { id: 'insights', label: 'Insights', mobileLabel: 'Insights', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
+                { id: 'domain', label: 'Domínio & QR', mobileLabel: 'Domínio', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> }
+              ] as Array<{ id: StudioSubTab; label: string; mobileLabel: string; icon: React.ReactNode }>
             ).map((t) => (
               <button
                 key={t.id}
@@ -398,14 +398,15 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
                 aria-selected={subTab === t.id}
                 data-testid={`linkhub-subtab-${t.id}`}
                 onClick={() => setSubTab(t.id)}
-                className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-9 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                   subTab === t.id
                     ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
                     : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
                 }`}
               >
                 {t.icon}
-                <span>{t.label}</span>
+                <span className="sm:hidden">{t.mobileLabel}</span>
+                <span className="hidden sm:inline">{t.label}</span>
               </button>
             ))}
           </div>
@@ -455,33 +456,34 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
                 mobileView === 'preview' ? 'hidden lg:block' : 'block'
               }`}
             >
-              {/* Seletor Sessões | Aparência (Cores & Fontes) */}
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)]">
+              {/* Seletor Sessões | Aparência (1 linha limpa no mobile e desktop) */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)]">
                 <button
                   type="button"
                   data-testid="linkhub-pane-sections"
                   onClick={() => setEditorPane('sections')}
-                  className={`h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                  className={`h-10 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                     editorPane === 'sections'
                       ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
                       : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
                   }`}
                 >
-                  <Layers className="w-4 h-4" />
+                  <Layers className="w-4 h-4 shrink-0" />
                   <span>Sessões ({draftBlocks.length})</span>
                 </button>
                 <button
                   type="button"
                   data-testid="linkhub-pane-appearance"
                   onClick={() => setEditorPane('appearance')}
-                  className={`h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                  className={`h-10 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                     editorPane === 'appearance'
                       ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
                       : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
                   }`}
                 >
-                  <Palette className="w-4 h-4" />
-                  <span>Aparência (Cores & Fontes)</span>
+                  <Palette className="w-4 h-4 shrink-0" />
+                  <span className="sm:hidden">Aparência</span>
+                  <span className="hidden sm:inline">Aparência (Cores & Fontes)</span>
                 </button>
               </div>
 
@@ -528,47 +530,51 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
             )}
           </div>
 
-          {/* BARRA INFERIOR FIXA NO MOBILE (< lg): ALTERNAR EDITAR ↔ PRÉVIA 1:1 + PUBLICAR */}
-          <div className="lg:hidden sticky bottom-3 z-30 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto w-full max-w-[400px] p-1.5 rounded-2xl bg-[var(--nx-surface)]/95 backdrop-blur-xl border border-[var(--nx-border-strong)] shadow-[0_12px_32px_rgba(0,0,0,0.22)] flex items-center gap-1.5">
-              <div className="flex-1 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--nx-bg)]">
-                <button
-                  type="button"
-                  onClick={() => setMobileView('edit')}
-                  className={`h-10 rounded-[10px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    mobileView === 'edit'
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                      : 'text-[var(--nx-muted)]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Editar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileView('preview')}
-                  className={`h-10 rounded-[10px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    mobileView === 'preview'
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                      : 'text-[var(--nx-muted)]'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Prévia 1:1</span>
-                </button>
-              </div>
+          {/* BARRA INFERIOR FIXA NO MOBILE (< lg) VIA PORTAL: SEMPRE ACIMA DO MOBILE BOTTOM DOCK */}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div className="lg:hidden fixed bottom-[88px] inset-x-4 z-40 flex justify-center pointer-events-none">
+                <div className="pointer-events-auto w-full max-w-[400px] p-1.5 rounded-2xl bg-[var(--nx-surface)]/95 backdrop-blur-xl border border-[var(--nx-border-strong)] shadow-[0_12px_32px_rgba(0,0,0,0.22)] flex items-center gap-1.5">
+                  <div className="flex-1 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--nx-bg)]">
+                    <button
+                      type="button"
+                      onClick={() => setMobileView('edit')}
+                      className={`h-10 rounded-[10px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        mobileView === 'edit'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                          : 'text-[var(--nx-muted)]'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileView('preview')}
+                      className={`h-10 rounded-[10px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        mobileView === 'preview'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                          : 'text-[var(--nx-muted)]'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>Prévia 1:1</span>
+                    </button>
+                  </div>
 
-              <button
-                type="button"
-                disabled={!hasUnsavedChanges || saving}
-                onClick={handlePublishVisualChanges}
-                className="nx-btn-primary h-10 px-4 text-xs shrink-0 disabled:opacity-45"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? '...' : 'Publicar'}</span>
-              </button>
-            </div>
-          </div>
+                  <button
+                    type="button"
+                    disabled={!hasUnsavedChanges || saving}
+                    onClick={handlePublishVisualChanges}
+                    className="nx-btn-primary h-10 px-4 text-xs shrink-0 disabled:opacity-45"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{saving ? '...' : 'Publicar'}</span>
+                  </button>
+                </div>
+              </div>,
+              document.body
+            )}
         </div>
       )}
 

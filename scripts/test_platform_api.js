@@ -18,7 +18,7 @@ async function runTests() {
     const loginRetail = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'contato@ferragensmarlene.com.br', password: 'neoxy123' })
+      body: JSON.stringify({ email: 'contato@ferragensmarlene.com.br', password: 'neo123' })
     }).then(r => r.json());
 
     assert.strictEqual(loginRetail.success, true);
@@ -52,7 +52,7 @@ async function runTests() {
     const loginOffice = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'contato@primecontabil.com.br', password: 'neoxy123' })
+      body: JSON.stringify({ email: 'contato@primecontabil.com.br', password: 'neo123' })
     }).then(r => r.json());
 
     const officeDocs = await fetch(`${baseUrl}/api/tenants/escritorio-demo/documents`, {
@@ -66,7 +66,7 @@ async function runTests() {
     const loginAdmin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@neoxy.ai', password: 'neoxy123' })
+      body: JSON.stringify({ email: 'admin@neoxy.ai', password: 'neo123' })
     }).then(r => r.json());
     assert.strictEqual(loginAdmin.user.role, 'SUPER_ADMIN');
     assert(loginAdmin.tenants.length >= 3);

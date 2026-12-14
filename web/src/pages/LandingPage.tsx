@@ -497,21 +497,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             }}
           />
 
-          <div className="relative z-10 max-w-6xl mx-auto px-6 py-24">
+          <div className="relative z-10 max-w-6xl mx-auto px-6 pt-24 sm:pt-28 pb-16 sm:pb-20">
             <AnimatedContent
               distance={26}
               duration={0.55}
-              className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-14"
+              className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-10"
             >
-              <div className="max-w-xl space-y-2.5">
+              <div className="max-w-xl space-y-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-[#D4FF00] backdrop-blur-md">
                   <NeoxyLogo variant="cube" height={14} tone="white" />
                   <span>{copy.plansSection.badge}</span>
                 </div>
-                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white">
                   {copy.plansSection.heading}
                 </h2>
-                <p className="text-base text-zinc-300/90">
+                <p className="text-sm sm:text-base text-zinc-300/90">
                   {copy.plansSection.subtitle}
                 </p>
               </div>
@@ -520,7 +520,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <AnimatedContent distance={32} duration={0.58}>
               <ElasticCarousel
-                desktopClassName="grid-cols-1 md:grid-cols-3 gap-6 items-stretch"
+                desktopClassName="grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6 items-stretch"
                 itemClassName="w-[88%] sm:w-[70%]"
                 gap={14}
                 darkSurface={true}
@@ -530,33 +530,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {copy.plansSection.plans.map((plan) => (
                   <div
                     key={plan.name}
-                    className={`nx-spotlight-card nx-spotlight-card--dark p-7 flex flex-col justify-between h-full !backdrop-blur-md ${
+                    className={`nx-spotlight-card nx-spotlight-card--dark p-5 sm:p-6 flex flex-col justify-between h-full !backdrop-blur-md ${
                       plan.featured
                         ? '!border-[#D4FF00]/60 shadow-[0_0_42px_rgba(212,255,0,0.14)]'
                         : ''
                     }`}
                   >
                   <div>
-                    <div className="flex items-start justify-between gap-3 mb-2">
+                    <div className="flex items-start justify-between gap-3 mb-1.5">
                       <div>
-                        <h3 className="text-[24px] leading-tight font-bold text-white">
+                        <h3 className="text-[22px] leading-tight font-bold text-white">
                           {plan.name}
                         </h3>
-                        <p className="text-[16px] font-medium text-zinc-400 mt-0.5">
+                        <p className="text-[14px] sm:text-[15px] font-medium text-zinc-400 mt-0.5">
                           {plan.subhead}
                         </p>
                       </div>
                       {plan.badge && (
-                        <span className="px-3 py-1 rounded-full text-xs font-bold nx-volt-badge shrink-0">
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold nx-volt-badge shrink-0">
                           {plan.badge}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-baseline gap-1.5 my-5">
+                    <div className="flex items-baseline gap-1.5 my-3.5 sm:my-4">
                       <span className="text-sm text-zinc-400">{copy.plansSection.currency}</span>
                       <span
-                        className={`text-4xl font-bold tracking-tight tabular-data ${
+                        className={`text-3xl sm:text-4xl font-bold tracking-tight tabular-data ${
                           plan.featured ? 'text-[#D4FF00]' : 'text-white'
                         }`}
                       >
@@ -565,13 +565,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <span className="text-sm text-zinc-400">{plan.period}</span>
                     </div>
 
-                    <p className="text-[14px] text-zinc-400 leading-relaxed mb-6">
+                    <p className="text-[13.5px] text-zinc-400 leading-relaxed mb-4 sm:mb-5">
                       {plan.description}
                     </p>
 
-                    <ul className="space-y-3 border-t border-white/10 pt-6 mb-8">
+                    <ul className="space-y-2.5 border-t border-white/10 pt-4 sm:pt-5 mb-6">
                       {plan.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2.5 text-[14px] text-zinc-200">
+                        <li key={feat} className="flex items-start gap-2.5 text-[13.5px] text-zinc-200 leading-snug">
                           <span
                             className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                               plan.featured
@@ -591,7 +591,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <button
                       type="button"
                       onClick={onGoToRegister}
-                      className={`w-full py-3.5 px-5 rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] ${
+                      className={`w-full py-3 px-5 rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] ${
                         plan.featured
                           ? 'nx-btn-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_22px_rgba(189,254,1,0.30)]'
                           : 'bg-[#16161C] text-white border border-white/14 hover:bg-[#1E1E26]'
@@ -622,7 +622,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       }
                       textColor={plan.featured ? '#09090B' : '#FFFFFF'}
                       borderColor={plan.featured ? 'rgba(9, 9, 11, 0.16)' : 'rgba(255, 255, 255, 0.14)'}
-                      className={`w-full py-3.5 px-5 text-[16px] font-semibold ${
+                      className={`w-full py-3 px-5 text-[15px] font-semibold ${
                         plan.featured
                           ? 'shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_22px_rgba(189,254,1,0.30)]'
                           : 'hover:bg-[#1E1E26]'
@@ -637,7 +637,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </AnimatedContent>
 
             {/* Chamada para outros serviços sob medida (abre aba Solicitar Projeto) */}
-            <div className="mt-10 rounded-2xl bg-white/[0.04] border border-white/12 backdrop-blur-md p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="mt-8 rounded-2xl bg-white/[0.04] border border-white/12 backdrop-blur-md p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="space-y-1 max-w-2xl">
                 <div className="text-base font-bold text-white">
                   {copy.plansSection.customBannerTitle}

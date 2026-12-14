@@ -9,6 +9,17 @@ interface CommunityContactSectionProps {
   onOpenInquiry: () => void;
 }
 
+const NEO_OFFICIAL_CONTACTS = {
+  email: 'contato@useneo.tech',
+  emailUrl: 'mailto:contato@useneo.tech',
+  whatsappDisplayPt: '(51) 99999-9999',
+  whatsappDisplayIntl: '+55 (51) 99999-9999',
+  whatsappUrl:
+    'https://wa.me/5551999999999?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.',
+  instagramUrl: 'https://instagram.com/useneo.tech',
+  facebookUrl: 'https://facebook.com/useneo.tech'
+} as const;
+
 const COMMUNITY_COPY: Record<
   Language,
   {
@@ -35,8 +46,8 @@ const COMMUNITY_COPY: Record<
     requestProject: 'Solicitar projeto',
     rights: '© 2026 NEO. Todos os direitos reservados.',
     contactsTitle: 'Contatos',
-    whatsappLabel: '(51) 99999-9999',
-    emailLabel: 'contato@neoxy.ai',
+    whatsappLabel: NEO_OFFICIAL_CONTACTS.whatsappDisplayPt,
+    emailLabel: NEO_OFFICIAL_CONTACTS.email,
     openWhatsapp: 'Abrir WhatsApp',
     openEmail: 'Enviar e-mail',
     terms: 'Termos de Uso',
@@ -49,7 +60,7 @@ const COMMUNITY_COPY: Record<
     privacyBody: [
       'A NEO trata dados pessoais e comerciais estritamente para operar o atendimento, entregar projetos contratados e responder solicitações enviadas nos formulários da plataforma, em conformidade com a LGPD.',
       'Os dados de cada empresa permanecem isolados por tenant, com proteção contra acesso não autorizado e criptografia em trânsito.',
-      'Para solicitar atualização ou remoção de dados, entre em contato pelo e-mail contato@neoxy.ai.'
+      'Para solicitar atualização ou remoção de dados, entre em contato pelo e-mail contato@useneo.tech.'
     ]
   },
   en: {
@@ -59,8 +70,8 @@ const COMMUNITY_COPY: Record<
     requestProject: 'Request project',
     rights: '© 2026 NEO. All rights reserved.',
     contactsTitle: 'Contacts',
-    whatsappLabel: '+55 (51) 99999-9999',
-    emailLabel: 'contato@neoxy.ai',
+    whatsappLabel: NEO_OFFICIAL_CONTACTS.whatsappDisplayIntl,
+    emailLabel: NEO_OFFICIAL_CONTACTS.email,
     openWhatsapp: 'Open WhatsApp',
     openEmail: 'Send email',
     terms: 'Terms of use',
@@ -73,7 +84,7 @@ const COMMUNITY_COPY: Record<
     privacyBody: [
       'NEO processes personal and business information strictly to operate your services and respond to inquiries submitted on our platform.',
       'Each workspace is isolated per tenant with strict access controls and encryption in transit.',
-      'To request data export or deletion, reach out to contato@neoxy.ai.'
+      'To request data export or deletion, reach out to contato@useneo.tech.'
     ]
   },
   es: {
@@ -83,8 +94,8 @@ const COMMUNITY_COPY: Record<
     requestProject: 'Solicitar proyecto',
     rights: '© 2026 NEO. Todos los derechos reservados.',
     contactsTitle: 'Contactos',
-    whatsappLabel: '+55 (51) 99999-9999',
-    emailLabel: 'contato@neoxy.ai',
+    whatsappLabel: NEO_OFFICIAL_CONTACTS.whatsappDisplayIntl,
+    emailLabel: NEO_OFFICIAL_CONTACTS.email,
     openWhatsapp: 'Abrir WhatsApp',
     openEmail: 'Enviar correo',
     terms: 'Términos de uso',
@@ -97,16 +108,15 @@ const COMMUNITY_COPY: Record<
     privacyBody: [
       'NEO trata los datos personales y comerciales únicamente para operar los servicios contratados y responder solicitudes.',
       'Los datos de cada empresa permanecen aislados por tenant con controles estrictos de acceso.',
-      'Para solicitar actualización o eliminación de datos, escribe a contato@neoxy.ai.'
+      'Para solicitar actualización o eliminación de datos, escribe a contato@useneo.tech.'
     ]
   }
 };
 
-const WHATSAPP_URL =
-  'https://wa.me/5551999999999?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.';
-const EMAIL_URL = 'mailto:contato@neoxy.ai';
-const INSTAGRAM_URL = 'https://instagram.com/neoxy.ai';
-const FACEBOOK_URL = 'https://facebook.com/neoxy.ai';
+const WHATSAPP_URL = NEO_OFFICIAL_CONTACTS.whatsappUrl;
+const EMAIL_URL = NEO_OFFICIAL_CONTACTS.emailUrl;
+const INSTAGRAM_URL = NEO_OFFICIAL_CONTACTS.instagramUrl;
+const FACEBOOK_URL = NEO_OFFICIAL_CONTACTS.facebookUrl;
 
 const FacebookIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
@@ -198,12 +208,12 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
           distance={30}
           duration={0.58}
           stagger={0.08}
-          className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch"
+          className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch"
         >
           {/* COLUNA 1: Comunidade + Botões + Logo + Copyright */}
-          <div className="md:col-span-5 nx-card-interactive !rounded-[28px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-8 flex flex-col justify-between gap-10">
+          <div className="md:col-span-5 nx-card-interactive !rounded-[26px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-6 sm:p-7 flex flex-col justify-between gap-8">
             <div className="space-y-4">
-              <h2 className="text-3xl sm:text-[34px] font-bold tracking-tight text-[var(--nx-text)] leading-[1.08]">
+              <h2 className="text-2xl sm:text-[32px] font-bold tracking-tight text-[var(--nx-text)] leading-[1.1]">
                 {copy.joinTitle}
               </h2>
               <p className="text-sm text-[var(--nx-muted)] leading-relaxed">{copy.joinSub}</p>
@@ -212,7 +222,7 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                   href={WHATSAPP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="nx-btn-primary px-5 py-2.5 text-xs"
+                  className="nx-btn-primary h-10 px-5 text-xs"
                 >
                   <span>{copy.joinCta}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -220,32 +230,38 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                 <button
                   type="button"
                   onClick={onOpenInquiry}
-                  className="nx-btn-secondary px-4 py-2.5 text-xs"
+                  className="nx-btn-secondary h-10 px-4 text-xs"
                 >
                   {copy.requestProject}
                 </button>
               </div>
             </div>
 
-            <div className="space-y-2.5 pt-2">
+            <div className="space-y-2 pt-4 border-t border-[var(--nx-border)]">
               <NeoxyLogo variant="lockup" height={16} />
               <p className="text-[11px] text-[var(--nx-subtle)]">{copy.rights}</p>
             </div>
           </div>
 
           {/* COLUNA 2: Card de Contatos + Card de Termos/Privacidade */}
-          <div className="md:col-span-5 flex flex-col gap-6">
+          <div className="md:col-span-5 flex flex-col gap-5">
             {/* Contatos */}
-            <div className="flex-1 nx-card-interactive !rounded-[28px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-7 flex flex-col justify-between gap-5">
-              <h3 className="text-2xl sm:text-[28px] font-bold tracking-tight text-[var(--nx-text)] leading-tight">
+            <div className="flex-1 nx-card-interactive !rounded-[26px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-6 sm:p-7 flex flex-col justify-between gap-5">
+              <h3 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--nx-text)] leading-tight">
                 {copy.contactsTitle}
               </h3>
 
               <div className="space-y-3">
-                {/* WhatsApp com ícone oficial WhatsApp + botão direto ao lado */}
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--nx-bg)]/90 border border-[var(--nx-border)] px-3.5 py-3">
+                {/* WhatsApp — linguagem visual unificada NEO (mesmo tile, proporção e peso do E-mail) */}
+                <a
+                  href={WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={copy.openWhatsapp}
+                  className="group flex items-center justify-between gap-3 rounded-2xl bg-[var(--nx-bg)]/90 border border-[var(--nx-border)] hover:border-[var(--nx-border-strong)] px-3.5 py-3 transition-colors"
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="w-10 h-10 rounded-xl bg-[#0A0A0B] text-[#D4FF00] dark:bg-white/[0.08] dark:text-[#D4FF00] border border-black/10 dark:border-white/10 flex items-center justify-center shrink-0">
                       <WhatsAppBrandIcon className="w-[18px] h-[18px]" />
                     </span>
                     <div className="min-w-0">
@@ -257,22 +273,19 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                       </div>
                     </div>
                   </div>
-                  <a
-                    href={WHATSAPP_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={copy.openWhatsapp}
-                    aria-label={copy.openWhatsapp}
-                    className="w-9 h-9 rounded-full bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:scale-105 transition-transform flex items-center justify-center shrink-0"
-                  >
+                  <span className="w-9 h-9 rounded-full bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] group-hover:scale-105 transition-transform flex items-center justify-center shrink-0">
                     <ArrowUpRight className="w-4 h-4" />
-                  </a>
-                </div>
+                  </span>
+                </a>
 
-                {/* E-mail com ícone oficial de E-mail + botão direto ao lado */}
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--nx-bg)]/90 border border-[var(--nx-border)] px-3.5 py-3">
+                {/* E-mail — linguagem visual unificada NEO */}
+                <a
+                  href={EMAIL_URL}
+                  aria-label={copy.openEmail}
+                  className="group flex items-center justify-between gap-3 rounded-2xl bg-[var(--nx-bg)]/90 border border-[var(--nx-border)] hover:border-[var(--nx-border-strong)] px-3.5 py-3 transition-colors"
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-[#0E0E10] dark:bg-white/10 text-[#D4FF00] flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="w-10 h-10 rounded-xl bg-[#0A0A0B] text-[#D4FF00] dark:bg-white/[0.08] dark:text-[#D4FF00] border border-black/10 dark:border-white/10 flex items-center justify-center shrink-0">
                       <EmailBrandIcon className="w-[18px] h-[18px]" />
                     </span>
                     <div className="min-w-0">
@@ -284,20 +297,15 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                       </div>
                     </div>
                   </div>
-                  <a
-                    href={EMAIL_URL}
-                    title={copy.openEmail}
-                    aria-label={copy.openEmail}
-                    className="w-9 h-9 rounded-full bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:scale-105 transition-transform flex items-center justify-center shrink-0"
-                  >
+                  <span className="w-9 h-9 rounded-full bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] group-hover:scale-105 transition-transform flex items-center justify-center shrink-0">
                     <ArrowUpRight className="w-4 h-4" />
-                  </a>
-                </div>
+                  </span>
+                </a>
               </div>
             </div>
 
             {/* Termos de Uso | Política de Privacidade */}
-            <div className="nx-card-interactive !rounded-[24px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_20px_50px_rgba(0,0,0,0.3)] px-6 py-5 flex items-center justify-center gap-4 text-xs sm:text-[13px] font-semibold">
+            <div className="nx-card-interactive !rounded-[22px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_20px_50px_rgba(0,0,0,0.3)] px-5 py-4 flex items-center justify-center gap-4 text-xs sm:text-[13px] font-semibold">
               <button
                 type="button"
                 onClick={() => setLegalModal('terms')}
@@ -316,17 +324,17 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
             </div>
           </div>
 
-          {/* COLUNA 3: Card vertical com Facebook, Instagram e WhatsApp */}
-          <div className="md:col-span-2 nx-card-interactive !rounded-[28px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-5 flex md:flex-col items-center justify-center gap-5">
+          {/* COLUNA 3: Card vertical (desktop) / barra horizontal (mobile) com redes oficiais */}
+          <div className="md:col-span-2 nx-card-interactive !rounded-[26px] !bg-white dark:!bg-[#0E0E10] !border-white/20 dark:!border-[var(--nx-border)] shadow-[0_24px_60px_rgba(0,0,0,0.34)] p-5 flex md:flex-col items-center justify-center gap-4">
             <a
               href={FACEBOOK_URL}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Facebook da NEO"
               title="Facebook"
-              className="w-12 h-12 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
+              className="w-11 h-11 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
             >
-              <FacebookIcon className="w-5 h-5" />
+              <FacebookIcon className="w-[18px] h-[18px]" />
             </a>
             <a
               href={INSTAGRAM_URL}
@@ -334,9 +342,9 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
               rel="noopener noreferrer"
               aria-label="Instagram da NEO"
               title="Instagram"
-              className="w-12 h-12 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
+              className="w-11 h-11 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
             >
-              <InstagramIcon className="w-5 h-5" />
+              <InstagramIcon className="w-[18px] h-[18px]" />
             </a>
             <a
               href={WHATSAPP_URL}
@@ -344,9 +352,9 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
               rel="noopener noreferrer"
               aria-label="WhatsApp da NEO"
               title="WhatsApp"
-              className="w-12 h-12 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
+              className="w-11 h-11 rounded-2xl bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] hover:bg-[var(--nx-volt)] hover:text-[#09090B] hover:scale-105 transition-all flex items-center justify-center"
             >
-              <WhatsAppBrandIcon className="w-5 h-5" />
+              <WhatsAppBrandIcon className="w-[18px] h-[18px]" />
             </a>
           </div>
         </AnimatedContent>

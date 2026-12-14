@@ -40,13 +40,13 @@ const NICHES = [
 ];
 
 const SERVICES = [
-  { id: 'Criação de Landing Page', icon: Globe },
-  { id: 'Agregador de Links', icon: Link2 },
-  { id: 'IA para WhatsApp', icon: MessageSquare },
-  { id: 'IA para Instagram', icon: Instagram },
-  { id: 'IA para E-mail', icon: Mail },
-  { id: 'Software sob medida', icon: Code2 },
-  { id: 'Outro', icon: Plus }
+  { id: 'Criação de Landing Page', label: 'Landing Page', icon: Globe },
+  { id: 'Agregador de Links', label: 'Agregador de Links', icon: Link2 },
+  { id: 'IA para WhatsApp', label: 'IA WhatsApp', icon: MessageSquare },
+  { id: 'IA para Instagram', label: 'IA Instagram', icon: Instagram },
+  { id: 'IA para E-mail', label: 'IA para E-mail', icon: Mail },
+  { id: 'Software sob medida', label: 'Software sob medida', icon: Code2 },
+  { id: 'Outro', label: 'Outro', icon: Plus }
 ];
 
 const COPY: Record<
@@ -90,7 +90,7 @@ const COPY: Record<
     name: 'Seu nome completo',
     company: 'Empresa (opcional)',
     phone: 'Celular / WhatsApp',
-    email: 'E-mail corporativo',
+    email: 'E-mail',
     message: 'Mensagem (descreva o que precisa)',
     submit: 'Enviar solicitação',
     sending: 'Enviando...',
@@ -113,7 +113,7 @@ const COPY: Record<
     name: 'Full name',
     company: 'Company (optional)',
     phone: 'Phone / WhatsApp',
-    email: 'Work email',
+    email: 'Email',
     message: 'Message (describe what you need)',
     submit: 'Send request',
     sending: 'Sending...',
@@ -136,7 +136,7 @@ const COPY: Record<
     name: 'Nombre completo',
     company: 'Empresa (opcional)',
     phone: 'Celular / WhatsApp',
-    email: 'Correo corporativo',
+    email: 'Correo',
     message: 'Mensaje (describe lo que necesitas)',
     submit: 'Enviar solicitud',
     sending: 'Enviando...',
@@ -267,10 +267,28 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
   return (
     <div
       data-testid="service-inquiry-tab"
-      className="h-[100dvh] overflow-hidden bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 transition-colors"
+      className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 transition-colors"
     >
-      {/* Bloco centralizado único sem scroll no mobile e desktop (idêntico à AuthPage) */}
-      <div className="max-w-3xl w-full mx-auto flex flex-col gap-3.5 sm:gap-5">
+      {/* Textura sutil geométrica + brilho ambiente NEO Volt */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute inset-0 opacity-[0.06] dark:opacity-[0.075]"
+          style={{
+            backgroundImage: 'radial-gradient(circle, currentColor 1px, transparent 1px)',
+            backgroundSize: '24px 24px'
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 68% 42% at 50% -6%, rgba(212, 255, 0, 0.12) 0%, rgba(189, 254, 1, 0.04) 46%, transparent 74%)'
+          }}
+        />
+      </div>
+
+      {/* Bloco centralizado fluido em 4 etapas */}
+      <div className="relative z-10 max-w-3xl w-full mx-auto flex flex-col gap-3.5 sm:gap-5">
         {/* Topo flutuante Apple Liquid Glass */}
         <div className="w-full shrink-0 animate-fade-down">
           <div className="nx-liquid-glass rounded-full pl-4 sm:pl-5 pr-2 py-1.5 sm:py-2 flex items-center justify-between">
@@ -415,29 +433,34 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                   </div>
                 </div>
               ) : step === 2 ? (
-                /* ETAPA 2: SERVIÇOS / INTERESSE */
+                /* ETAPA 2: SERVIÇOS / INTERESSE (grade simétrica 2 colunas no mobile e desktop) */
                 <div className="space-y-4" data-testid="inquiry-step-2">
                   <p className="text-xs sm:text-sm font-medium text-[var(--nx-muted)]">
                     {t.interestPrompt}
                   </p>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {SERVICES.map((srv) => {
                       const Icon = srv.icon;
                       const active = interests.includes(srv.id);
+                      const isOther = srv.id === 'Outro';
                       return (
                         <button
                           key={srv.id}
                           type="button"
                           onClick={() => toggleInterest(srv.id)}
-                          className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full text-xs font-semibold border-[1.5px] transition-all ${
+                          className={`min-h-[50px] px-3 sm:px-3.5 py-2.5 rounded-xl text-[12px] sm:text-xs font-semibold border-[1.5px] transition-all flex items-center justify-between gap-2 text-left ${
+                            isOther ? 'col-span-2 justify-center sm:justify-between' : ''
+                          } ${
                             active
                               ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-[var(--nx-primary)] shadow-sm'
                               : 'bg-[var(--nx-surface)] border-[var(--nx-border-strong)] text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span>{srv.id}</span>
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <span className="leading-[1.2]">{srv.label}</span>
+                          </span>
                           {active && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </button>
                       );
@@ -458,22 +481,22 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2.5 pt-1">
+                  <div className="grid grid-cols-12 sm:flex sm:items-center sm:justify-between gap-2.5 pt-1.5">
                     <button
                       type="button"
                       onClick={() => setStep(1)}
-                      className="nx-btn-secondary px-4 py-2.5 text-sm"
+                      className="nx-btn-secondary col-span-5 sm:w-auto h-11 px-4 text-sm justify-center"
                     >
-                      <ArrowLeft className="w-4 h-4" />
+                      <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>{t.prev}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => goToStep(3)}
-                      className="nx-btn-primary flex-1 sm:flex-none px-7 py-2.5 text-sm"
+                      className="nx-btn-primary col-span-7 sm:w-auto h-11 px-6 text-sm justify-center"
                     >
                       <span>{t.next}</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
                   </div>
                 </div>
@@ -580,22 +603,22 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2.5 pt-1">
+                  <div className="grid grid-cols-12 sm:flex sm:items-center sm:justify-between gap-2.5 pt-1.5">
                     <button
                       type="button"
                       onClick={() => setStep(2)}
-                      className="nx-btn-secondary px-4 py-2.5 text-sm"
+                      className="nx-btn-secondary col-span-5 sm:w-auto h-11 px-4 text-sm justify-center"
                     >
-                      <ArrowLeft className="w-4 h-4" />
+                      <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>{t.prev}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => goToStep(4)}
-                      className="nx-btn-primary flex-1 sm:flex-none px-7 py-2.5 text-sm"
+                      className="nx-btn-primary col-span-7 sm:w-auto h-11 px-6 text-sm justify-center"
                     >
                       <span>{t.next}</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
                   </div>
                 </div>
@@ -639,20 +662,20 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                     <label htmlFor={messageId}>{t.message}</label>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2.5 pt-1">
+                  <div className="grid grid-cols-12 sm:flex sm:items-center sm:justify-between gap-2.5 pt-1.5">
                     <button
                       type="button"
                       onClick={() => setStep(3)}
-                      className="nx-btn-secondary px-4 py-2.5 text-sm"
+                      className="nx-btn-secondary col-span-5 sm:w-auto h-11 px-4 text-sm justify-center"
                     >
-                      <ArrowLeft className="w-4 h-4" />
+                      <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>{t.prev}</span>
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
                       data-testid="inquiry-submit-btn"
-                      className="nx-btn-primary flex-1 sm:flex-none px-7 py-2.5 text-sm disabled:opacity-60"
+                      className="nx-btn-primary col-span-7 sm:w-auto h-11 px-6 text-sm justify-center disabled:opacity-60"
                     >
                       {submitting ? (
                         <>
@@ -661,7 +684,7 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                         </>
                       ) : (
                         <>
-                          <Send className="w-4 h-4" />
+                          <Send className="w-4 h-4 shrink-0" />
                           <span>{t.submit}</span>
                         </>
                       )}

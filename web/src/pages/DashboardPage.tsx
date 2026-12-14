@@ -7142,24 +7142,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <CustomSelect
-                      label="Unidade"
-                      value={newCatalog.unit}
-                      onChange={(val) => setNewCatalog({ ...newCatalog, unit: val })}
-                      options={[
-                        { value: 'un', label: 'Unidade (un)' },
-                        { value: 'cx', label: 'Caixa (cx)' },
-                        { value: 'kg', label: 'Quilograma (kg)' },
-                        { value: 'm', label: 'Metro (m)' },
-                        { value: 'lt', label: 'Litro (lt)' },
-                        { value: 'bd', label: 'Balde (bd)' },
-                        { value: 'pct', label: 'Pacote (pct)' },
-                        { value: 'kit', label: 'Kit (kit)' },
-                        { value: 'par', label: 'Par (par)' }
-                      ]}
-                    />
-                    <div className="nx-field !mb-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                    <div className="sm:col-span-4 min-w-0">
+                      <CustomSelect
+                        label="Unidade"
+                        value={newCatalog.unit}
+                        onChange={(val) => setNewCatalog({ ...newCatalog, unit: val })}
+                        options={[
+                          { value: 'un', label: 'Unidade (un)' },
+                          { value: 'cx', label: 'Caixa (cx)' },
+                          { value: 'kg', label: 'Quilograma (kg)' },
+                          { value: 'm', label: 'Metro (m)' },
+                          { value: 'lt', label: 'Litro (lt)' },
+                          { value: 'bd', label: 'Balde (bd)' },
+                          { value: 'pct', label: 'Pacote (pct)' },
+                          { value: 'kit', label: 'Kit (kit)' },
+                          { value: 'par', label: 'Par (par)' }
+                        ]}
+                      />
+                    </div>
+                    <div className="nx-field !mb-0 sm:col-span-3 min-w-0">
                       <input
                         type="text"
                         placeholder=" "
@@ -7168,7 +7170,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                       <label>Marca</label>
                     </div>
-                    <div className="nx-field !mb-0">
+                    <div className="nx-field !mb-0 sm:col-span-5 min-w-0">
                       <input
                         type="text"
                         placeholder=" "

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   AlertCircle,
@@ -37,22 +38,22 @@ interface AuthSlide {
 const FALLBACK_SLIDES: AuthSlide[] = [
   {
     id: 'fallback-1',
-    title: 'Agenda & Ordens de Serviço em 4 Etapas',
-    subtitle: 'Do check-in na recepção ao aviso automático de Pronto para Retirada no WhatsApp.',
-    badge: 'Destaque Serviços',
-    imageUrl: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=1200&q=80'
+    title: 'Landing Pages & Agregador de Links',
+    subtitle: 'Páginas sob medida e links na bio com cupons, carrosséis interativos e métricas em tempo real.',
+    badge: 'Web · NEO',
+    imageUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80'
   },
   {
     id: 'fallback-2',
-    title: 'Gestão de Equipe, Portes e Comissões',
-    subtitle: 'Tabela de preços por porte ou complexidade com cálculo automático de repasse.',
-    badge: 'Novo Recurso',
-    imageUrl: 'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=1200&q=80'
+    title: 'Agentes de IA 24h em Múltiplos Canais',
+    subtitle: 'Atendimento humanizado no WhatsApp, Instagram e e-mail com transbordo imediato para a equipe.',
+    badge: 'IA Multicanal',
+    imageUrl: 'https://images.unsplash.com/photo-1551434678-e076c223a692?auto=format&fit=crop&w=1200&q=80'
   },
   {
     id: 'fallback-3',
-    title: 'Atendimento Humanizado 24h no WhatsApp',
-    subtitle: 'Consulta de estoque, agendamento inteligente e transbordo humano em 1 clique.',
+    title: 'Painel Unificado, Agenda & Operação',
+    subtitle: 'Catálogo, clientes, agenda e atendimento em um único painel isolado para cada empresa.',
     badge: 'Plataforma NEO',
     imageUrl: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80'
   }
@@ -106,7 +107,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [registerStep, setRegisterStep] = useState<1 | 2>(1);
 
   const [email, setEmail] = useState(prefillEmail);
-  const [password, setPassword] = useState(prefillEmail ? 'neoxy123' : '');
+  const [password, setPassword] = useState(prefillEmail ? 'neo123' : '');
   const [showPass, setShowPass] = useState(false);
 
   // Campos de Registro
@@ -148,7 +149,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   useEffect(() => {
     if (prefillEmail) {
       setEmail(prefillEmail);
-      setPassword('neoxy123');
+      setPassword('neo123');
       setMode('login');
       setError(null);
     }
@@ -168,7 +169,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   if (!email.trim()) {
     fieldErrors.email = 'E-mail é obrigatório';
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    fieldErrors.email = 'Informe um e-mail corporativo válido';
+    fieldErrors.email = 'Informe um e-mail válido';
   }
   if (!password) {
     fieldErrors.password = 'Senha é obrigatória';
@@ -221,7 +222,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   function fillDemo(demoEmail: string) {
     setMode('login');
     setEmail(demoEmail);
-    setPassword('neoxy123');
+    setPassword('neo123');
     setTouched({});
     setError(null);
   }
@@ -235,9 +236,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const activeProfile = BUSINESS_PROFILES.find((p) => p.type === businessType) || BUSINESS_PROFILES[0];
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-5 transition-colors">
-      {/* Bloco centralizado (barra Voltar + cartão de login juntos e acessíveis no mobile) */}
-      <div className="flex-1 min-h-0 flex flex-col justify-center gap-4 max-w-5xl w-full mx-auto">
+    <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between gap-4 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 transition-colors">
+      {/* Textura sutil geométrica + brilho ambiente NEO Volt (compatível com Claro e Escuro) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div
+          className="absolute inset-0 opacity-[0.06] dark:opacity-[0.075]"
+          style={{
+            backgroundImage: 'radial-gradient(circle, currentColor 1px, transparent 1px)',
+            backgroundSize: '24px 24px'
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 68% 42% at 50% -6%, rgba(212, 255, 0, 0.13) 0%, rgba(189, 254, 1, 0.04) 46%, transparent 74%)'
+          }}
+        />
+      </div>
+
+      {/* Bloco centralizado fluido (sem cortes em 1366x768, 1080p @ 125% ou mobile) */}
+      <div className="relative z-10 flex-1 flex flex-col justify-center gap-4 max-w-5xl w-full mx-auto">
         {/* Topo flutuante Apple Liquid Glass com Voltar e ThemeToggle */}
         <div className="w-full shrink-0 animate-fade-down">
           <div className="nx-liquid-glass rounded-full pl-4 sm:pl-5 pr-2 py-1.5 sm:py-2 flex items-center justify-between">
@@ -255,9 +277,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </div>
         </div>
 
-        {/* Cartão Centralizado Amplo em 2 Colunas (Tela Única Sem Rolagem no Desktop e Mobile) */}
-        <div className="w-full min-h-0 animate-fade-up">
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 md:h-[580px]">
+        {/* Cartão Centralizado Amplo em 2 Colunas (altura fluida entre monitores) */}
+        <div className="w-full animate-fade-up">
+          <div className="bg-[var(--nx-surface)]/95 backdrop-blur-sm border border-[var(--nx-border-strong)] rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 md:min-h-[540px]">
           {/* COLUNA ESQUERDA: Carrossel de Imagens / Promoções gerenciado pelo Admin (oculto no mobile para tela única sem scroll) */}
           <div className="hidden md:flex md:col-span-6 relative md:h-full bg-[#070708] overflow-hidden flex-col justify-between">
             {slides.map((slide, idx) => (
@@ -288,7 +310,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <NeoxyLogo variant="lockup" height={17} tone="white" />
                 <div className="border-l border-white/20 pl-3">
                   <span className="text-[11px] text-white/80 block leading-none">
-                    Sistema Operacional de Atendimento
+                    Soluções Digitais & IA
                   </span>
                 </div>
               </div>
@@ -353,25 +375,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             </div>
           </div>
 
-          {/* COLUNA DIREITA: Formulário de Login ou Cadastro em 2 Etapas (2x2 Quadrados) */}
-          <div className="md:col-span-6 p-5 sm:p-8 flex flex-col justify-between overflow-y-auto">
-            <div>
-              {/* Identidade NEO compacta no mobile (substitui o banner alto para manter tela única fixa) */}
-              <div className="flex md:hidden items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--nx-border)]">
-                <NeoxyLogo variant="lockup" height={17} />
-                <span className="text-[10.5px] font-medium text-[var(--nx-muted)] truncate">
-                  Sistema Operacional de Atendimento
-                </span>
-              </div>
+          {/* COLUNA DIREITA: Formulário de Login centralizado verticalmente */}
+          <div className="md:col-span-6 p-5 sm:p-8 flex flex-col justify-between">
+            {/* Identidade NEO compacta no mobile */}
+            <div className="flex md:hidden items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--nx-border)]">
+              <NeoxyLogo variant="lockup" height={17} />
+              <span className="text-[10.5px] font-medium text-[var(--nx-muted)] truncate">
+                Soluções Digitais & IA
+              </span>
+            </div>
 
-              {/* Cabeçalho limpo de Acesso ao painel (cadastro gerenciado pelo Admin via Solicitar projeto) */}
-              <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5 pb-3.5 sm:pb-4 border-b border-[var(--nx-border)]">
+            <div className="flex-1 flex flex-col justify-center py-1 sm:py-2">
+              {/* Cabeçalho limpo de Acesso ao painel */}
+              <div className="flex items-center justify-between gap-3 mb-5 pb-3.5 border-b border-[var(--nx-border)]">
                 <div>
                   <h1 className="text-xl font-bold text-[var(--nx-text)] leading-tight">
                     Acesso ao painel
                   </h1>
                   <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-                    Entre com seu e-mail e senha corporativa.
+                    Entre com seu e-mail e senha.
                   </p>
                 </div>
               </div>
@@ -406,7 +428,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       className={touched.email && fieldErrors.email ? 'has-error' : ''}
                       disabled={loading}
                     />
-                    <label htmlFor={emailId}>E-mail corporativo</label>
+                    <label htmlFor={emailId}>E-mail</label>
 
                     {showEmailSuggestions && emailSuggestions.length > 0 && (
                       <ul className="nx-email-suggestions">
@@ -452,15 +474,27 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       style={{ paddingRight: '42px' }}
                       disabled={loading}
                     />
-                    <label htmlFor={passwordId}>Senha de acesso</label>
+                    <label htmlFor={passwordId}>Senha</label>
                     <button
                       type="button"
                       className="nx-field-suffix"
                       onClick={() => setShowPass((p) => !p)}
                       aria-label={showPass ? 'Ocultar senha' : 'Mostrar senha'}
+                      aria-pressed={showPass}
                       tabIndex={-1}
                     >
-                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.span
+                          key={showPass ? 'eye-off' : 'eye-on'}
+                          initial={{ opacity: 0, scale: 0.72, rotate: -14 }}
+                          animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                          exit={{ opacity: 0, scale: 0.72, rotate: 14 }}
+                          transition={{ duration: 0.16, ease: 'easeOut' }}
+                          className="inline-flex items-center justify-center"
+                        >
+                          {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </motion.span>
+                      </AnimatePresence>
                     </button>
                     {touched.password && fieldErrors.password && (
                       <p className="nx-field-error">
@@ -615,7 +649,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       className={touched.email && fieldErrors.email ? 'has-error' : ''}
                       disabled={loading}
                     />
-                    <label htmlFor={emailId}>E-mail corporativo</label>
+                    <label htmlFor={emailId}>E-mail</label>
                     {showEmailSuggestions && emailSuggestions.length > 0 && (
                       <ul className="nx-email-suggestions">
                         {emailSuggestions.map((suggestion) => (
@@ -665,9 +699,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       className="nx-field-suffix"
                       onClick={() => setShowPass((p) => !p)}
                       aria-label={showPass ? 'Ocultar senha' : 'Mostrar senha'}
+                      aria-pressed={showPass}
                       tabIndex={-1}
                     >
-                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.span
+                          key={showPass ? 'reg-eye-off' : 'reg-eye-on'}
+                          initial={{ opacity: 0, scale: 0.72, rotate: -14 }}
+                          animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                          exit={{ opacity: 0, scale: 0.72, rotate: 14 }}
+                          transition={{ duration: 0.16, ease: 'easeOut' }}
+                          className="inline-flex items-center justify-center"
+                        >
+                          {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </motion.span>
+                      </AnimatePresence>
                     </button>
                     {touched.password && fieldErrors.password && (
                       <p className="nx-field-error">
@@ -703,7 +749,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     Acesso rápido de demonstração
                   </span>
                   <span className="text-[10.5px] text-[var(--nx-subtle)] tabular-data">
-                    senha: <code className="font-semibold text-[var(--nx-text)]">neoxy123</code>
+                    senha: <code className="font-semibold text-[var(--nx-text)]">neo123</code>
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-2" data-testid="auth-demo-icons">
@@ -775,8 +821,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       </div>
 
       {/* Rodapé discreto */}
-      <div className="max-w-5xl w-full mx-auto text-center text-[11px] text-[var(--nx-subtle)] shrink-0">
-        Sessão protegida via JWT / Isolamento Multi-Tenant ativo
+      <div className="relative z-10 max-w-5xl w-full mx-auto text-center text-[11px] text-[var(--nx-subtle)] shrink-0">
+        Sessão protegida via JWT · Isolamento Multi-Tenant ativo
       </div>
     </div>
   );

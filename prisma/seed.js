@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('Iniciando seed completo da plataforma SaaS Neoxy.ai (Multi-Tenant + Feature Flags)...');
 
-  const defaultPassHash = await bcrypt.hash('neoxy123', 10);
+  const defaultPassHash = await bcrypt.hash('neo123', 10);
 
   // =========================================================================
   // 0. USUÁRIOS GLOBAIS E EMPRESARIAIS
@@ -653,25 +653,25 @@ async function main() {
   await prisma.authSlide.createMany({
     data: [
       {
-        title: 'Agenda & Ordens de Serviço em 4 Etapas',
-        subtitle: 'Do check-in na recepção ao aviso automático de Pronto para Retirada no WhatsApp.',
-        badge: 'Destaque Serviços',
-        imageUrl: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=1200&q=80',
+        title: 'Landing Pages & Agregador de Links',
+        subtitle: 'Páginas sob medida e links na bio com cupons, carrosséis interativos e métricas em tempo real.',
+        badge: 'Web · NEO',
+        imageUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80',
         sortOrder: 1,
         active: true
       },
       {
-        title: 'Gestão de Equipe, Portes e Comissões',
-        subtitle: 'Tabela de preços por porte ou complexidade com cálculo automático de repasse.',
-        badge: 'Novo Recurso',
-        imageUrl: 'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=1200&q=80',
+        title: 'Agentes de IA 24h em Múltiplos Canais',
+        subtitle: 'Atendimento humanizado no WhatsApp, Instagram e e-mail com transbordo imediato para a equipe.',
+        badge: 'IA Multicanal',
+        imageUrl: 'https://images.unsplash.com/photo-1551434678-e076c223a692?auto=format&fit=crop&w=1200&q=80',
         sortOrder: 2,
         active: true
       },
       {
-        title: 'Atendimento Humanizado 24h no WhatsApp',
-        subtitle: 'Consulta de estoque, agendamento inteligente e transbordo humano em 1 clique.',
-        badge: 'Plataforma Neoxy',
+        title: 'Painel Unificado, Agenda & Operação',
+        subtitle: 'Catálogo, clientes, agenda e atendimento em um único painel isolado para cada empresa.',
+        badge: 'Plataforma NEO',
         imageUrl: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
         sortOrder: 3,
         active: true
@@ -1832,7 +1832,7 @@ async function main() {
 
   console.log('✅ Seed completo finalizado com sucesso!');
   console.log('--------------------------------------------------');
-  console.log('🔑 Credenciais de Acesso (Senha padrão: neoxy123):');
+  console.log('🔑 Credenciais de Acesso (Senha padrão: neo123):');
   console.log('1. Super Admin (vê todas as lojas e controla Feature Flags): admin@neoxy.ai');
   console.log('2. Comércio/Varejo (Ferragens Marlene): contato@ferragensmarlene.com.br');
   console.log('3. Serviços/Clínica (Pet Shop Amigo Fiel): contato@petshopamigofiel.com.br');

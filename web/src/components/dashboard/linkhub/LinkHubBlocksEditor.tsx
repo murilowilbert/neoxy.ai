@@ -198,7 +198,7 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
   return (
     <div className="space-y-3" data-testid="linkhub-blocks-editor">
       {/* Barra superior: contagem + botão "+ Adicionar sessão" */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-3 pt-0.5">
         <div className="text-xs font-semibold text-[var(--nx-muted)]">
           {blocks.length} {blocks.length === 1 ? 'sessão ativa' : 'sessões na página'}
         </div>
@@ -206,9 +206,9 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
           type="button"
           data-testid="linkhub-add-section-btn"
           onClick={() => setAddModalOpen((v) => !v)}
-          className="nx-btn-primary h-9 px-3.5 text-xs"
+          className="nx-btn-primary h-10 px-4 text-xs whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 shrink-0" />
           <span>Adicionar sessão</span>
         </button>
       </div>
@@ -278,95 +278,113 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
                   : ''
               }`}
             >
-              {/* Cabeçalho compacto da sessão */}
-              <div className="px-3.5 py-3 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => onSelectBlock(isOpen ? null : block.id)}
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                >
-                  <span className="w-8 h-8 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
-                    {meta.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--nx-text)] truncate flex items-center gap-1.5">
-                      <span>{meta.title}</span>
-                      {block.hidden && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] text-[9.5px] font-semibold text-[var(--nx-muted)]">
-                          Oculta
-                        </span>
-                      )}
+              {/* Cabeçalho responsivo da sessão: título 100% legível no mobile + ações sem espremer */}
+              <div className="px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectBlock(isOpen ? null : block.id)}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                  >
+                    <span className="w-8 h-8 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
+                      {meta.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-[var(--nx-text)] flex items-center gap-1.5 leading-snug">
+                        <span className="truncate">{meta.title}</span>
+                        {block.hidden && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] text-[9.5px] font-semibold text-[var(--nx-muted)] shrink-0">
+                            Oculta
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-[var(--nx-subtle)] truncate mt-0.5">
+                        {meta.subtitle}
+                      </div>
                     </div>
-                    <div className="text-[10.5px] text-[var(--nx-subtle)] truncate">
-                      {meta.subtitle}
-                    </div>
-                  </div>
-                </button>
+                  </button>
 
-                {/* Ações rápidas do cabeçalho: ↑ ↓ · Insights · Olho · Lixeira · Expandir */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    disabled={index === 0}
-                    onClick={() => moveBlock(index, -1)}
-                    aria-label="Mover sessão para cima"
-                    title="Mover para cima"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={index === blocks.length - 1}
-                    onClick={() => moveBlock(index, 1)}
-                    aria-label="Mover sessão para baixo"
-                    title="Mover para baixo"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`linkhub-section-insights-btn-${block.id}`}
-                    onClick={() => setInsightsOpenId(isInsightsOpen ? null : block.id)}
-                    aria-label="Ver insights desta sessão"
-                    title="Insights desta sessão"
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                      isInsightsOpen
-                        ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                        : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
-                    }`}
-                  >
-                    <BarChart3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateBlock(block.id, (b) => ({ ...b, hidden: !b.hidden }))}
-                    aria-label={block.hidden ? 'Exibir sessão' : 'Ocultar sessão'}
-                    title={block.hidden ? 'Exibir sessão' : 'Ocultar sessão'}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
-                  >
-                    {block.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeBlock(block.id)}
-                    aria-label="Excluir sessão"
-                    title="Excluir sessão"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Seta de expandir sempre acessível à direita do título no mobile */}
                   <button
                     type="button"
                     onClick={() => onSelectBlock(isOpen ? null : block.id)}
                     aria-label={isOpen ? 'Recolher editor' : 'Abrir editor'}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                    className="sm:hidden w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] shrink-0"
                   >
                     <ChevronDown
                       className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                     />
                   </button>
+                </div>
+
+                {/* Ações rápidas do cabeçalho: faixa dedicada no mobile / inline no desktop */}
+                <div className="flex items-center justify-between sm:justify-end gap-1 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--nx-border)]/70 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={index === 0}
+                      onClick={() => moveBlock(index, -1)}
+                      aria-label="Mover sessão para cima"
+                      title="Mover para cima"
+                      className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === blocks.length - 1}
+                      onClick={() => moveBlock(index, 1)}
+                      aria-label="Mover sessão para baixo"
+                      title="Mover para baixo"
+                      className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid={`linkhub-section-insights-btn-${block.id}`}
+                      onClick={() => setInsightsOpenId(isInsightsOpen ? null : block.id)}
+                      aria-label="Ver insights desta sessão"
+                      title="Insights desta sessão"
+                      className={`w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center transition-colors ${
+                        isInsightsOpen
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                          : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                      }`}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateBlock(block.id, (b) => ({ ...b, hidden: !b.hidden }))}
+                      aria-label={block.hidden ? 'Exibir sessão' : 'Ocultar sessão'}
+                      title={block.hidden ? 'Exibir sessão' : 'Ocultar sessão'}
+                      className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                    >
+                      {block.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeBlock(block.id)}
+                      aria-label="Excluir sessão"
+                      title="Excluir sessão"
+                      className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBlock(isOpen ? null : block.id)}
+                      aria-label={isOpen ? 'Recolher editor' : 'Abrir editor'}
+                      className="hidden sm:flex w-7 h-7 rounded-lg items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  </div>
                 </div>
               </div>
 
