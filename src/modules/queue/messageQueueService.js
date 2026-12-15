@@ -488,9 +488,6 @@ class MessageQueueService {
       const presenceTarget = this.getPresenceTarget(customerPhone, lastMessageKey);
 
       if (isAgendaStaff && (consolidatedText || activeAudios.length > 0)) {
-        if (instanceName && syncPrefs.typingIndicator !== false) {
-          evolutionClient.sendPresence(instanceName, presenceTarget, 'composing', 3500, overrideCfg).catch(() => {});
-        }
         const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
           tenant,
           operatorPhone: customerPhone,
@@ -626,10 +623,6 @@ class MessageQueueService {
         );
       }
 
-      if (instanceName && syncPrefs.typingIndicator !== false) {
-        evolutionClient.sendPresence(instanceName, presenceTarget, 'composing', 4000, overrideCfg).catch(() => {});
-      }
-
       // 2. Busca histórico recente
       const history = await chatSessionService.getRecentHistory(tenant.id, customerPhone, 10);
 
@@ -642,13 +635,17 @@ class MessageQueueService {
         mediaType
       });
 
-      // 3.25 Intercepta resposta Sim/Não de confirmação de serviço agendado
-      if (consolidatedText) {
+      // 3.25 Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
+      if (consolidatedText || activeAudios.length > 0) {
         const confResult = await agendaService.tryHandleConfirmationReply({
           tenant,
           customerPhone,
           text: consolidatedText,
-          instanceName
+          audioParts: activeAudios,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg
         });
         if (confResult?.handled) {
           return {
@@ -671,17 +668,22 @@ class MessageQueueService {
         if (autoReply) {
           if (instanceName) {
             await antiBanService.enforceRateLimit(tenant);
-            const typingMs =
-              syncPrefs.typingIndicator !== false
-                ? antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant)
-                : 0;
+            if (syncPrefs.typingIndicator !== false) {
+              const typingMs = antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant);
+              await evolutionClient.sendTypingIndicator(
+                instanceName,
+                presenceTarget,
+                typingMs,
+                overrideCfg,
+                lastMessageKey?.remoteJid
+              );
+            }
             await evolutionClient.sendTextMessage(
               instanceName,
               presenceTarget,
               autoReply.renderedText,
               features.quotedRepliesEnabled ? lastMessageKey : null,
-              overrideCfg,
-              { delay: typingMs }
+              overrideCfg
             );
           }
           if (autoReply.triggerHandoff) {
@@ -767,23 +769,28 @@ class MessageQueueService {
         };
       }
 
-      // 7. Envia resposta via Evolution API com Camada Anti-Ban + Delay Nativo ("digitando...") + Citação
+      // 7. Envia resposta via Evolution API com "digitando..." desacoplado + Citação
       if (aiResult.text && instanceName) {
         const bubbles = aiResult.text.split('\n\n').filter((b) => b.trim() !== '');
         for (let idx = 0; idx < bubbles.length; idx++) {
           const bubble = bubbles[idx].trim();
           await antiBanService.enforceRateLimit(tenant);
-          const typingMs =
-            syncPrefs.typingIndicator !== false
-              ? antiBanService.computeTypingDelayMs(bubble, tenant)
-              : 0;
+          if (syncPrefs.typingIndicator !== false) {
+            const typingMs = antiBanService.computeTypingDelayMs(bubble, tenant);
+            await evolutionClient.sendTypingIndicator(
+              instanceName,
+              presenceTarget,
+              typingMs,
+              overrideCfg,
+              lastMessageKey?.remoteJid
+            );
+          }
           await evolutionClient.sendTextMessage(
             instanceName,
             presenceTarget,
             bubble,
             idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null,
-            overrideCfg,
-            { delay: typingMs }
+            overrideCfg
           );
           if (idx < bubbles.length - 1) {
             await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
@@ -1169,12 +1176,13 @@ class MessageQueueService {
       mediaType
     });
 
-    // Intercepta resposta Sim/Não de confirmação de serviço agendado
-    if (text) {
+    // Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
+    if (text || audioItems.length > 0) {
       const confResult = await agendaService.tryHandleConfirmationReply({
         tenant,
         customerPhone,
-        text,
+        text: text || '',
+        audioParts: audioItems,
         instanceName: null
       });
       if (confResult?.handled) {
@@ -1188,7 +1196,7 @@ class MessageQueueService {
           resolvedMedia: [],
           sentiment: 'NEUTRAL',
           imageAnalyzed: false,
-          audioAnalyzed: false,
+          audioAnalyzed: audioItems.length > 0,
           documentAnalyzed: false,
           matchedStockCount: 0,
           sampleMatchedStock: []

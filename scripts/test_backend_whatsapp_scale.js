@@ -403,9 +403,16 @@ async function main() {
       assert.strictEqual(builtBrDate.toISOString(), '2027-01-07T11:00:00.000Z');
       assert.strictEqual(agendaService.formatTimeBr(builtBrDate, 'America/Sao_Paulo'), '08:00');
 
-      // Verifica delay, base64 cru, bloqueio de @lid e ordem de envio (texto antes da foto sem legenda)
+      // Valida preservação de número ao editar apenas nome da rua
+      assert.strictEqual(
+        agendaService.mergeLocalAddressPreservingNumber('Rua Oscar Lindaum, 2273', 'rua oscar linden'),
+        'Rua Oscar Linden, 2273',
+        'Editar apenas nome da rua deve preservar o número original'
+      );
+
+      // Verifica delay+presence, base64 cru, sendTypingIndicator dual (@s/@lid) e ordem de envio (texto antes da foto sem legenda)
       const evolutionClient = require('../src/modules/whatsapp/evolutionClient');
-      assert.strictEqual(evolutionClient.resolveTargetNumber('189524122574884@lid'), '', '@lid nunca deve ser enviado para sendPresence/sendText');
+      assert.strictEqual(evolutionClient.resolveTargetNumber('189524122574884@lid'), '', '@lid nunca deve ir para sendText/sendMedia');
       assert.strictEqual(
         messageQueueService.getPresenceTarget(staffNo9, { remoteJid: '189524122574884@lid' }),
         staffNo9
@@ -421,8 +428,9 @@ async function main() {
       });
       try {
         await evolutionClient.sendTextMessage('inst-test', '5551999990000', 'Teste delay', null, null, { delay: 1850 });
+        await evolutionClient.sendTypingIndicator('inst-test', staffNo9, 1800, null, '189524122574884@lid');
         await evolutionClient.sendMediaMessage('inst-test', '5551999990000', draftWa.contactCardDataUrl, '', 'image');
-        await agendaService.createOrUpdateOperatorDraft({
+        const streetInit = await agendaService.createOrUpdateOperatorDraft({
           tenant: guriLive,
           operatorPhone: staffNo9,
           booking: {
@@ -430,12 +438,19 @@ async function main() {
             serviceName: 'Desentupimento de pia',
             date: '2027-01-07',
             time: '08:00',
-            localAddress: 'Rua Osvaldo Cruz, 417, Centro',
-            city: 'Igrejinha'
+            localAddress: 'Rua Oscar Lindaum, 2273',
+            city: 'Taquara'
           },
           instanceName: 'inst-test',
           lastMessageKey: { id: 'K1', remoteJid: '189524122574884@lid' }
         });
+        const streetEdit = await agendaService.createOrUpdateOperatorDraft({
+          tenant: guriLive,
+          operatorPhone: staffNo9,
+          existingDraft: streetInit.draft,
+          booking: { localAddress: 'rua oscar linden' }
+        });
+        assert.strictEqual(streetEdit.draft.localAddress, 'Rua Oscar Linden, 2273');
       } finally {
         evolutionClient.getHttpClient = origHttp;
         await prisma.chatSession.updateMany({
@@ -443,14 +458,67 @@ async function main() {
           data: { state: 'IDLE', stateData: null }
         }).catch(() => {});
       }
+      const presencePayloads = postedPayloads.filter((p) => p.url.includes('/chat/sendPresence/'));
+      assert(presencePayloads.some((p) => p.data.number === staffNo9 && p.data.presence === 'composing'));
+      assert(presencePayloads.some((p) => p.data.number === '189524122574884@lid' && p.data.presence === 'composing'));
+
       const msgPayloads = postedPayloads.filter((p) => p.url.includes('/message/'));
-      assert.strictEqual(postedPayloads[0].data.delay, 1850, 'sendTextMessage deve enviar delay quando fornecido');
-      assert(!String(postedPayloads[1].data.media).startsWith('data:'), 'sendMediaMessage deve remover prefixo data: URI');
-      assert.strictEqual(postedPayloads[1].data.mimetype, 'image/png');
+      assert.strictEqual(msgPayloads[0].data.delay, 1850, 'sendTextMessage deve enviar delay quando fornecido');
+      assert.strictEqual(msgPayloads[0].data.presence, 'composing', 'sendTextMessage com delay deve incluir presence: composing');
+      assert(!String(msgPayloads[1].data.media).startsWith('data:'), 'sendMediaMessage deve remover prefixo data: URI');
+      assert.strictEqual(msgPayloads[1].data.mimetype, 'image/png');
       assert(msgPayloads[2].url.includes('/message/sendText/'), 'Texto de confirmação deve ser enviado PRIMEIRO');
       assert(msgPayloads[3].url.includes('/message/sendMedia/'), 'Cartão horizontal deve ser enviado DEPOIS da mensagem');
       assert.strictEqual(msgPayloads[3].data.caption, '', 'Cartão horizontal deve ir avulso sem legenda para não cortar no iOS');
       assert.strictEqual(msgPayloads[2].data.number, staffNo9);
+
+      // Confirmação de agendamento via ÁUDIO no WhatsApp deve atualizar painel + notificação + SSE
+      const audioConfPhone = '5551994445566';
+      createdContactPhones.push(audioConfPhone);
+      const audioAppt = await prisma.appointment.create({
+        data: {
+          tenantId: guriLive.id,
+          title: 'Limpeza de Fossa',
+          address: 'Rua Oscar Linden, 2273, Taquara',
+          customerName: 'Cliente Audio Conf Teste',
+          customerPhone: audioConfPhone,
+          scheduledAt: builtBrDate,
+          status: 'CONFIRMED',
+          confirmationStatus: 'AWAITING_REPLY',
+          source: 'PANEL'
+        }
+      });
+      createdApptIds.push(audioAppt.id);
+
+      const aiService = require('../src/modules/ai/aiService');
+      const origClassify = aiService.classifyClientConfirmationReply.bind(aiService);
+      const origEmit = realtimeBus.emitTenantEvent.bind(realtimeBus);
+      const emittedEvents = [];
+      aiService.classifyClientConfirmationReply = async () => ({ decision: 'YES', summary: 'Sim, confirmado!' });
+      realtimeBus.emitTenantEvent = (tId, evt, payload) => {
+        emittedEvents.push({ tId, evt, payload });
+        return origEmit(tId, evt, payload);
+      };
+      try {
+        const audioConfRes = await messageQueueService.processQueueItemDirect({
+          tenant: guriLive,
+          customerPhone: audioConfPhone,
+          audio: { base64: 'T2dnUwACAAAAAAAAAABtest', mimeType: 'audio/ogg' }
+        });
+        assert(audioConfRes.agendaConfirmation?.handled, 'Resposta em áudio deve acionar tryHandleConfirmationReply');
+        assert.strictEqual(audioConfRes.agendaConfirmation.decision, 'YES');
+      } finally {
+        aiService.classifyClientConfirmationReply = origClassify;
+        realtimeBus.emitTenantEvent = origEmit;
+      }
+
+      const refreshedAudioAppt = await prisma.appointment.findUnique({ where: { id: audioAppt.id } });
+      assert.strictEqual(refreshedAudioAppt.confirmationStatus, 'CONFIRMED', 'Painel deve mudar para CONFIRMED após áudio de confirmação');
+      assert(emittedEvents.some((e) => e.evt === 'notifications_updated'), 'Deve emitir notifications_updated no SSE');
+      assert(emittedEvents.some((e) => e.evt === 'appointments_updated'), 'Deve emitir appointments_updated no SSE');
+      await prisma.systemNotification
+        .deleteMany({ where: { targetTenantId: guriLive.id, title: { contains: 'Cliente Audio Conf Teste' } } })
+        .catch(() => {});
     } finally {
       await prisma.client.delete({ where: { id: clientMatchRow.id } }).catch(() => {});
     }

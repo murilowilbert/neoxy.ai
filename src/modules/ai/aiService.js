@@ -447,6 +447,7 @@ class AIService {
       `- Suporte também "clearLocal": true ou "clearCity": true se pedir para limpar endereço ou cidade.\n` +
       `- Use "CANCEL" APENAS quando o operador pedir explicitamente para cancelar ou descartar o agendamento inteiro.\n` +
       `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (customerName, customerPhone, clearPhone, date, time, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos alterados agora!\n` +
+      `- Ao corrigir apenas o nome da rua ou bairro de localAddress, PRESERVE o número da casa/prédio e complemento/bairro já existentes no rascunho atual (ex.: se antes era "Rua Oscar Lindaum, 2273" e o operador disse "rua oscar linden", retorne localAddress: "Rua Oscar Linden, 2273"). Só troque ou remova o número se o operador falar um número novo ou pedir explicitamente para apagar.\n` +
       `- Formato de date em patch: "YYYY-MM-DD". Formato de time em patch: "HH:mm".\n` +
       `- Use "NONE" apenas se não tiver relação nenhuma com o rascunho.`;
 
@@ -480,6 +481,87 @@ class AIService {
     }
 
     return this.fallbackParseOperatorDraftFollowUp(customerText);
+  }
+
+  /**
+   * Classifica resposta de texto natural ou ÁUDIO do cliente ao pedido de confirmação de agendamento.
+   */
+  async classifyClientConfirmationReply({
+    tenant,
+    pendingAppointment,
+    customerText = '',
+    audioParts = []
+  }) {
+    const cleanText = String(customerText || '').trim();
+    const norm = cleanText
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[!.,?;:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (audioParts.length === 0 && cleanText) {
+      if (/\b(sim|confirmo|confirmado|pode vir|estarei|tudo certo|combinado|beleza|ok|fechado)\b/.test(norm) && !/\bnao\b/.test(norm)) {
+        return { decision: 'YES', summary: cleanText.slice(0, 120) };
+      }
+      if (/\b(nao vou|nao posso|nao consigo|cancela|cancelar|desmarcar|remarcar|nao da|nao confirmo)\b/.test(norm)) {
+        return { decision: 'NO', summary: cleanText.slice(0, 120) };
+      }
+    }
+
+    const activeKey = process.env.GEMINI_API_KEY || process.env.API_KEY || geminiApiKey;
+    if (!activeKey || activeKey === 'sua_chave_gemini_aqui') {
+      return { decision: 'OTHER', summary: cleanText.slice(0, 120) };
+    }
+
+    const apptSummary = {
+      customerName: pendingAppointment?.customerName || '',
+      service: pendingAppointment?.title || pendingAppointment?.service?.name || 'atendimento',
+      scheduledAt: pendingAppointment?.scheduledAt || ''
+    };
+
+    const systemPrompt =
+      `Um cliente recebeu pedido de confirmação de um agendamento no WhatsApp e acabou de responder (por texto ou áudio).\n` +
+      `Agendamento pendente: ${JSON.stringify(apptSummary)}\n` +
+      `Retorne APENAS JSON válido sem markdown:\n` +
+      `{"decision":"YES"|"NO"|"OTHER","summary":"resumo curto do que o cliente disse (até 100 chars)"}\n` +
+      `Regras:\n` +
+      `- "YES": confirmou o serviço/horário ("sim", "pode vir", "tá confirmado", "combinado", "tudo certo").\n` +
+      `- "NO": desconfirmou, cancelou ou pediu para remarcar para outro dia/horário ("não posso", "cancela", "não vou estar", "remarca").\n` +
+      `- "OTHER": fez outra pergunta sem confirmar nem cancelar.`;
+
+    try {
+      const model = this.getModel(tenant);
+      const parts = [];
+      if (cleanText) parts.push({ text: cleanText });
+      if (audioParts.length > 0) parts.push(...audioParts);
+      if (parts.length === 0) return { decision: 'OTHER', summary: '' };
+
+      const raw = await this.withConcurrencyLimit(async () => {
+        const res = await model.generateContent({
+          contents: [{ role: 'user', parts }],
+          systemInstruction: { parts: [{ text: systemPrompt }] }
+        });
+        return res.response.text();
+      });
+
+      const match = String(raw || '').match(/\{[\s\S]*\}/);
+      if (match) {
+        const parsed = JSON.parse(match[0]);
+        const dec = String(parsed.decision || 'OTHER').toUpperCase();
+        if (['YES', 'NO', 'OTHER'].includes(dec)) {
+          return {
+            decision: dec,
+            summary: String(parsed.summary || cleanText || '[Áudio]').trim().slice(0, 180)
+          };
+        }
+      }
+    } catch (err) {
+      logger.debug({ err: err?.message }, 'Falha silenciosa no classifyClientConfirmationReply');
+    }
+
+    return { decision: 'OTHER', summary: cleanText.slice(0, 120) };
   }
 }
 

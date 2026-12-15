@@ -69,6 +69,7 @@ class EvolutionClient {
       const reqConfig = {};
       if (Number.isFinite(delayNum) && delayNum > 0) {
         payload.delay = Math.round(delayNum);
+        payload.presence = options?.presence || 'composing';
         reqConfig.timeout = Math.max(15000, payload.delay + 12000);
       }
       const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, reqConfig);
@@ -122,7 +123,8 @@ class EvolutionClient {
   async sendPresence(instanceName, number, presence = 'composing', delayMs = 1500, overrideCfg = null) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const target = this.resolveTargetNumber(number);
+      const raw = String(number || '').trim();
+      const target = raw.includes('@') ? raw : this.cleanPhone(raw);
       if (!target) return null;
       const delay = Math.max(300, Math.round(Number(delayMs) || 1500));
       const response = await httpClient.post(
@@ -141,6 +143,27 @@ class EvolutionClient {
       logger.debug({ err: err?.message, instanceName, presence }, 'Falha silenciosa ao enviar presença');
       return null;
     }
+  }
+
+  /**
+   * Simula "digitando..." por `durationMs` (1.2s–5.5s) para telefone limpo e eventual JID @lid (iOS/Android Multi-Device).
+   */
+  async sendTypingIndicator(instanceName, phoneNumber, durationMs = 2000, overrideCfg = null, altJid = null) {
+    if (!instanceName) return null;
+    const clampedMs = Math.min(5500, Math.max(1200, Math.round(Number(durationMs) || 2000)));
+    const targets = [];
+    const primary = this.resolveTargetNumber(phoneNumber);
+    if (primary) targets.push(primary);
+    const alt = String(altJid || '').trim();
+    if (alt && /@lid$/i.test(alt) && !targets.includes(alt)) {
+      targets.push(alt);
+    }
+    if (targets.length === 0) return null;
+
+    await Promise.allSettled(
+      targets.map((t) => this.sendPresence(instanceName, t, 'composing', clampedMs, overrideCfg))
+    );
+    return { targets, delay: clampedMs };
   }
 
   /**

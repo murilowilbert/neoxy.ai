@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Building2,
+  Check,
   Edit3,
+  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -63,6 +65,102 @@ function formatCpfCnpj(raw: string): string {
     .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
     .replace(/\.(\d{3})(\d)/, '.$1/$2')
     .replace(/(\d{4})(\d)/, '$1-$2');
+}
+
+function formatCep(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+}
+
+function parseClientAddress(raw?: string | null) {
+  let work = String(raw || '').trim();
+  if (!work) {
+    return { cep: '', street: '', number: '', neighborhood: '', city: '', state: '' };
+  }
+
+  let cep = '';
+  const cepMatch = work.match(/(?:,|\s*[-–]\s*)?\s*CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i);
+  if (cepMatch) {
+    cep = formatCep(cepMatch[1]);
+    work = work.slice(0, cepMatch.index).trim().replace(/[,\s-]+$/, '');
+  }
+
+  let state = '';
+  const ufMatch = work.match(/\s*[-/]\s*([A-Za-z]{2})\s*$/);
+  if (ufMatch) {
+    state = ufMatch[1].toUpperCase();
+    work = work.slice(0, ufMatch.index).trim().replace(/[,\s-]+$/, '');
+  }
+
+  const parts = work
+    .split(/\s*,\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let street = '';
+  let number = '';
+  let neighborhood = '';
+  let city = '';
+
+  if (parts.length >= 4) {
+    street = parts[0];
+    number = parts[1];
+    neighborhood = parts.slice(2, -1).join(', ');
+    city = parts[parts.length - 1];
+  } else if (parts.length === 3) {
+    street = parts[0];
+    if (/^\d|^s\/n$/i.test(parts[1])) {
+      number = parts[1];
+      if (!state && /^(?:centro|bairro|vila|loteamento|distrito)\b/i.test(parts[2])) {
+        neighborhood = parts[2];
+      } else {
+        city = parts[2];
+      }
+    } else {
+      neighborhood = parts[1];
+      city = parts[2];
+    }
+  } else if (parts.length === 2) {
+    street = parts[0];
+    if (/^\d|^s\/n$/i.test(parts[1])) {
+      number = parts[1];
+    } else if (state) {
+      city = parts[1];
+    } else {
+      neighborhood = parts[1];
+    }
+  } else if (parts.length === 1) {
+    if (state) city = parts[0];
+    else street = parts[0];
+  }
+
+  return { cep, street, number, neighborhood, city, state };
+}
+
+function composeClientAddress(fields: {
+  street: string;
+  number: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  cep: string;
+}): string {
+  const parts: string[] = [];
+  if (fields.street.trim()) parts.push(fields.street.trim());
+  if (fields.number.trim()) parts.push(fields.number.trim());
+  if (fields.neighborhood.trim()) parts.push(fields.neighborhood.trim());
+
+  const cleanCity = fields.city.trim();
+  const cleanState = fields.state.trim().toUpperCase().slice(0, 2);
+  if (cleanCity && cleanState) parts.push(`${cleanCity} - ${cleanState}`);
+  else if (cleanCity) parts.push(cleanCity);
+  else if (cleanState) parts.push(cleanState);
+
+  const cleanCep = formatCep(fields.cep);
+  if (cleanCep.length === 9) parts.push(`CEP ${cleanCep}`);
+
+  return parts.join(', ');
 }
 
 function phoneKeys(raw?: string | null): string[] {
@@ -172,14 +270,23 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   const [waPanelOpen, setWaPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [cepLoading, setCepLoading] = useState(false);
+  const [cepStatus, setCepStatus] = useState<'' | 'ok' | 'not_found'>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastFetchedCepRef = useRef('');
+  const cepAbortRef = useRef<AbortController | null>(null);
 
   const [form, setForm] = useState({
     document: '',
     legalName: '',
     tradeName: '',
     representativeName: '',
-    address: '',
+    addressCep: '',
+    addressStreet: '',
+    addressNumber: '',
+    addressNeighborhood: '',
+    addressCity: '',
+    addressState: '',
     phone: '',
     email: '',
     avatarUrl: '',
@@ -243,12 +350,20 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
   function openCreate() {
     setEditingClient(null);
+    lastFetchedCepRef.current = '';
+    setCepStatus('');
+    setCepLoading(false);
     setForm({
       document: '',
       legalName: '',
       tradeName: '',
       representativeName: '',
-      address: '',
+      addressCep: '',
+      addressStreet: '',
+      addressNumber: '',
+      addressNeighborhood: '',
+      addressCity: '',
+      addressState: '',
       phone: '',
       email: '',
       avatarUrl: '',
@@ -263,12 +378,21 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
   function openEdit(c: ClientItem) {
     setEditingClient(c);
+    const parsedAddr = parseClientAddress(c.address);
+    lastFetchedCepRef.current = parsedAddr.cep.replace(/\D/g, '');
+    setCepStatus('');
+    setCepLoading(false);
     setForm({
       document: c.document || '',
       legalName: c.legalName || '',
       tradeName: c.tradeName || '',
       representativeName: c.representativeName || '',
-      address: c.address || '',
+      addressCep: parsedAddr.cep,
+      addressStreet: parsedAddr.street,
+      addressNumber: parsedAddr.number,
+      addressNeighborhood: parsedAddr.neighborhood,
+      addressCity: parsedAddr.city,
+      addressState: parsedAddr.state,
       phone: c.phone || '',
       email: c.email || '',
       avatarUrl: c.avatarUrl || '',
@@ -279,6 +403,82 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     });
     setWaPanelOpen(false);
     setModalOpen(true);
+  }
+
+  async function lookupCep(digits: string) {
+    if (digits.length !== 8 || lastFetchedCepRef.current === digits) return;
+    lastFetchedCepRef.current = digits;
+    if (cepAbortRef.current) cepAbortRef.current.abort();
+    const controller = new AbortController();
+    cepAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+
+    setCepLoading(true);
+    setCepStatus('');
+    try {
+      let resolved: { street?: string; neighborhood?: string; city?: string; state?: string } | null = null;
+      let notFound = false;
+
+      try {
+        const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.erro) {
+            notFound = true;
+          } else if (data?.localidade || data?.uf) {
+            resolved = {
+              street: data.logradouro || '',
+              neighborhood: data.bairro || '',
+              city: data.localidade || '',
+              state: data.uf || ''
+            };
+          }
+        }
+      } catch {
+        // fallback abaixo
+      }
+
+      if (!resolved && !notFound) {
+        try {
+          const res2 = await fetch(`https://brasilapi.com.br/api/cep/v1/${digits}`, {
+            signal: controller.signal
+          });
+          if (res2.ok) {
+            const data2 = await res2.json();
+            if (data2?.city || data2?.state) {
+              resolved = {
+                street: data2.street || '',
+                neighborhood: data2.neighborhood || '',
+                city: data2.city || '',
+                state: data2.state || ''
+              };
+            }
+          } else if (res2.status === 404) {
+            notFound = true;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (resolved) {
+        setForm((prev) => ({
+          ...prev,
+          addressCity: resolved?.city || prev.addressCity,
+          addressState: (resolved?.state || prev.addressState).toUpperCase().slice(0, 2),
+          addressStreet: resolved?.street ? resolved.street : prev.addressStreet,
+          addressNeighborhood: resolved?.neighborhood ? resolved.neighborhood : prev.addressNeighborhood
+        }));
+        setCepStatus('ok');
+      } else {
+        setCepStatus('not_found');
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      setCepLoading(false);
+    }
   }
 
   async function handlePhotoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -344,7 +544,15 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
           legalName: isCompanyMode ? form.legalName.trim() || null : null,
           tradeName: resolvedTradeName,
           representativeName: isCompanyMode ? form.representativeName.trim() || null : null,
-          address: form.address.trim() || null,
+          address:
+            composeClientAddress({
+              street: form.addressStreet,
+              number: form.addressNumber,
+              neighborhood: form.addressNeighborhood,
+              city: form.addressCity,
+              state: form.addressState,
+              cep: form.addressCep
+            }) || null,
           phone: form.phone.trim() || null,
           email: form.email.trim() || null,
           avatarUrl: modalEffectiveAvatar.trim() || null,
@@ -846,15 +1054,109 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </div>
                   )}
 
-                  {/* Endereço */}
-                  <div className="nx-field !mb-0">
-                    <input
-                      type="text"
-                      placeholder=" "
-                      value={form.address}
-                      onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
-                    />
-                    <label>Endereço completo</label>
+                  {/* Endereço Estruturado + Busca Automática por CEP */}
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                      <div className="nx-field !mb-0 relative sm:col-span-4">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder=" "
+                          value={form.addressCep}
+                          data-testid="client-cep-input"
+                          onChange={(e) => {
+                            const formatted = formatCep(e.target.value);
+                            const digits = formatted.replace(/\D/g, '');
+                            setForm((p) => ({ ...p, addressCep: formatted }));
+                            if (digits.length < 8) {
+                              lastFetchedCepRef.current = '';
+                              setCepStatus('');
+                            } else if (digits.length === 8) {
+                              lookupCep(digits);
+                            }
+                          }}
+                          style={{ paddingRight: '36px' }}
+                        />
+                        <label>CEP</label>
+                        {cepLoading && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--nx-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        )}
+                        {!cepLoading && cepStatus === 'ok' && (
+                          <Check className="w-3.5 h-3.5 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        )}
+                      </div>
+
+                      <div className="nx-field !mb-0 sm:col-span-6">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={form.addressCity}
+                          data-testid="client-city-input"
+                          onChange={(e) => setForm((p) => ({ ...p, addressCity: e.target.value }))}
+                        />
+                        <label>Cidade</label>
+                      </div>
+
+                      <div className="nx-field !mb-0 sm:col-span-2">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          maxLength={2}
+                          value={form.addressState}
+                          data-testid="client-uf-input"
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              addressState: e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2)
+                            }))
+                          }
+                        />
+                        <label>UF</label>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                      <div className="nx-field !mb-0 sm:col-span-6">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={form.addressStreet}
+                          data-testid="client-street-input"
+                          onChange={(e) => setForm((p) => ({ ...p, addressStreet: e.target.value }))}
+                        />
+                        <label>Endereço</label>
+                      </div>
+
+                      <div className="nx-field !mb-0 sm:col-span-2">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={form.addressNumber}
+                          data-testid="client-number-input"
+                          onChange={(e) => setForm((p) => ({ ...p, addressNumber: e.target.value }))}
+                        />
+                        <label>Nº</label>
+                      </div>
+
+                      <div className="nx-field !mb-0 sm:col-span-4">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={form.addressNeighborhood}
+                          data-testid="client-neighborhood-input"
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, addressNeighborhood: e.target.value }))
+                          }
+                        />
+                        <label>Bairro</label>
+                      </div>
+                    </div>
+
+                    {cepStatus === 'not_found' && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        CEP não encontrado na base nacional. Preencha Cidade, UF e Endereço manualmente.
+                      </p>
+                    )}
                   </div>
 
                   {/* Observações */}

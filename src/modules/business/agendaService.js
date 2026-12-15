@@ -168,8 +168,40 @@ function formatPhoneBr(phone) {
   return contactCardRenderer.formatPhoneBr(phone);
 }
 
+function toCleanStreetCase(str) {
+  const clean = String(str || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return '';
+  if (clean !== clean.toLowerCase()) return clean;
+  const lowerWords = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'em']);
+  return clean
+    .split(' ')
+    .map((word, idx) => {
+      if (idx > 0 && lowerWords.has(word.toLowerCase())) return word.toLowerCase();
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ');
+}
+
+function mergeLocalAddressPreservingNumber(previousLocal = '', incomingLocal = '') {
+  const prev = String(previousLocal || '').trim();
+  const nextRaw = String(incomingLocal || '').trim();
+  if (!nextRaw) return '';
+  const nextFormatted = toCleanStreetCase(nextRaw);
+  if (!prev || /\d/.test(nextRaw)) {
+    return nextFormatted;
+  }
+  const numMatch = prev.match(/(?:,\s*|\s+n[º°o]?\s*|\s+)(\d[\s\S]*)$/i);
+  if (!numMatch || !numMatch[1]) {
+    return nextFormatted;
+  }
+  return `${nextFormatted.replace(/,\s*$/, '')}, ${numMatch[1].trim()}`;
+}
+
 function splitAddressAndCity(fullAddress = '', explicitCity = '') {
-  const cleanFull = String(fullAddress || '').trim();
+  const cleanFull = String(fullAddress || '')
+    .trim()
+    .replace(/(?:,|\s*[-–]\s*)?\s*CEP\s*:?\s*\d{5}-?\d{3}\s*$/i, '')
+    .trim();
   const cleanExplicitCity = String(explicitCity || '').trim();
   if (cleanExplicitCity) {
     let localOnly = cleanFull;
@@ -186,7 +218,7 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
     return { localAddress: '', city: '' };
   }
 
-  // Separa último segmento por vírgula ou travessão quando parecer nome de cidade (sem número/prefixo de logradouro)
+  // Separa último segmento por vírgula ou travessão quando parecer nome de cidade (ex: "Igrejinha" ou "Igrejinha - RS")
   const commaParts = cleanFull.split(/\s*,\s*/).filter(Boolean);
   if (commaParts.length >= 2) {
     const last = commaParts[commaParts.length - 1];
@@ -195,7 +227,7 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
         last
       ) || /\d/.test(last);
 
-    if (!looksLikeStreetOrNeighborhood && last.length >= 3 && last.length <= 36) {
+    if (!looksLikeStreetOrNeighborhood && last.length >= 3 && last.length <= 42) {
       return {
         localAddress: commaParts.slice(0, -1).join(', '),
         city: last
@@ -203,7 +235,7 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
     }
   }
 
-  const dashMatch = cleanFull.match(/^(.+?)\s+[-–]\s+([A-Za-zÀ-ÿ\s]{3,32})(?:\s*[-/]\s*[A-Z]{2})?$/);
+  const dashMatch = cleanFull.match(/^(.+?)\s+[-–]\s+([A-Za-zÀ-ÿ\s]{3,32}(?:\s*[-/]\s*[A-Z]{2})?)$/);
   if (dashMatch && !/\d/.test(dashMatch[2])) {
     return {
       localAddress: dashMatch[1].trim(),
@@ -923,9 +955,18 @@ function classifyYesNo(rawText) {
 }
 
 /**
- * Intercepta resposta Sim/Não de um cliente que possui agendamento aguardando confirmação.
+ * Intercepta resposta Sim/Não (texto ou áudio) de um cliente que possui agendamento aguardando confirmação.
  */
-async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanceName = null }) {
+async function tryHandleConfirmationReply({
+  tenant,
+  customerPhone,
+  text = '',
+  audioParts = [],
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null
+}) {
   const features = getAgendaFeatures(tenant);
   if (!features.autoConfirmation) return null;
 
@@ -945,23 +986,41 @@ async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanc
 
   if (!pendingAppt) return null;
 
-  const decision = classifyYesNo(text);
-  if (!decision) return null;
+  let decision = audioParts.length === 0 ? classifyYesNo(text) : null;
+  let replySummary = String(text || '').trim();
 
+  if (!decision && (audioParts.length > 0 || replySummary)) {
+    const aiService = require('../ai/aiService');
+    const aiClass = await aiService.classifyClientConfirmationReply({
+      tenant,
+      pendingAppointment: pendingAppt,
+      customerText: replySummary,
+      audioParts
+    });
+    if (aiClass.decision === 'YES' || aiClass.decision === 'NO') {
+      decision = aiClass.decision;
+      if (aiClass.summary) replySummary = aiClass.summary;
+    }
+  }
+
+  if (decision !== 'YES' && decision !== 'NO') return null;
+
+  const tz = getTenantTimeZone(tenant);
   const serviceLabel = pendingAppt.title || pendingAppt.service?.name || 'serviço';
-  const dateBr = formatDateBr(pendingAppt.scheduledAt);
-  const timeBr = formatTimeBr(pendingAppt.scheduledAt);
+  const dateBr = formatDateBr(pendingAppt.scheduledAt, tz);
+  const timeBr = formatTimeBr(pendingAppt.scheduledAt, tz);
   const firstName = String(pendingAppt.customerName || 'cliente').trim().split(/\s+/)[0];
 
   const isConfirmed = decision === 'YES';
   const nextConfStatus = isConfirmed ? 'CONFIRMED' : 'DECLINED';
+  const storedReply = (replySummary || (audioParts.length > 0 ? '[Áudio de confirmação]' : '')).slice(0, 220);
 
   const updated = await prisma.appointment.update({
     where: { id: pendingAppt.id },
     data: {
       confirmationStatus: nextConfStatus,
       confirmedAt: new Date(),
-      confirmationReplyText: String(text || '').trim().slice(0, 220),
+      confirmationReplyText: storedReply,
       ...(isConfirmed ? {} : { status: 'CANCELLED' })
     },
     include: { service: true, professional: true }
@@ -972,7 +1031,15 @@ async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanc
     : `Entendido, ${firstName}! Marquei *${serviceLabel}* (${dateBr} às ${timeBr}) como desconfirmado aqui na agenda. Se quiser remarcar para outro dia ou horário, é só avisar.`;
 
   if (instanceName) {
-    await evolutionClient.sendTextMessage(instanceName, customerPhone, replyText).catch(() => {});
+    if (syncPrefs?.typingIndicator !== false) {
+      const typingMs = antiBanService.computeTypingDelayMs(replyText, tenant);
+      await evolutionClient
+        .sendTypingIndicator(instanceName, customerPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
+        .catch(() => {});
+    }
+    await evolutionClient
+      .sendTextMessage(instanceName, customerPhone, replyText, lastMessageKey, overrideCfg)
+      .catch(() => {});
   }
 
   await chatSessionService.appendMessage({
@@ -992,8 +1059,8 @@ async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanc
       ? `Agenda confirmada: ${updated.customerName}`
       : `Serviço desconfirmado: ${updated.customerName}`,
     message: isConfirmed
-      ? `${updated.customerName} confirmou "${serviceLabel}" para ${dateBr} às ${timeBr}. Resposta: "${String(text).trim().slice(0, 120)}".`
-      : `${updated.customerName} desconfirmou "${serviceLabel}" (${dateBr} às ${timeBr}). Resposta: "${String(text).trim().slice(0, 120)}".`,
+      ? `${updated.customerName} confirmou "${serviceLabel}" para ${dateBr} às ${timeBr}. Resposta: "${storedReply.slice(0, 120)}".`
+      : `${updated.customerName} desconfirmou "${serviceLabel}" (${dateBr} às ${timeBr}). Resposta: "${storedReply.slice(0, 120)}".`,
     category: isConfirmed ? 'TIP' : 'ALERT'
   });
 
@@ -1289,10 +1356,13 @@ async function commitOperatorDraft({
       : 0;
 
   if (instanceName) {
+    if (typingMs > 0) {
+      await evolutionClient
+        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
+        .catch(() => {});
+    }
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, savedMsg, lastMessageKey, overrideCfg, {
-        delay: typingMs
-      })
+      .sendTextMessage(instanceName, operatorPhone, savedMsg, lastMessageKey, overrideCfg)
       .catch(() => {});
   }
 
@@ -1343,10 +1413,13 @@ async function cancelOperatorDraft({
       : 0;
 
   if (instanceName) {
+    if (typingMs > 0) {
+      await evolutionClient
+        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
+        .catch(() => {});
+    }
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, cancelMsg, lastMessageKey, overrideCfg, {
-        delay: typingMs
-      })
+      .sendTextMessage(instanceName, operatorPhone, cancelMsg, lastMessageKey, overrideCfg)
       .catch(() => {});
   }
 
@@ -1404,11 +1477,14 @@ async function dispatchAgendaDraftPrompt({
   }
 
   if (instanceName) {
-    // 1. Sempre envia primeiro a mensagem de confirmação padronizada
+    // 1. Dispara "digitando..." desacoplado e envia primeiro a mensagem de confirmação padronizada
+    if (typingMs > 0) {
+      await evolutionClient
+        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
+        .catch(() => {});
+    }
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, confirmMsg, lastMessageKey, overrideCfg, {
-        delay: typingMs
-      })
+      .sendTextMessage(instanceName, operatorPhone, confirmMsg, lastMessageKey, overrideCfg)
       .catch(() => {});
 
     // 2. Se achou contato no WhatsApp, envia logo em seguida o cartão horizontal avulso (sem legenda nem citação para não cortar no iOS)
@@ -1514,9 +1590,17 @@ async function createOrUpdateOperatorDraft({
       incomingCity !== undefined && incomingCity !== '' ? incomingCity : ''
     );
     if (booking.localAddress !== undefined && !booking.city) {
-      localAddress = String(booking.localAddress || '').trim();
+      const nextLocalRaw = String(booking.localAddress || '').trim();
+      localAddress = existingDraft?.localAddress
+        ? mergeLocalAddressPreservingNumber(existingDraft.localAddress, nextLocalRaw)
+        : toCleanStreetCase(nextLocalRaw);
     } else if (parsedAddr.localAddress || booking.localAddress !== undefined || booking.address !== undefined) {
-      localAddress = parsedAddr.localAddress || localAddress;
+      const candidateLocal = parsedAddr.localAddress || '';
+      if (candidateLocal) {
+        localAddress = existingDraft?.localAddress
+          ? mergeLocalAddressPreservingNumber(existingDraft.localAddress, candidateLocal)
+          : candidateLocal;
+      }
     }
     if (booking.city !== undefined && !booking.clearCity) {
       city = String(booking.city || '').trim();
@@ -2096,6 +2180,7 @@ module.exports = {
   getTenantTimeZone,
   buildDateInTimeZone,
   parseAgendaCommandText,
+  mergeLocalAddressPreservingNumber,
   splitAddressAndCity,
   resolveContactForAgendaDraft,
   formatAgendaConfirmationMessage,
