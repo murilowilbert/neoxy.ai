@@ -1,4 +1,5 @@
 const prisma = require('../../database/prisma');
+const realtimeBus = require('../realtime/realtimeBus');
 
 const VALID_CATEGORIES = new Set(['NEWS', 'ALERT', 'MAINTENANCE', 'TIP']);
 const VALID_TABS = new Set([
@@ -240,6 +241,15 @@ async function createNotification(adminUser, payload = {}) {
       active: true
     }
   });
+
+  if (targetTenantId) {
+    realtimeBus.emitTenantEvent(targetTenantId, 'notifications_updated', { notificationId: created.id });
+  } else {
+    const allTenants = await prisma.tenant.findMany({ select: { id: true } });
+    for (const t of allTenants) {
+      realtimeBus.emitTenantEvent(t.id, 'notifications_updated', { notificationId: created.id });
+    }
+  }
 
   return {
     id: created.id,

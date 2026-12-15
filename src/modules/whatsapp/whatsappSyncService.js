@@ -11,6 +11,7 @@ const evolutionClient = require('./evolutionClient');
 const tenantService = require('../tenants/tenantService');
 const crmExtensions = require('../business/crmExtensionsService');
 const { evolutionApi, logger } = require('../../config');
+const realtimeBus = require('../realtime/realtimeBus');
 
 const DEFAULT_SYNC_PREFERENCES = {
   autoReconnect: true,
@@ -72,6 +73,25 @@ class WhatsAppSyncService {
     if (requestOrigin) return `${requestOrigin}/api/webhooks/whatsapp`;
     if (sessionWebhookUrl) return sessionWebhookUrl;
     return null;
+  }
+
+  isLocalhostUrl(urlStr) {
+    if (!urlStr) return false;
+    try {
+      const hostname = new URL(String(urlStr)).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '0.0.0.0';
+    } catch {
+      return /(^|\/\/)(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(String(urlStr));
+    }
+  }
+
+  canRegisterWebhook(webhookUrl, overrideCfg = null) {
+    if (!webhookUrl) return false;
+    const gatewayUrl = overrideCfg?.baseUrl || evolutionApi.baseUrl;
+    if (this.isLocalhostUrl(webhookUrl) && !this.isLocalhostUrl(gatewayUrl)) {
+      return false;
+    }
+    return true;
   }
 
   async ensureSessionRecord(tenant, customInstanceName = null) {
@@ -151,6 +171,7 @@ class WhatsAppSyncService {
 
     tenantService.invalidateTenantCache(tenant.slug);
     tenantService.invalidateTenantCache(tenant.id);
+    realtimeBus.emitTenantEvent(tenant.id, 'whatsapp_status_updated', { status: nextStatus });
     return nextStatus;
   }
 
@@ -309,8 +330,13 @@ class WhatsAppSyncService {
     // 1. Caminho Real: Evolution API está online!
     if (live.reachable) {
       if (live.state === 'open') {
-        if (webhookUrl) {
+        if (this.canRegisterWebhook(webhookUrl, overrideCfg)) {
           await evolutionClient.setWebhook(session.instanceName, webhookUrl, overrideCfg);
+        } else if (webhookUrl) {
+          logger.info(
+            { instanceName: session.instanceName, webhookUrl },
+            'Webhook existente na Evolution API remota preservado por segurança (origem local).'
+          );
         }
         return this.getStatus(tenant, requestOrigin);
       }
@@ -320,8 +346,13 @@ class WhatsAppSyncService {
         createdData = await evolutionClient.createInstance(session.instanceName, overrideCfg);
       }
 
-      if (webhookUrl) {
+      if (this.canRegisterWebhook(webhookUrl, overrideCfg)) {
         await evolutionClient.setWebhook(session.instanceName, webhookUrl, overrideCfg);
+      } else if (webhookUrl) {
+        logger.info(
+          { instanceName: session.instanceName, webhookUrl },
+          'Webhook existente na Evolution API remota preservado por segurança (origem local).'
+        );
       }
       await evolutionClient.setInstanceSettings(session.instanceName, syncCfg.preferences, overrideCfg);
 
@@ -438,6 +469,7 @@ class WhatsAppSyncService {
       data: { status: 'QRCODE', webhookUrl: webhookUrl || session.webhookUrl }
     });
     tenantService.invalidateTenantCache(tenant.slug);
+    realtimeBus.emitTenantEvent(tenant.id, 'whatsapp_status_updated', { status: 'DISCONNECTED' });
     return this.getStatus(tenant, requestOrigin);
   }
 
@@ -476,6 +508,7 @@ class WhatsAppSyncService {
     }
 
     const refreshed = await tenantService.getTenantBySlug(tenant.slug);
+    realtimeBus.emitTenantEvent(tenant.id, 'whatsapp_status_updated', { status: 'CONNECTED' });
     return this.getStatus(refreshed, requestOrigin);
   }
 
@@ -494,6 +527,7 @@ class WhatsAppSyncService {
       data: { status: 'DISCONNECTED' }
     });
     tenantService.invalidateTenantCache(tenant.slug);
+    realtimeBus.emitTenantEvent(tenant.id, 'whatsapp_status_updated', { status: 'DISCONNECTED' });
     return this.getStatus(tenant, requestOrigin);
   }
 
@@ -643,8 +677,13 @@ class WhatsAppSyncService {
             });
           }
           const webhookUrl = this.resolveWebhookUrl(parsedTenant, '', s.webhookUrl);
-          if (webhookUrl) {
+          if (this.canRegisterWebhook(webhookUrl, overrideCfg)) {
             await evolutionClient.setWebhook(s.instanceName, webhookUrl, overrideCfg);
+          } else if (webhookUrl) {
+            logger.info(
+              { instanceName: s.instanceName, webhookUrl },
+              'Webhook existente na Evolution API remota preservado por segurança no boot (origem local).'
+            );
           }
           tenantService.invalidateTenantCache(parsedTenant.slug);
         } else if (s.status === 'CONNECTED' && (live.state === 'close' || live.state === 'not_found')) {

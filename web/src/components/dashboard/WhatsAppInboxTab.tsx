@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -25,6 +25,7 @@ interface WhatsAppInboxTabProps {
   onToggleHandoff: (phone: string, pauseForHuman: boolean) => void;
   onSendLocation: (phone: string) => void;
   onSendReview: (phone: string) => void;
+  isLive?: boolean;
 }
 
 function getInitials(name?: string | null, phone?: string) {
@@ -77,10 +78,28 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   onSendReply,
   onToggleHandoff,
   onSendLocation,
-  onSendReview
+  onSendReview,
+  isLive = false
 }) => {
   const [search, setSearch] = useState('');
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Auto-scroll suave até a última mensagem sempre que novas mensagens chegam ao vivo
+  const messageFingerprint = useMemo(
+    () => sessions.map((s) => `${s.id}:${Array.isArray(s.messages) ? s.messages.length : 0}`).join('|'),
+    [sessions]
+  );
+
+  useEffect(() => {
+    for (const s of sessions) {
+      if (collapsedIds[s.id]) continue;
+      const el = scrollRefs.current[s.id];
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+  }, [messageFingerprint, collapsedIds]);
 
   // Ao abrir via "Ver conversa" em Oportunidades, expande automaticamente aquela conversa
   useEffect(() => {
@@ -133,9 +152,20 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
       {/* Barra superior da Inbox */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[var(--nx-text)]">
-            Conversas Ativas no WhatsApp
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-[var(--nx-text)]">
+              Conversas Ativas no WhatsApp
+            </h2>
+            {isLive && (
+              <span
+                data-testid="inbox-live-badge"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Ao vivo
+              </span>
+            )}
+          </div>
           <p className="text-xs text-[var(--nx-muted)]">
             Acompanhe atendimentos no padrão visual do WhatsApp, minimize conversas ou assuma manualmente.
           </p>
@@ -368,7 +398,12 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                 {/* Corpo da Conversa (oculto quando minimizado) */}
                 {!isCollapsed && (
                   <>
-                    <div className="nx-wa-canvas px-4 py-4 space-y-2.5 max-h-80 overflow-y-auto">
+                    <div
+                      ref={(el) => {
+                        scrollRefs.current[session.id] = el;
+                      }}
+                      className="nx-wa-canvas px-4 py-4 space-y-2.5 max-h-80 overflow-y-auto"
+                    >
                       {msgs.length === 0 ? (
                         <div className="text-center text-xs nx-wa-meta py-6">
                           Nenhuma mensagem nesta conversa ainda.

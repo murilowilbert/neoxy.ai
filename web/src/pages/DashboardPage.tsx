@@ -56,7 +56,7 @@ import {
   SlidersHorizontal,
   Globe
 } from 'lucide-react';
-import { apiFetch, setToken } from '../lib/api';
+import { apiFetch, getToken, setToken } from '../lib/api';
 import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
@@ -203,6 +203,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [contactPickerQuery, setContactPickerQuery] = useState('');
   const [savingAgendaAdminSlug, setSavingAgendaAdminSlug] = useState<string | null>(null);
   const [savingWaCapsAdminSlug, setSavingWaCapsAdminSlug] = useState<string | null>(null);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [documents, setDocuments] = useState<any[]>([]);
   const [inboxSessions, setInboxSessions] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<TenantAnalytics | null>(null);
@@ -682,6 +683,144 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     Array.isArray((selectedTenant?.parsedSettings || selectedTenant?.settings)?.storeInfo?.locations)
       ? (selectedTenant?.parsedSettings || selectedTenant?.settings).storeInfo.locations
       : [];
+
+  // Atualizações silenciosas em tempo real (sem mostrar loading nem exigir F5)
+  async function refreshInboxSilent(slug: string) {
+    try {
+      const [inboxRes, mRes, anRes, rdRes] = await Promise.all([
+        apiFetch(`/api/tenants/${slug}/inbox`),
+        apiFetch(`/api/tenants/${slug}/metrics`).catch(() => null),
+        apiFetch(`/api/tenants/${slug}/analytics`).catch(() => null),
+        apiFetch(`/api/tenants/${slug}/radar`).catch(() => null)
+      ]);
+      if (inboxRes?.sessions) setInboxSessions(inboxRes.sessions);
+      if (mRes?.metrics) setMetrics(mRes.metrics);
+      if (anRes?.analytics) setAnalytics(anRes.analytics);
+      if (rdRes?.radar) setRadarItems(rdRes.radar);
+    } catch {}
+  }
+
+  async function refreshAppointmentsSilent(slug: string) {
+    try {
+      const aRes = await apiFetch(`/api/tenants/${slug}/appointments`);
+      if (Array.isArray(aRes?.appointments)) setAppointments(aRes.appointments);
+      if (aRes?.agendaFeatures) setAgendaFeatures(aRes.agendaFeatures);
+    } catch {}
+  }
+
+  async function refreshContactsSilent(slug: string) {
+    try {
+      const ctRes = await apiFetch(`/api/tenants/${slug}/contacts`);
+      if (Array.isArray(ctRes?.contacts)) setContacts(ctRes.contacts);
+    } catch {}
+  }
+
+  async function refreshWhatsAppStatusSilent(slug: string) {
+    try {
+      const waRes = await apiFetch(`/api/tenants/${slug}/whatsapp/status`);
+      if (waRes?.whatsapp) setWhatsappSyncStatus(waRes.whatsapp);
+    } catch {}
+  }
+
+  // Stream SSE ao vivo por estabelecimento: atualiza Inbox, Agenda, Contatos, Status WhatsApp e Sino sem recarregar a página
+  useEffect(() => {
+    const slug = selectedTenant?.slug;
+    const token = getToken();
+    if (!slug || !token || typeof EventSource === 'undefined') {
+      setRealtimeConnected(false);
+      return;
+    }
+
+    let closed = false;
+    let es: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let debounceInbox: ReturnType<typeof setTimeout> | null = null;
+    let debounceAppts: ReturnType<typeof setTimeout> | null = null;
+    let debounceContacts: ReturnType<typeof setTimeout> | null = null;
+
+    const connect = () => {
+      if (closed) return;
+      const url = `/api/tenants/${encodeURIComponent(slug)}/events?token=${encodeURIComponent(token)}`;
+      es = new EventSource(url);
+
+      es.addEventListener('connected', () => {
+        if (!closed) setRealtimeConnected(true);
+      });
+
+      es.onopen = () => {
+        if (!closed) setRealtimeConnected(true);
+      };
+
+      es.onmessage = (ev) => {
+        if (closed || !ev?.data) return;
+        try {
+          const payload = JSON.parse(ev.data);
+          const evtType = String(payload?.type || '');
+          if (evtType === 'inbox_updated') {
+            if (debounceInbox) clearTimeout(debounceInbox);
+            debounceInbox = setTimeout(() => {
+              refreshInboxSilent(slug);
+            }, 250);
+          } else if (evtType === 'appointments_updated') {
+            if (debounceAppts) clearTimeout(debounceAppts);
+            debounceAppts = setTimeout(() => {
+              refreshAppointmentsSilent(slug);
+            }, 250);
+          } else if (evtType === 'contacts_updated') {
+            if (debounceContacts) clearTimeout(debounceContacts);
+            debounceContacts = setTimeout(() => {
+              refreshContactsSilent(slug);
+            }, 350);
+          } else if (evtType === 'whatsapp_status_updated') {
+            refreshWhatsAppStatusSilent(slug);
+          } else if (evtType === 'notifications_updated') {
+            window.dispatchEvent(new CustomEvent('neo:notifications-updated'));
+          } else if (evtType === 'data_updated') {
+            loadTenantData(slug);
+          }
+        } catch {}
+      };
+
+      es.onerror = () => {
+        if (closed) return;
+        setRealtimeConnected(false);
+        es?.close();
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            connect();
+          }, 4000);
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      closed = true;
+      setRealtimeConnected(false);
+      es?.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (debounceInbox) clearTimeout(debounceInbox);
+      if (debounceAppts) clearTimeout(debounceAppts);
+      if (debounceContacts) clearTimeout(debounceContacts);
+    };
+  }, [selectedTenant?.slug]);
+
+  // Fallback automático de 10s quando SSE estiver offline (apenas com a aba visível)
+  useEffect(() => {
+    const slug = selectedTenant?.slug;
+    if (!slug || realtimeConnected) return;
+    if (!['inbox', 'appointments', 'overview'].includes(activeTab)) return;
+
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (activeTab === 'inbox' || activeTab === 'overview') refreshInboxSilent(slug);
+      if (activeTab === 'appointments') refreshAppointmentsSilent(slug);
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, [selectedTenant?.slug, realtimeConnected, activeTab]);
 
   async function handleToggleWhatsAppBehaviorPref(key: keyof WhatsAppSyncPreferences) {
     if (!selectedTenant?.slug || !whatsappSyncStatus) return;
@@ -5083,6 +5222,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onToggleHandoff={handleToggleHandoff}
             onSendLocation={handleSendInboxLocation}
             onSendReview={handleSendInboxReview}
+            isLive={realtimeConnected}
           />
         )}
 

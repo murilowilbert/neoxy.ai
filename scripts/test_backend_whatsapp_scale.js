@@ -22,10 +22,13 @@ const promptFactory = require('../src/modules/ai/promptFactory');
 const messageQueueService = require('../src/modules/queue/messageQueueService');
 const whatsappSyncService = require('../src/modules/whatsapp/whatsappSyncService');
 const webhookController = require('../src/modules/whatsapp/webhookController');
+const agendaService = require('../src/modules/business/agendaService');
+const crmExtensions = require('../src/modules/business/crmExtensionsService');
+const realtimeBus = require('../src/modules/realtime/realtimeBus');
 const redis = require('../src/database/redis');
 
-async function requestHttp(baseUrl, method, urlPath, { token, body } = {}) {
-  const headers = {};
+async function requestHttp(baseUrl, method, urlPath, { token, body, extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${baseUrl}${urlPath}`, {
@@ -64,6 +67,8 @@ async function main() {
   const initialGuriSettings = JSON.parse(JSON.stringify(initialGuri.parsedSettings || {}));
   const initialGuriModules = [...(initialGuri.parsedModules || [])];
   const createdUploadFilenames = [];
+  const createdContactPhones = [];
+  const createdApptIds = [];
   const originalEnqueue = messageQueueService.enqueueMessage.bind(messageQueueService);
 
   try {
@@ -163,6 +168,8 @@ async function main() {
     }
 
     // Dispara 30 webhooks simultâneos + 1 duplicado intencional
+    const webhookSecret = (process.env.NEOXY_WEBHOOK_SECRET || '').trim();
+    const webhookHeaders = webhookSecret ? { 'x-webhook-secret': webhookSecret } : undefined;
     const dupId = `DUP-TEST-${Date.now()}`;
     const burstPromises = [];
     for (let i = 0; i < 30; i++) {
@@ -171,6 +178,7 @@ async function main() {
       const instanceToUse = i === 15 ? tenantSessions[0].instanceName : ts.instanceName;
       burstPromises.push(
         requestHttp(baseUrl, 'POST', '/api/webhooks/whatsapp', {
+          extraHeaders: webhookHeaders,
           body: {
             event: 'MESSAGES_UPSERT',
             instance: instanceToUse,
@@ -237,8 +245,123 @@ async function main() {
       'ensureDatabaseReady() pós-_pilotSeeded NÃO pode reativar módulo desabilitado pelo Admin'
     );
     pass('5. Bootstrap pós-_pilotSeeded preserva 100% os módulos desabilitados entre redeploys');
+
+    // Reativa módulos da Guri antes dos testes de Agenda/SSE
+    await tenantService.updateTenantSettings(guriSlug, initialGuriSettings, { enabledModules: initialGuriModules });
+    const guriLive = await tenantService.getTenantBySlug(guriSlug);
+
+    // 6. Fixação de contato (pinned first) + match do 9º dígito BR (ex: +555199106294 <-> 5551999106294)
+    const staffNo9 = '555199106294';
+    const staffWith9 = '5551999106294';
+    createdContactPhones.push(staffNo9, '5551999887700');
+
+    const cNormal = await crmExtensions.upsertContact(guriLive.id, {
+      phone: '5551999887700',
+      name: 'Contato Recente Teste'
+    });
+    const cToPin = await crmExtensions.upsertContact(guriLive.id, {
+      phone: staffNo9,
+      name: 'Murilo Operador Teste',
+      aiBlocked: true,
+      canUseAgendaCommand: true,
+      contactRole: 'STAFF'
+    });
+
+    const pinRes = await requestHttp(baseUrl, 'PATCH', `/api/tenants/${guriSlug}/contacts/${cToPin.id}/pin`, {
+      token: ownerToken,
+      body: { pinned: true }
+    });
+    assert.strictEqual(pinRes.status, 200);
+    assert.strictEqual(pinRes.json.contact.pinned, true);
+
+    const listedContacts = await crmExtensions.listContacts(guriLive.id);
+    assert.strictEqual(listedContacts[0].id, cToPin.id, 'Contato fixado deve aparecer em 1º lugar na lista');
+    assert.strictEqual(await crmExtensions.isPhoneAiBlocked(guriLive.id, staffWith9), true, 'Deve casar aiBlocked ignorando 9º dígito BR');
+    const matchedOp = await agendaService.isAuthorizedAgendaOperator(guriLive.id, staffWith9);
+    assert(matchedOp && matchedOp.id === cToPin.id, 'Deve reconhecer operador !agenda mesmo com variação de 9º dígito');
+    pass('6. Fixar contato no topo + variação de 9º dígito BR validados');
+
+    // 7. Agenda WhatsApp: sintaxe "Agenda:\nAna Bela\n25/12\nLimpeza de Fossa" + save direto via Staff IA Override
+    const cmdStep1 = await messageQueueService.processQueueItemDirect({
+      tenant: guriLive,
+      customerPhone: staffNo9,
+      text: 'Agenda:\nAna Bela\n25/12\nLimpeza de Fossa'
+    });
+    assert(cmdStep1.agendaCommand?.handled, 'Sintaxe "Agenda:\\n..." deve ser reconhecida');
+    assert.strictEqual(cmdStep1.agendaCommand.action, 'awaiting_confirm');
+    assert.strictEqual(cmdStep1.agendaCommand.draft.customerName, 'Ana Bela');
+    assert.strictEqual(cmdStep1.agendaCommand.draft.serviceTitle, 'Limpeza de Fossa');
+    assert(cmdStep1.agendaCommand.draft.dateIso.endsWith('-12-25'));
+
+    const cmdStep2 = await messageQueueService.processQueueItemDirect({
+      tenant: guriLive,
+      customerPhone: staffNo9,
+      text: 'SIM'
+    });
+    assert.strictEqual(cmdStep2.agendaCommand?.action, 'saved');
+    createdApptIds.push(cmdStep2.agendaCommand.appointment.id);
+
+    // Também testa gravação direta via tag [BOOK_APPOINTMENT] em Modo Operador (ex: áudio de voz na Guri)
+    const staffAiSave = await agendaService.createBotBookedAppointment({
+      tenant: guriLive,
+      customerPhone: staffWith9,
+      booking: {
+        customerName: 'Ana Beatriz',
+        serviceName: 'Desentupimento de pia',
+        date: '2026-12-25',
+        time: '',
+        address: 'Rua Osvaldo Cruz, 417, Centro Igrejinha'
+      },
+      allowStaffOverride: true
+    });
+    assert.strictEqual(staffAiSave.created, true, 'Operador autorizado deve salvar mesmo com clientSelfBooking=false');
+    createdApptIds.push(staffAiSave.appointment.id);
+    assert.strictEqual(staffAiSave.appointment.customerName, 'Ana Beatriz');
+    assert(staffAiSave.appointment.address.includes('Osvaldo Cruz'));
+    pass('7. Comando "Agenda: ..." e salvamento direto via Modo Operador (áudio/texto) gravam no dia 25/12 da Guri');
+
+    // 8. Stream SSE em tempo real: bloqueia não autenticado e entrega eventos em tempo real
+    const unauthSse = await fetch(`${baseUrl}/api/tenants/${guriSlug}/events`);
+    assert.strictEqual(unauthSse.status, 401, 'SSE deve exigir JWT válido');
+
+    const otherUser = await prisma.user.findFirst({
+      where: { role: 'USER', NOT: { memberships: { some: { tenantId: guriLive.id } } } }
+    });
+    if (otherUser) {
+      const otherToken = authService.generateToken(otherUser);
+      const idorSse = await fetch(`${baseUrl}/api/tenants/${guriSlug}/events?token=${encodeURIComponent(otherToken)}`);
+      assert.strictEqual(idorSse.status, 403, 'SSE deve bloquear IDOR entre tenants');
+    }
+
+    const sseAc = new AbortController();
+    const sseRes = await fetch(
+      `${baseUrl}/api/tenants/${guriSlug}/events?token=${encodeURIComponent(ownerToken)}`,
+      { signal: sseResSignal(sseAc) }
+    );
+    assert.strictEqual(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    const firstChunk = await reader.read();
+    const firstText = decoder.decode(firstChunk.value || new Uint8Array());
+    assert(firstText.includes('event: connected'), 'SSE deve confirmar conexão inicial');
+
+    realtimeBus.emitTenantEvent(guriLive.id, 'appointments_updated', { testMarker: 'live-ok' });
+    const eventChunk = await reader.read();
+    const eventText = decoder.decode(eventChunk.value || new Uint8Array());
+    assert(eventText.includes('appointments_updated') && eventText.includes('live-ok'), 'SSE deve entregar evento em tempo real sem F5');
+    sseAc.abort();
+    pass('8. Stream SSE protegido contra IDOR entregou evento ao vivo em tempo real');
   } finally {
     messageQueueService.enqueueMessage = originalEnqueue;
+
+    if (createdApptIds.length > 0) {
+      await prisma.appointment.deleteMany({ where: { id: { in: createdApptIds } } }).catch(() => {});
+    }
+    if (createdContactPhones.length > 0) {
+      await prisma.chatMessage.deleteMany({ where: { tenantId: initialGuri.id, customerPhone: { in: createdContactPhones } } }).catch(() => {});
+      await prisma.chatSession.deleteMany({ where: { tenantId: initialGuri.id, customerPhone: { in: createdContactPhones } } }).catch(() => {});
+      await prisma.whatsAppContact.deleteMany({ where: { tenantId: initialGuri.id, phone: { in: createdContactPhones } } }).catch(() => {});
+    }
 
     // Restaura estado original da Desentupidora Guri
     await tenantService
@@ -260,7 +383,11 @@ async function main() {
     await prisma.$disconnect();
   }
 
-  console.log('\n✅ [PASS] Todos os 5 blocos de Escala, Governança, Webhook & Persistência passaram!\n');
+  console.log('\n✅ [PASS] Todos os 8 blocos de Escala, Governança, Webhook, Fixação, Agenda & SSE passaram!\n');
+}
+
+function sseResSignal(ac) {
+  return ac.signal;
 }
 
 main().catch((err) => {

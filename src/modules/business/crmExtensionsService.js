@@ -1,5 +1,6 @@
 const prisma = require('../../database/prisma');
 const evolutionClient = require('../whatsapp/evolutionClient');
+const realtimeBus = require('../realtime/realtimeBus');
 
 function parseJsonSafe(raw, fallback) {
   if (!raw) return fallback;
@@ -13,6 +14,43 @@ function parseJsonSafe(raw, fallback) {
 
 function normalizePhone(phone) {
   return String(phone || '').replace(/[^0-9]/g, '');
+}
+
+/**
+ * Gera variantes brasileiras de telefone (com/sem DDI 55 e com/sem 9º dígito após DDD),
+ * garantindo match entre formatos como +555199106294 e 5551999106294.
+ */
+function phoneVariantsBr(phoneRaw) {
+  const digits = normalizePhone(phoneRaw);
+  if (!digits) return [];
+  const variants = new Set([digits]);
+
+  const add9thVariants = (localDigits) => {
+    if (localDigits.length === 10) {
+      const with9 = `${localDigits.slice(0, 2)}9${localDigits.slice(2)}`;
+      variants.add(localDigits);
+      variants.add(`55${localDigits}`);
+      variants.add(with9);
+      variants.add(`55${with9}`);
+    } else if (localDigits.length === 11 && localDigits[2] === '9') {
+      const without9 = `${localDigits.slice(0, 2)}${localDigits.slice(3)}`;
+      variants.add(localDigits);
+      variants.add(`55${localDigits}`);
+      variants.add(without9);
+      variants.add(`55${without9}`);
+    } else {
+      variants.add(localDigits);
+      variants.add(`55${localDigits}`);
+    }
+  };
+
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    add9thVariants(digits.slice(2));
+  } else if (digits.length === 10 || digits.length === 11) {
+    add9thVariants(digits);
+  }
+
+  return Array.from(variants);
 }
 
 // =========================================================================
@@ -253,34 +291,50 @@ function formatContact(c) {
 }
 
 async function listContacts(tenantId, search = '', filter = 'all') {
-  // Garante que telefones das sessões de chat apareçam na lista de contatos
-  const sessions = await prisma.chatSession.findMany({
-    where: { tenantId },
-    select: { customerPhone: true, customerName: true, lastInteraction: true }
-  });
+  // Sincroniza apenas sessões novas ou com interação mais recente (evita N upserts em 2.000+ contatos)
+  const [sessions, existingMeta] = await Promise.all([
+    prisma.chatSession.findMany({
+      where: { tenantId },
+      select: { customerPhone: true, customerName: true, lastInteraction: true }
+    }),
+    prisma.whatsAppContact.findMany({
+      where: { tenantId },
+      select: { phone: true, lastMessageAt: true, name: true }
+    })
+  ]);
+
+  const existingByPhone = new Map(existingMeta.map((c) => [c.phone, c]));
 
   for (const s of sessions) {
     const phone = normalizePhone(s.customerPhone);
     if (!phone) continue;
-    await prisma.whatsAppContact.upsert({
-      where: { tenantId_phone: { tenantId, phone } },
-      update: {
-        lastMessageAt: s.lastInteraction,
-        ...(s.customerName ? { name: s.customerName } : {})
-      },
-      create: {
-        tenantId,
-        phone,
-        name: s.customerName || null,
-        source: 'whatsapp',
-        lastMessageAt: s.lastInteraction
-      }
-    });
+    const prev = existingByPhone.get(phone);
+    const sessionTs = s.lastInteraction ? new Date(s.lastInteraction).getTime() : 0;
+    const prevTs = prev?.lastMessageAt ? new Date(prev.lastMessageAt).getTime() : 0;
+    const needsNameUpdate = Boolean(s.customerName && !prev?.name);
+
+    if (!prev || sessionTs > prevTs || needsNameUpdate) {
+      await prisma.whatsAppContact.upsert({
+        where: { tenantId_phone: { tenantId, phone } },
+        update: {
+          lastMessageAt: s.lastInteraction,
+          ...(s.customerName ? { name: s.customerName } : {})
+        },
+        create: {
+          tenantId,
+          phone,
+          name: s.customerName || null,
+          source: 'whatsapp',
+          lastMessageAt: s.lastInteraction
+        }
+      });
+    }
   }
 
   const where = { tenantId };
   if (filter === 'blocked') where.aiBlocked = true;
   if (filter === 'allowed') where.aiBlocked = false;
+  if (filter === 'agenda') where.canUseAgendaCommand = true;
 
   if (search && search.trim()) {
     const q = search.trim();
@@ -295,10 +349,35 @@ async function listContacts(tenantId, search = '', filter = 'all') {
 
   const contacts = await prisma.whatsAppContact.findMany({
     where,
-    orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }]
+    orderBy: [
+      { pinned: 'desc' },
+      { pinnedAt: 'desc' },
+      { lastMessageAt: 'desc' },
+      { updatedAt: 'desc' },
+      { createdAt: 'desc' }
+    ]
   });
 
   return contacts.map(formatContact);
+}
+
+async function toggleContactPin(tenantId, contactId, pinned) {
+  const existing = await prisma.whatsAppContact.findFirst({
+    where: { id: String(contactId), tenantId }
+  });
+  if (!existing) {
+    throw new Error('Contato não encontrado neste estabelecimento.');
+  }
+  const nextPinned = Boolean(pinned);
+  const updated = await prisma.whatsAppContact.update({
+    where: { id: existing.id },
+    data: {
+      pinned: nextPinned,
+      pinnedAt: nextPinned ? new Date() : null
+    }
+  });
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId: updated.id, pinned: nextPinned });
+  return formatContact(updated);
 }
 
 async function upsertContact(tenantId, data) {
@@ -352,6 +431,7 @@ async function upsertContact(tenantId, data) {
     }
   });
 
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId: saved.id });
   return formatContact(saved);
 }
 
@@ -370,6 +450,7 @@ async function toggleContactAiBlock(tenantId, phoneRaw, aiBlocked) {
     }
   });
 
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId: updated.id });
   return formatContact(updated);
 }
 
@@ -387,6 +468,7 @@ async function toggleContactAgendaCommand(tenantId, idOrPhone, canUseAgendaComma
         contactRole: contactRole || (enabled ? 'STAFF' : 'CUSTOMER')
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId: updated.id });
     return formatContact(updated);
   }
 
@@ -408,13 +490,16 @@ async function toggleContactAgendaCommand(tenantId, idOrPhone, canUseAgendaComma
     }
   });
 
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId: updated.id });
   return formatContact(updated);
 }
 
 async function deleteContact(tenantId, contactId) {
-  return prisma.whatsAppContact.deleteMany({
+  const res = await prisma.whatsAppContact.deleteMany({
     where: { id: contactId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { contactId });
+  return res;
 }
 
 async function syncContactsFromWhatsApp(tenant) {
@@ -491,6 +576,7 @@ async function syncContactsFromWhatsApp(tenant) {
   }
 
   const all = await listContacts(tenantId);
+  realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { total: all.length });
   return {
     syncedFromEvolution,
     syncedLocal,
@@ -500,13 +586,13 @@ async function syncContactsFromWhatsApp(tenant) {
 }
 
 async function isPhoneAiBlocked(tenantId, phoneRaw) {
-  const phone = normalizePhone(phoneRaw);
-  if (!phone) return false;
-  const contact = await prisma.whatsAppContact.findUnique({
-    where: { tenantId_phone: { tenantId, phone } },
-    select: { aiBlocked: true }
+  const variants = phoneVariantsBr(phoneRaw);
+  if (variants.length === 0) return false;
+  const contact = await prisma.whatsAppContact.findFirst({
+    where: { tenantId, phone: { in: variants }, aiBlocked: true },
+    select: { id: true }
   });
-  return Boolean(contact?.aiBlocked);
+  return Boolean(contact);
 }
 
 async function touchContact(tenantId, phoneRaw, name = null) {
@@ -1191,10 +1277,12 @@ async function getDemandInsights(tenantId, { scope = 'products', days = '30', q 
 module.exports = {
   getTenantAnalytics,
   getDemandInsights,
+  phoneVariantsBr,
   listContacts,
   upsertContact,
   toggleContactAiBlock,
   toggleContactAgendaCommand,
+  toggleContactPin,
   deleteContact,
   syncContactsFromWhatsApp,
   isPhoneAiBlocked,

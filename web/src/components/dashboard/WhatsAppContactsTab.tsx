@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -12,7 +12,9 @@ import {
   Tag,
   X,
   Users,
-  Terminal
+  Terminal,
+  Pin,
+  PinOff
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import JellyRadio from '../reactbits/JellyRadio';
@@ -26,6 +28,8 @@ export interface WhatsAppContactItem {
   aiBlocked: boolean;
   canUseAgendaCommand?: boolean;
   contactRole?: string | null;
+  pinned?: boolean;
+  pinnedAt?: string | null;
   tags: string[];
   notes?: string | null;
   source: string;
@@ -64,6 +68,8 @@ const ContactAvatar: React.FC<{ contact: Pick<WhatsAppContactItem, 'name' | 'pus
       <img
         src={contact.avatarUrl}
         alt={displayName || contact.phone}
+        loading="lazy"
+        decoding="async"
         onError={() => setImgError(true)}
         className={`${dim} rounded-full object-cover border border-[var(--nx-border-strong)] shrink-0 bg-[var(--nx-surface-alt)]`}
       />
@@ -103,34 +109,83 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
     canUseAgendaCommand: false
   });
   const [saving, setSaving] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(50);
 
-  const filtered = contacts.filter((c) => {
-    if (filter === 'blocked' && !c.aiBlocked) return false;
-    if (filter === 'allowed' && c.aiBlocked) return false;
-    if (filter === 'agenda' && !c.canUseAgendaCommand) return false;
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      String(c.phone).toLowerCase().includes(q) ||
-      String(c.name || '').toLowerCase().includes(q) ||
-      String(c.pushName || '').toLowerCase().includes(q) ||
-      (c.tags || []).some((t) => t.toLowerCase().includes(q)) ||
-      String(c.notes || '').toLowerCase().includes(q)
-    );
-  });
+  useEffect(() => {
+    setVisibleCount(50);
+  }, [search, filter, tenantSlug]);
 
-  const pickerContacts = contacts.filter((c) => {
-    if (!pickerSearch.trim()) return true;
-    const q = pickerSearch.toLowerCase();
-    return (
-      String(c.name || '').toLowerCase().includes(q) ||
-      String(c.pushName || '').toLowerCase().includes(q) ||
-      String(c.phone).toLowerCase().includes(q)
-    );
-  });
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = contacts.filter((c) => {
+      if (filter === 'blocked' && !c.aiBlocked) return false;
+      if (filter === 'allowed' && c.aiBlocked) return false;
+      if (filter === 'agenda' && !c.canUseAgendaCommand) return false;
+      if (!q) return true;
+      return (
+        String(c.phone).toLowerCase().includes(q) ||
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.pushName || '').toLowerCase().includes(q) ||
+        (c.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+        String(c.notes || '').toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      const pa = a.pinnedAt ? new Date(a.pinnedAt).getTime() : 0;
+      const pb = b.pinnedAt ? new Date(b.pinnedAt).getTime() : 0;
+      if (pa !== pb) return pb - pa;
+      const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+      const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [contacts, search, filter]);
 
-  const blockedCount = contacts.filter((c) => c.aiBlocked).length;
-  const agendaCmdCount = contacts.filter((c) => c.canUseAgendaCommand).length;
+  const visibleContacts = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+
+  const pickerContacts = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    const matched = contacts.filter((c) => {
+      if (!q) return true;
+      return (
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.pushName || '').toLowerCase().includes(q) ||
+        String(c.phone).toLowerCase().includes(q)
+      );
+    });
+    return matched.slice(0, 60);
+  }, [contacts, pickerSearch]);
+
+  const { blockedCount, agendaCmdCount } = useMemo(() => {
+    let blocked = 0;
+    let agenda = 0;
+    for (const c of contacts) {
+      if (c.aiBlocked) blocked += 1;
+      if (c.canUseAgendaCommand) agenda += 1;
+    }
+    return { blockedCount: blocked, agendaCmdCount: agenda };
+  }, [contacts]);
+
+  async function handleTogglePin(contact: WhatsAppContactItem) {
+    const nextPinned = !contact.pinned;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/contacts/${contact.id}/pin`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pinned: nextPinned })
+      });
+      await onRefresh();
+      onNotify(
+        nextPinned
+          ? `${contact.name || contact.pushName || contact.phone} fixado no topo.`
+          : `${contact.name || contact.pushName || contact.phone} desafixado.`
+      );
+    } catch (err: any) {
+      onNotify(err.message || 'Falha ao fixar contato.');
+    }
+  }
 
   async function handleSync() {
     setSyncing(true);
@@ -375,24 +430,49 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
 
       {/* Cards nativos no mobile (< md) para toque direto sem rolagem lateral */}
       <div className="md:hidden space-y-2.5" data-testid="contacts-mobile-list">
-        {filtered.length === 0 ? (
+        {visibleContacts.length === 0 ? (
           <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
             Nenhum contato encontrado neste filtro.
           </div>
         ) : (
-          filtered.map((contact) => (
-            <div key={`mob-contact-${contact.id}`} className="nx-card-interactive p-3.5 !rounded-2xl space-y-3">
+          visibleContacts.map((contact) => (
+            <div
+              key={`mob-contact-${contact.id}`}
+              className={`nx-card-interactive p-3.5 !rounded-2xl space-y-3 ${
+                contact.pinned ? '!border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/30' : ''
+              }`}
+            >
               <div className="flex items-center gap-3">
                 <ContactAvatar contact={contact} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-[var(--nx-text)] truncate">
-                    {contact.name || contact.pushName || 'Contato WhatsApp'}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-[var(--nx-text)] truncate">
+                      {contact.name || contact.pushName || 'Contato WhatsApp'}
+                    </span>
+                    {contact.pinned && (
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border border-[var(--nx-volt-border)] text-[9.5px] font-bold shrink-0">
+                        Fixado
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-[var(--nx-muted)] tabular-data truncate">
                     +{contact.phone}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePin(contact)}
+                    aria-label={contact.pinned ? 'Desafixar contato' : 'Fixar contato no topo'}
+                    data-testid={`contact-pin-mob-${contact.id}`}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center active:scale-95 ${
+                      contact.pinned
+                        ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                        : 'border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)]'
+                    }`}
+                  >
+                    {contact.pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEditContact(contact)}
@@ -480,17 +560,19 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--nx-border)]">
-              {filtered.length === 0 ? (
+              {visibleContacts.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-[var(--nx-subtle)]">
                     Nenhum contato encontrado neste filtro.
                   </td>
                 </tr>
               ) : (
-                filtered.map((contact) => (
+                visibleContacts.map((contact) => (
                   <tr
                     key={contact.id}
-                    className="hover:bg-[var(--nx-surface-alt)]/50 transition-colors"
+                    className={`hover:bg-[var(--nx-surface-alt)]/50 transition-colors ${
+                      contact.pinned ? 'bg-[var(--nx-volt-surface)]/25' : ''
+                    }`}
                   >
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
@@ -500,6 +582,12 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                             <span className="font-bold text-[var(--nx-text)] text-xs">
                               {contact.name || contact.pushName || 'Contato WhatsApp'}
                             </span>
+                            {contact.pinned && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--nx-volt-surface)] text-[var(--nx-volt-ink)] border border-[var(--nx-volt-border)] text-[9.5px] font-bold">
+                                <Pin className="w-2.5 h-2.5" />
+                                Fixado
+                              </span>
+                            )}
                             {contact.pushName && contact.pushName !== contact.name && (
                               <span className="text-[11px] text-[var(--nx-muted)]">
                                 (~{contact.pushName})
@@ -581,6 +669,20 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => handleTogglePin(contact)}
+                          data-testid={`contact-pin-${contact.id}`}
+                          className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors ${
+                            contact.pinned
+                              ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                              : 'border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
+                          }`}
+                          title={contact.pinned ? 'Desafixar contato do topo' : 'Fixar contato por primeiro'}
+                        >
+                          {contact.pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                          <span className="hidden lg:inline">{contact.pinned ? 'Fixado' : 'Fixar'}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditContact(contact)}
                           className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors"
                           title="Editar contato"
@@ -604,6 +706,24 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Paginação incremental para renderização instantânea mesmo com 2.200+ contatos */}
+      {filtered.length > visibleContacts.length && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-xs">
+          <span className="text-[var(--nx-muted)] tabular-data">
+            Mostrando <strong className="text-[var(--nx-text)]">{visibleContacts.length}</strong> de{' '}
+            <strong className="text-[var(--nx-text)]">{filtered.length}</strong> contatos
+          </span>
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + 50)}
+            data-testid="contacts-load-more-btn"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] font-semibold text-[var(--nx-text)] transition-colors"
+          >
+            Carregar mais (+50)
+          </button>
+        </div>
+      )}
 
       {/* Modal Portaled ao body (sempre centralizado na tela inteira!) */}
       {modalOpen &&

@@ -1,5 +1,6 @@
 const prisma = require('../../database/prisma');
 const { logger } = require('../../config');
+const realtimeBus = require('../realtime/realtimeBus');
 
 class ChatSessionService {
   async getOrCreateSession(tenantId, customerPhone, customerName = null) {
@@ -74,7 +75,7 @@ class ChatSessionService {
 
   async pauseSession(tenantId, customerPhone, durationHours = 6) {
     const pausedUntil = new Date(Date.now() + durationHours * 60 * 60 * 1000);
-    return prisma.chatSession.update({
+    const updated = await prisma.chatSession.update({
       where: {
         tenantId_customerPhone: {
           tenantId,
@@ -87,6 +88,8 @@ class ChatSessionService {
         lastInteraction: new Date()
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone });
+    return updated;
   }
 
   async resumeSession(tenantId, customerPhone) {
@@ -109,7 +112,7 @@ class ChatSessionService {
         nextStateData = null;
       }
     }
-    return prisma.chatSession.update({
+    const updated = await prisma.chatSession.update({
       where: {
         tenantId_customerPhone: {
           tenantId,
@@ -123,6 +126,8 @@ class ChatSessionService {
         lastInteraction: new Date()
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone });
+    return updated;
   }
 
   async updateSessionSentiment(tenantId, customerPhone, { sentiment, reason = null }) {
@@ -141,7 +146,7 @@ class ChatSessionService {
       parsed.sentimentReason = reason || (sentiment === 'URGENT' ? 'Cliente em situação urgente' : 'Cliente demonstrou insatisfação');
       parsed.flaggedAt = new Date().toISOString();
     }
-    return prisma.chatSession.update({
+    const updated = await prisma.chatSession.update({
       where: {
         tenantId_customerPhone: {
           tenantId,
@@ -152,6 +157,8 @@ class ChatSessionService {
         stateData: JSON.stringify(parsed)
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone, sentiment });
+    return updated;
   }
 
   async getRecentHistory(tenantId, customerPhone, limit = 12) {
@@ -197,6 +204,7 @@ class ChatSessionService {
       }
     });
 
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone, role });
     return msg;
   }
 }

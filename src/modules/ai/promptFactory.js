@@ -349,7 +349,8 @@ ${whatsappToolsSection}
     chatHistory = [],
     mediaFlags = false,
     activePromotions = [],
-    availabilityContext = ''
+    availabilityContext = '',
+    extraOptions = {}
   ) {
     const settings = tenant.parsedSettings || {};
     const businessHours = settings.businessHours;
@@ -416,6 +417,28 @@ ${whatsappToolsSection}
         `O cliente anexou um documento (PDF, boleto, comprovante PIX ou orçamento). Leia os campos principais (valor, vencimento, favorecido/descrição), confirme ao cliente com clareza e emita obrigatoriamente [DOC_EXTRACT:{"docType":"...","title":"...","amount":0,"dueDate":"...","summary":"..."}] e [REACT:👍].\n\n`;
     }
 
+    const isAgendaStaff = Boolean(extraOptions?.isAgendaStaff);
+    const timezone = businessHours?.timezone || 'America/Sao_Paulo';
+    const todayIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+
+    let staffAgendaSection = '';
+    if (isAgendaStaff) {
+      staffAgendaSection =
+        `### MODO OPERADOR AUTORIZADO DE AGENDA (EQUIPE INTERNA — PRIORIDADE MÁXIMA)\n` +
+        `Quem está enviando esta mensagem é um COLABORADOR AUTORIZADO da equipe interna de ${tenant.name}.\n` +
+        `Hoje é ${todayIso} (fuso ${timezone}).\n` +
+        `Regras obrigatórias para este operador:\n` +
+        `1. Ele pode enviar texto OU áudio de voz para lançar QUALQUER serviço na Agenda do painel (mesmo serviços fora do catálogo padrão, como "Limpeza de Fossa", "Hidrojateamento", etc. — NÃO recuse serviço algum e NÃO emita [MISSED_DEMAND] para operador!).\n` +
+        `2. Assim que você tiver Nome do Cliente + Data + Serviço (se o horário não for informado, use "09:00"; se o endereço for informado na conversa, inclua em address), GRAVE IMEDIATAMENTE emitindo no final da resposta a tag oculta:\n` +
+        `[BOOK_APPOINTMENT:{"customerName":"Nome","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"address":"Endereço ou vazio","customerPhone":""}]\n` +
+        `3. Ao emitir [BOOK_APPOINTMENT], confirme objetivamente ao operador que já ficou SALVO NA AGENDA do painel (citando cliente, serviço, data e horário/endereço). NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF].\n\n`;
+    }
+
     const isFirstMessage = chatHistory.length <= 1;
     const sessionDirective = isFirstMessage
       ? 'Esta é a primeira mensagem do cliente hoje. Saude-o cordialmente com Bom dia / Boa tarde e pergunte como pode ajudar.'
@@ -423,7 +446,7 @@ ${whatsappToolsSection}
 
     const availabilitySection = availabilityContext ? `${availabilityContext}\n\n` : '';
 
-    return `${timeInfo.contextText}\n\n${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
+    return `${timeInfo.contextText}\n\n${staffAgendaSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
   }
 }
 

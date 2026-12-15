@@ -21,6 +21,7 @@ const linkHubService = require('./modules/business/linkHubService');
 const holidaysService = require('./modules/business/holidaysService');
 const notificationService = require('./modules/notifications/notificationService');
 const leadNotificationService = require('./modules/notifications/leadNotificationService');
+const realtimeBus = require('./modules/realtime/realtimeBus');
 const {
   securityHeaders,
   buildCorsOptions,
@@ -90,6 +91,50 @@ const webhookRateLimiter = createRateLimiter({
 app.post('/api/webhooks/whatsapp', webhookRateLimiter, (req, res) => {
   webhookController.handleEvolutionWebhook(req, res);
 });
+
+// Stream Server-Sent Events (SSE) em tempo real para o painel (protegido via JWT + Anti-IDOR)
+app.get(
+  '/api/tenants/:slug/events',
+  (req, res, next) => {
+    if (!req.headers.authorization && typeof req.query?.token === 'string' && req.query.token.trim()) {
+      req.headers.authorization = `Bearer ${req.query.token.trim()}`;
+    }
+    next();
+  },
+  requireAuth,
+  requireTenantAccess,
+  (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, tenantId: req.tenant.id })}\n\n`);
+
+    const unsubscribe = realtimeBus.subscribeTenantEvents(req.tenant.id, (evt) => {
+      try {
+        res.write(`data: ${JSON.stringify(evt)}\n\n`);
+      } catch {
+        // Ignora erro de stream já fechado
+      }
+    });
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': heartbeat\n\n');
+      } catch {
+        // Ignora
+      }
+    }, 25000);
+    if (typeof heartbeat.unref === 'function') heartbeat.unref();
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  }
+);
 
 app.use('/api/', apiRateLimiter);
 
@@ -830,6 +875,19 @@ app.patch('/api/tenants/:slug/contacts/:contactId/agenda-command', requireAuth, 
       req.params.contactId,
       Boolean(req.body?.canUseAgendaCommand),
       req.body?.contactRole || null
+    );
+    res.json({ success: true, contact });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/contacts/:contactId/pin', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const contact = await crmExtensionsService.toggleContactPin(
+      req.tenant.id,
+      req.params.contactId,
+      Boolean(req.body?.pinned)
     );
     res.json({ success: true, contact });
   } catch (err) {

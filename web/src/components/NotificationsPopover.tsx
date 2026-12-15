@@ -149,7 +149,14 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
   useEffect(() => {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 60000);
-    return () => clearInterval(interval);
+    const onRealtimeNotif = () => {
+      fetchNotifications();
+    };
+    window.addEventListener('neo:notifications-updated', onRealtimeNotif);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('neo:notifications-updated', onRealtimeNotif);
+    };
   }, [selectedTenantSlug]);
 
   const updatePosition = () => {

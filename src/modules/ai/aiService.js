@@ -60,7 +60,8 @@ class AIService {
     audioParts = [],
     documentParts = [],
     activePromotions = [],
-    availabilityContext = ''
+    availabilityContext = '',
+    isAgendaStaff = false
   }) {
     const MAX_RETRIES = 3;
     let delay = 1500;
@@ -76,7 +77,8 @@ class AIService {
         hasDocuments: documentParts.length > 0
       },
       activePromotions,
-      availabilityContext
+      availabilityContext,
+      { isAgendaStaff }
     );
 
     const model = this.getModel(tenant);
@@ -235,12 +237,13 @@ class AIService {
     if (bookMatch) {
       try {
         const parsed = JSON.parse(bookMatch[1]);
-        if (parsed && typeof parsed === 'object' && parsed.date && parsed.time) {
+        if (parsed && typeof parsed === 'object' && parsed.date) {
           bookAppointment = {
             customerName: parsed.customerName ? String(parsed.customerName).trim() : '',
+            customerPhone: parsed.customerPhone ? String(parsed.customerPhone).trim() : '',
             serviceName: parsed.serviceName ? String(parsed.serviceName).trim() : '',
             date: String(parsed.date).trim(),
-            time: String(parsed.time).trim(),
+            time: parsed.time ? String(parsed.time).trim() : '09:00',
             durationMinutes: parsed.durationMinutes ? Number(parsed.durationMinutes) : null,
             address: parsed.address ? String(parsed.address).trim() : ''
           };

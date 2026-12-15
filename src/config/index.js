@@ -29,7 +29,7 @@ module.exports = {
     resendApiKey: process.env.RESEND_API_KEY || '',
     emailFrom: process.env.NEO_EMAIL_FROM || 'NEO <contato@useneo.tech>',
     adminEmail: process.env.NEO_ADMIN_EMAIL || 'contato@useneo.tech',
-    adminWhatsApp: process.env.NEO_ADMIN_WHATSAPP || '',
+    adminWhatsApp: process.env.NEO_ADMIN_WHATSAPP || '5551997582102',
     whatsAppInstance: process.env.NEO_WHATSAPP_INSTANCE || '',
     webhookUrl: process.env.LEAD_WEBHOOK_URL || '',
     clientWhatsAppDelayMinMs: parseInt(process.env.LEAD_WA_DELAY_MIN_MS || '3000', 10),

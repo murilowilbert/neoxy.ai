@@ -4,6 +4,7 @@ const tenantService = require('../tenants/tenantService');
 const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const holidaysService = require('./holidaysService');
+const realtimeBus = require('../realtime/realtimeBus');
 
 const DEFAULT_AGENDA_FEATURES = {
   manualAgenda: true,
@@ -38,12 +39,44 @@ function phoneVariants(phone) {
   const digits = normalizeDigits(phone);
   if (!digits) return [];
   const set = new Set([digits]);
-  if (digits.startsWith('55') && digits.length >= 12) {
-    set.add(digits.slice(2));
+
+  const add9thVariants = (localDigits) => {
+    if (localDigits.length === 10) {
+      const with9 = `${localDigits.slice(0, 2)}9${localDigits.slice(2)}`;
+      set.add(localDigits);
+      set.add(`55${localDigits}`);
+      set.add(with9);
+      set.add(`55${with9}`);
+    } else if (localDigits.length === 11 && localDigits[2] === '9') {
+      const without9 = `${localDigits.slice(0, 2)}${localDigits.slice(3)}`;
+      set.add(localDigits);
+      set.add(`55${localDigits}`);
+      set.add(without9);
+      set.add(`55${without9}`);
+    } else {
+      set.add(localDigits);
+      set.add(`55${localDigits}`);
+    }
+  };
+
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    add9thVariants(digits.slice(2));
   } else if (digits.length === 10 || digits.length === 11) {
-    set.add(`55${digits}`);
+    add9thVariants(digits);
   }
   return Array.from(set);
+}
+
+async function isAuthorizedAgendaOperator(tenantId, customerPhone) {
+  const variants = phoneVariants(customerPhone);
+  if (variants.length === 0) return null;
+  return prisma.whatsAppContact.findFirst({
+    where: {
+      tenantId,
+      phone: { in: variants },
+      canUseAgendaCommand: true
+    }
+  });
 }
 
 function normalizeText(raw) {
@@ -161,7 +194,7 @@ async function updateTenantAgendaFeatures(slug, payload = {}) {
  */
 async function createAgendaBellNotification(tenantId, { title, message, category = 'NEWS' }) {
   try {
-    return await prisma.systemNotification.create({
+    const notif = await prisma.systemNotification.create({
       data: {
         title: String(title || 'Atualização na Agenda').slice(0, 120),
         message: String(message || '').slice(0, 1000),
@@ -173,6 +206,8 @@ async function createAgendaBellNotification(tenantId, { title, message, category
         active: true
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'notifications_updated', { notificationId: notif.id });
+    return notif;
   } catch (err) {
     logger.warn({ err: err.message, tenantId }, 'Falha ao criar notificação da agenda no sino');
     return null;
@@ -548,6 +583,8 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
     include: { service: true, professional: true }
   });
 
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+
   return {
     appointment: updated,
     messageText,
@@ -653,6 +690,8 @@ async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanc
     category: isConfirmed ? 'TIP' : 'ALERT'
   });
 
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+
   return {
     handled: true,
     decision,
@@ -666,7 +705,7 @@ async function tryHandleConfirmationReply({ tenant, customerPhone, text, instanc
  */
 function parseAgendaCommandText(rawText, services = []) {
   const body = String(rawText || '')
-    .replace(/^!agenda\b[:\s-]*/i, '')
+    .replace(/^(?:!|\/)?agend(?:a|ar)\b[:\s-]*/i, '')
     .trim();
   if (!body || /^ajuda|help|\?$/i.test(body)) {
     return { isHelp: true };
@@ -872,21 +911,15 @@ async function tryHandleWhatsAppAgendaCommand({
   const trimmed = String(text || '').trim();
   if (!trimmed) return null;
 
-  const variants = phoneVariants(customerPhone);
-  const contact = await prisma.whatsAppContact.findFirst({
-    where: {
-      tenantId: tenant.id,
-      phone: { in: variants },
-      canUseAgendaCommand: true
-    }
-  });
+  const contact = await isAuthorizedAgendaOperator(tenant.id, customerPhone);
 
   if (!contact) return null;
 
   const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+  const isAgendaCmdSyntax = /^(?:!|\/)?agend(?:a|ar)\b(?:\s*:|\s+|$)/i.test(trimmed);
 
-  // Etapa 2: Contato autorizado respondendo SIM ou NÃO ao resumo do !agenda
-  if (session.state === 'AWAITING_AGENDA_CMD_CONFIRM' && !/^!agenda\b/i.test(trimmed)) {
+  // Etapa 2: Contato autorizado respondendo SIM ou NÃO ao resumo do comando agenda
+  if (session.state === 'AWAITING_AGENDA_CMD_CONFIRM' && !isAgendaCmdSyntax) {
     const decision = classifyYesNo(trimmed);
     if (!decision) return null;
 
@@ -972,11 +1005,13 @@ async function tryHandleWhatsAppAgendaCommand({
       category: 'NEWS'
     });
 
+    realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
+
     return { handled: true, action: 'saved', appointment: saved, text: savedMsg };
   }
 
-  // Etapa 1: Comando !agenda recebido
-  if (!/^!agenda\b/i.test(trimmed)) return null;
+  // Etapa 1: Comando !agenda ou Agenda: recebido
+  if (!isAgendaCmdSyntax) return null;
 
   await chatSessionService.appendMessage({
     tenantId: tenant.id,
@@ -1070,14 +1105,21 @@ async function tryHandleWhatsAppAgendaCommand({
 /**
  * Grava agendamento solicitado diretamente pelo cliente via IA ([BOOK_APPOINTMENT:...]).
  */
-async function createBotBookedAppointment({ tenant, customerPhone, customerName, booking }) {
+async function createBotBookedAppointment({
+  tenant,
+  customerPhone,
+  customerName,
+  booking,
+  allowStaffOverride = false
+}) {
   const features = getAgendaFeatures(tenant);
-  if (!features.clientSelfBooking) {
+  if (!allowStaffOverride && !features.clientSelfBooking) {
     return { created: false, reason: 'clientSelfBooking_disabled' };
   }
 
   const m = String(booking.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const tm = String(booking.time || '').match(/^(\d{1,2}):(\d{2})$/);
+  const normalizedTime = String(booking.time || '').trim() || '09:00';
+  const tm = normalizedTime.match(/^(\d{1,2}):(\d{2})$/);
   if (!m || !tm) {
     return { created: false, reason: 'invalid_datetime' };
   }
@@ -1107,9 +1149,18 @@ async function createBotBookedAppointment({ tenant, customerPhone, customerName,
   );
 
   const conflict = await checkSlotConflict(tenant.id, scheduledAt, durationMinutes);
-  if (conflict.hasConflict) {
+  if (conflict.hasConflict && !allowStaffOverride) {
     return { created: false, reason: 'slot_conflict', conflicts: conflict.conflicts };
   }
+
+  const resolvedCustomerPhone = allowStaffOverride
+    ? normalizeDigits(booking.customerPhone || '')
+    : normalizeDigits(customerPhone);
+
+  const overlapNote =
+    allowStaffOverride && conflict.hasConflict
+      ? ` (Observação: já havia "${conflict.conflicts[0]?.title || 'compromisso'}" próximo deste horário)`
+      : '';
 
   const saved = await prisma.appointment.create({
     data: {
@@ -1117,26 +1168,34 @@ async function createBotBookedAppointment({ tenant, customerPhone, customerName,
       serviceId: matchedService?.id || null,
       title: booking.serviceName || matchedService?.name || 'Atendimento agendado',
       address: booking.address || null,
-      customerName: booking.customerName || customerName || `Cliente ${customerPhone}`,
-      customerPhone: normalizeDigits(customerPhone),
+      customerName: booking.customerName || customerName || (resolvedCustomerPhone ? `Cliente ${resolvedCustomerPhone}` : 'Cliente'),
+      customerPhone: resolvedCustomerPhone,
       scheduledAt,
       status: 'CONFIRMED',
-      confirmationStatus: 'CONFIRMED',
-      confirmedAt: new Date(),
-      source: 'WHATSAPP_BOT',
+      confirmationStatus: allowStaffOverride
+        ? (resolvedCustomerPhone ? 'PENDING' : 'CONFIRMED')
+        : 'CONFIRMED',
+      confirmedAt: allowStaffOverride && resolvedCustomerPhone ? null : new Date(),
+      source: allowStaffOverride ? 'WHATSAPP_CMD' : 'WHATSAPP_BOT',
       agreedPrice: matchedService ? Number(matchedService.price) : null,
       agreedDuration: durationMinutes,
       checkinChecklist: JSON.stringify([]),
-      notes: 'Agendado automaticamente pelo cliente via WhatsApp IA'
+      notes: allowStaffOverride
+        ? `Agendado pela equipe via WhatsApp IA (${normalizeDigits(customerPhone)})${overlapNote}`
+        : 'Agendado automaticamente pelo cliente via WhatsApp IA'
     },
     include: { service: true, professional: true }
   });
 
   await createAgendaBellNotification(tenant.id, {
-    title: `Novo agendamento pelo WhatsApp: ${saved.customerName}`,
-    message: `${saved.customerName} agendou "${saved.title}" para ${formatDateBr(saved.scheduledAt)} às ${formatTimeBr(saved.scheduledAt)} (${durationMinutes} min).`,
+    title: allowStaffOverride
+      ? `Novo agendamento da equipe (WhatsApp): ${saved.customerName}`
+      : `Novo agendamento pelo WhatsApp: ${saved.customerName}`,
+    message: `${saved.customerName} — "${saved.title}" para ${formatDateBr(saved.scheduledAt)} às ${formatTimeBr(saved.scheduledAt)}${saved.address ? ` (${saved.address})` : ''}.`,
     category: 'NEWS'
   });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
 
   return { created: true, appointment: saved };
 }
@@ -1258,16 +1317,20 @@ async function updateConfirmationStatus(tenantId, appointmentId, confirmationSta
     ...(noteText !== null ? { confirmationReplyText: String(noteText).slice(0, 220) } : {})
   };
 
-  return prisma.appointment.update({
+  const updated = await prisma.appointment.update({
     where: { id: owned.id },
     data,
     include: { service: true, professional: true }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'appointments_updated', { appointmentId: updated.id });
+  return updated;
 }
 
 module.exports = {
   DEFAULT_AGENDA_FEATURES,
   AGENDA_PRESETS,
+  phoneVariants,
+  isAuthorizedAgendaOperator,
   getAgendaFeatures,
   updateTenantAgendaFeatures,
   updateConfirmationStatus,

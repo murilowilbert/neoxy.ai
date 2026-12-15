@@ -2,6 +2,7 @@ const prisma = require('../../database/prisma');
 const XLSX = require('xlsx');
 const axios = require('axios');
 const crmExtensions = require('./crmExtensionsService');
+const realtimeBus = require('../realtime/realtimeBus');
 const { assertSafePublicUrl, validateSafeExternalUrl } = require('../../middleware/security');
 
 function parseJsonSafe(raw, fallback) {
@@ -248,6 +249,7 @@ async function upsertCatalogItem(tenantId, data) {
       where: { id: owned.id },
       data: payload
     });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'catalog' });
     return formatCatalogItem(updated);
   }
 
@@ -264,6 +266,7 @@ async function upsertCatalogItem(tenantId, data) {
       ...payload
     }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'catalog' });
   return formatCatalogItem(saved);
 }
 
@@ -465,9 +468,11 @@ async function syncCatalogPrices(tenantId, { providerUrl, apiKey, items } = {}) 
 }
 
 async function deleteCatalogItem(tenantId, itemId) {
-  return prisma.catalogItem.deleteMany({
+  const res = await prisma.catalogItem.deleteMany({
     where: { id: itemId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'catalog' });
+  return res;
 }
 
 /**
@@ -520,24 +525,30 @@ async function createOrUpdateProfessional(tenantId, data) {
     if (!owned) {
       throw new Error('Profissional não encontrado ou sem permissão para este estabelecimento.');
     }
-    return prisma.professional.update({
+    const updated = await prisma.professional.update({
       where: { id: owned.id },
       data: payload
     });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'professional' });
+    return updated;
   }
 
-  return prisma.professional.create({
+  const created = await prisma.professional.create({
     data: {
       tenantId,
       ...payload
     }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'professional' });
+  return created;
 }
 
 async function deleteProfessional(tenantId, professionalId) {
-  return prisma.professional.deleteMany({
+  const res = await prisma.professional.deleteMany({
     where: { id: professionalId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'professional' });
+  return res;
 }
 
 /**
@@ -640,24 +651,30 @@ async function createOrUpdateClient(tenantId, data) {
     if (!owned) {
       throw new Error('Cliente não encontrado ou sem permissão para este estabelecimento.');
     }
-    return prisma.client.update({
+    const updated = await prisma.client.update({
       where: { id: owned.id },
       data: payload
     });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'client' });
+    return updated;
   }
 
-  return prisma.client.create({
+  const created = await prisma.client.create({
     data: {
       tenantId,
       ...payload
     }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'client' });
+  return created;
 }
 
 async function deleteClient(tenantId, clientId) {
-  return prisma.client.deleteMany({
+  const res = await prisma.client.deleteMany({
     where: { id: clientId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'client' });
+  return res;
 }
 
 /**
@@ -748,6 +765,7 @@ async function createOrUpdateService(tenantId, data) {
         active: typeof data.active === 'boolean' ? data.active : true
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'service' });
     return formatService(updated);
   }
 
@@ -771,13 +789,16 @@ async function createOrUpdateService(tenantId, data) {
       active: true
     }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'service' });
   return formatService(created);
 }
 
 async function deleteService(tenantId, serviceId) {
-  return prisma.serviceItem.deleteMany({
+  const res = await prisma.serviceItem.deleteMany({
     where: { id: serviceId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'service' });
+  return res;
 }
 
 /**
@@ -933,13 +954,16 @@ async function createOrUpdateAppointment(tenantId, data) {
     });
   }
 
+  realtimeBus.emitTenantEvent(tenantId, 'appointments_updated', { appointmentId: saved.id });
   return formatAppointment(saved);
 }
 
 async function deleteAppointment(tenantId, appointmentId) {
-  return prisma.appointment.deleteMany({
+  const res = await prisma.appointment.deleteMany({
     where: { id: appointmentId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'appointments_updated', { appointmentId });
+  return res;
 }
 
 /**
@@ -961,7 +985,7 @@ async function createOrUpdateDocument(tenantId, data) {
     if (!owned) {
       throw new Error('Documento não encontrado ou sem permissão para este estabelecimento.');
     }
-    return prisma.documentSubmission.update({
+    const updated = await prisma.documentSubmission.update({
       where: { id: owned.id },
       data: {
         title: data.title,
@@ -974,8 +998,10 @@ async function createOrUpdateDocument(tenantId, data) {
         aiSummary: data.aiSummary || null
       }
     });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
+    return updated;
   }
-  return prisma.documentSubmission.create({
+  const created = await prisma.documentSubmission.create({
     data: {
       tenantId,
       title: data.title,
@@ -988,12 +1014,16 @@ async function createOrUpdateDocument(tenantId, data) {
       aiSummary: data.aiSummary || null
     }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
+  return created;
 }
 
 async function deleteDocument(tenantId, documentId) {
-  return prisma.documentSubmission.deleteMany({
+  const res = await prisma.documentSubmission.deleteMany({
     where: { id: documentId, tenantId }
   });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
+  return res;
 }
 
 /**

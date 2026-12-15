@@ -45,6 +45,8 @@ const PickerAvatar: React.FC<{ contact: WhatsAppContactItem }> = ({ contact }) =
       <img
         src={contact.avatarUrl}
         alt={displayName || contact.phone}
+        loading="lazy"
+        decoding="async"
         onError={() => setImgErr(true)}
         className="w-9 h-9 rounded-full object-cover border border-[var(--nx-border-strong)] shrink-0 bg-[var(--nx-surface-alt)]"
       />
@@ -128,19 +130,25 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
     setQuery('');
   }, [isOpen]);
 
-  // Ordena exatamente pela ordem de conversas mais recentes no WhatsApp (lastMessageAt DESC)
-  const orderedContacts = useMemo(() => {
+  // Ordena contatos fixados primeiro e depois por conversas mais recentes no WhatsApp (lastMessageAt DESC)
+  const { visibleContacts, totalMatched } = useMemo(() => {
     const sorted = [...contacts].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
       const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
       return tb - ta;
     });
     const q = normalizeStr(query);
-    if (!q) return sorted;
-    return sorted.filter((c) => {
-      const hay = normalizeStr(`${c.name || ''} ${c.pushName || ''} ${c.phone || ''}`);
-      return hay.includes(q);
-    });
+    const matched = !q
+      ? sorted
+      : sorted.filter((c) => {
+          const hay = normalizeStr(`${c.name || ''} ${c.pushName || ''} ${c.phone || ''}`);
+          return hay.includes(q);
+        });
+    return {
+      visibleContacts: matched.slice(0, 60),
+      totalMatched: matched.length
+    };
   }, [contacts, query]);
 
   const selectedDigits = String(selectedPhone || '').replace(/\D/g, '');
@@ -200,14 +208,15 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
       </div>
 
       <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
-        {orderedContacts.length === 0 ? (
+        {visibleContacts.length === 0 ? (
           <div className="p-6 text-center text-xs text-[var(--nx-subtle)]">
             {contacts.length === 0
               ? 'Nenhum contato sincronizado do WhatsApp ainda.'
               : 'Nenhum contato encontrado para essa busca.'}
           </div>
         ) : (
-          orderedContacts.map((contact) => {
+          <>
+            {visibleContacts.map((contact) => {
             const digits = String(contact.phone || '').replace(/\D/g, '');
             const isSelected = Boolean(selectedDigits && digits === selectedDigits);
             const displayName = contact.name || contact.pushName || 'Contato WhatsApp';
@@ -250,7 +259,13 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
                 )}
               </button>
             );
-          })
+          })}
+          {totalMatched > visibleContacts.length && (
+            <div className="px-4 py-2.5 text-center text-[10.5px] text-[var(--nx-subtle)] bg-[var(--nx-bg)]">
+              Mostrando {visibleContacts.length} de {totalMatched} contatos — digite acima para filtrar
+            </div>
+          )}
+          </>
         )}
       </div>
     </>

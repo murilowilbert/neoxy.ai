@@ -266,7 +266,8 @@ class MessageQueueService {
     aiResult,
     instanceName = null,
     lastMessageKey = null,
-    messageSnippet = ''
+    messageSnippet = '',
+    allowStaffOverride = false
   }) {
     const features = this.getBotFeatures(tenant);
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
@@ -402,13 +403,17 @@ class MessageQueueService {
           tenant,
           customerPhone,
           customerName,
-          booking: aiResult.bookAppointment
+          booking: aiResult.bookAppointment,
+          allowStaffOverride
         })
         .catch((err) => {
           logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao gravar autoagendamento da IA');
           return { created: false, reason: 'error' };
         });
       sideEffects.appointmentBooked = bookRes;
+      if (allowStaffOverride && bookRes?.created) {
+        aiResult.isHandoff = false;
+      }
     }
 
     return sideEffects;
@@ -469,7 +474,10 @@ class MessageQueueService {
       // 0. Registra/atualiza contato automaticamente no CRM (com pushName do WhatsApp)
       await crmExtensions.touchContact(tenant.id, customerPhone, pushName).catch(() => {});
 
-      // 0.25 Comando interno `!agenda` (e sua confirmação SIM/NÃO) para contatos autorizados — funciona mesmo se IA estiver bloqueada para esse colaborador
+      // 0.25 Comando `!agenda` / `Agenda:` (e confirmação SIM/NÃO) — funciona mesmo se IA estiver bloqueada para esse colaborador
+      const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
+      const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+
       if (consolidatedText) {
         const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
           tenant,
@@ -535,8 +543,9 @@ class MessageQueueService {
       }
 
       // 0.5 Verifica se o contato está na Lista de Bloqueio da IA
+      // Se o colaborador autorizado com Função Agenda mandar áudio/texto de agenda, liberamos o pipeline em Modo Operador
       const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
-      if (isBlocked) {
+      if (isBlocked && !isAgendaStaff) {
         logger.info({ tenantId: tenant.id, customerPhone }, 'Contato bloqueado para IA no filtro de Contatos. Mensagem apenas registrada.');
         await chatSessionService.appendMessage({
           tenantId: tenant.id,
@@ -683,7 +692,8 @@ class MessageQueueService {
         audioParts: activeAudios,
         documentParts: activeDocs,
         activePromotions,
-        availabilityContext
+        availabilityContext,
+        isAgendaStaff
       });
 
       // 6. Verifica silêncio inteligente
@@ -735,7 +745,7 @@ class MessageQueueService {
         }
       }
 
-      // 7.5 Executa ações nativas do bot (PDF extract, reação, pin, vCard, poll, review, sentimento)
+      // 7.5 Executa ações nativas do bot (PDF extract, reação, pin, vCard, poll, review, sentimento, autoagendamento)
       const sideEffects = await this.executeAiSideEffects({
         tenant,
         customerPhone,
@@ -743,8 +753,14 @@ class MessageQueueService {
         aiResult,
         instanceName,
         lastMessageKey,
-        messageSnippet: mediaSummaryLabel
+        messageSnippet: mediaSummaryLabel,
+        allowStaffOverride: isAgendaStaff
       });
+
+      // Para operador autorizado que acabou de salvar na agenda, nunca pausa em handoff
+      if (isAgendaStaff && sideEffects.appointmentBooked?.created) {
+        aiResult.isHandoff = false;
+      }
 
       // 8. Se houver Handoff (ou Alerta Vermelho de Sentimento), marca a pausa na sessão
       if (aiResult.isHandoff) {
@@ -887,7 +903,10 @@ class MessageQueueService {
 
     await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
 
-    // 0.25 Comando `!agenda` (e confirmação SIM/NÃO) — funciona mesmo com aiBlocked=true para equipe interna
+    // 0.25 Comando `!agenda` / `Agenda:` (e confirmação SIM/NÃO) — funciona mesmo com aiBlocked=true para equipe interna
+    const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
+    const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+
     if (text) {
       const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
         tenant,
@@ -995,7 +1014,7 @@ class MessageQueueService {
 
     // Verifica filtro de bloqueio de IA por contato
     const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
-    if (isBlocked) {
+    if (isBlocked && !isAgendaStaff) {
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
         customerPhone,
@@ -1146,7 +1165,8 @@ class MessageQueueService {
       audioParts: audioItems,
       documentParts: documentItems,
       activePromotions,
-      availabilityContext
+      availabilityContext,
+      isAgendaStaff
     });
 
     const resolvedMedia = features.catalogMediaSendEnabled
@@ -1160,8 +1180,13 @@ class MessageQueueService {
       aiResult,
       instanceName: null,
       lastMessageKey: null,
-      messageSnippet: userLabel
+      messageSnippet: userLabel,
+      allowStaffOverride: isAgendaStaff
     });
+
+    if (isAgendaStaff && sideEffects.appointmentBooked?.created) {
+      aiResult.isHandoff = false;
+    }
 
     if (!aiResult.isNoResponse) {
       await chatSessionService.appendMessage({

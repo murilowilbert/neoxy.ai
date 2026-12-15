@@ -27,6 +27,8 @@ const INTERNAL_LEAK_REPLACEMENTS = [
   [/\bno\s+(?:nosso\s+)?banco\s+de\s+dados\b/gi, 'por aqui'],
   [/\bna\s+(?:nossa\s+)?planilha(?:\s+de\s+estoque)?\b/gi, 'no nosso estoque'],
   [/\bno\s+(?:nosso\s+)?sistema(?:\s+interno)?\b/gi, 'por aqui'],
+  [/\bno\s+nosso\s+cat[áa]logo\s+cadastrado\b/gi, 'no nosso catálogo'],
+  [/\bcat[áa]logo\s+cadastrado\b/gi, 'catálogo'],
   [/\bcomo\s+(?:uma\s+)?intelig[êe]ncia\s+artificial,?\s*/gi, ''],
   [/\bcomo\s+(?:um\s+)?assistente\s+virtual,?\s*/gi, '']
 ];

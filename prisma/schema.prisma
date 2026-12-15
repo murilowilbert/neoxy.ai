@@ -280,6 +280,8 @@ model WhatsAppContact {
   aiBlocked           Boolean   @default(false) // Se true, a IA ignora mensagens deste contato
   canUseAgendaCommand Boolean   @default(false) // Se true, o contato pode usar !agenda no WhatsApp para marcar serviços
   contactRole         String    @default("CUSTOMER") // "CUSTOMER" | "STAFF"
+  pinned              Boolean   @default(false)
+  pinnedAt            DateTime?
   tags                String?   // JSON array de etiquetas: ["VIP", "Fornecedor", "Família"]
   notes               String?
   source              String    @default("whatsapp") // "whatsapp" | "evolution_sync" | "manual" | "csv"
@@ -289,6 +291,7 @@ model WhatsAppContact {
 
   @@unique([tenantId, phone])
   @@index([tenantId, aiBlocked])
+  @@index([tenantId, pinned])
 }
 
 model Promotion {

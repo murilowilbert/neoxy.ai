@@ -12,10 +12,10 @@ interface CommunityContactSectionProps {
 const NEO_OFFICIAL_CONTACTS = {
   email: 'contato@useneo.tech',
   emailUrl: 'mailto:contato@useneo.tech',
-  whatsappDisplayPt: '(51) 99999-9999',
-  whatsappDisplayIntl: '+55 (51) 99999-9999',
+  whatsappDisplayPt: '(51) 99758-2102',
+  whatsappDisplayIntl: '+55 (51) 99758-2102',
   whatsappUrl:
-    'https://wa.me/5551999999999?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.',
+    'https://wa.me/5551997582102?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.',
   instagramUrl: 'https://instagram.com/useneo.tech',
   facebookUrl: 'https://facebook.com/useneo.tech'
 } as const;
