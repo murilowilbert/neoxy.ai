@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
+import { useBentoInView } from './useBentoVisibility';
 
 const INSIGHT_SLIDES = [
   {
@@ -34,17 +35,21 @@ const INSIGHT_SLIDES = [
  * Pilha em leque de 3 papéis reais com foto à esquerda, alternando em deck-loop estilo Desentupidora Guri.
  */
 export const BentoInsightsCard: React.FC = () => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const inView = useBentoInView(cardRef);
   const [frontIdx, setFrontIdx] = useState(0);
 
   useEffect(() => {
+    if (!inView) return;
     const id = window.setInterval(() => {
       setFrontIdx((prev) => (prev + 1) % INSIGHT_SLIDES.length);
     }, 3200);
     return () => window.clearInterval(id);
-  }, []);
+  }, [inView]);
 
   return (
     <motion.div
+      ref={cardRef}
       initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}

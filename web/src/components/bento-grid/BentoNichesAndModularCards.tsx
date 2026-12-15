@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { useBentoInView } from './useBentoVisibility';
 import {
   BarChart2,
   Bell,
@@ -202,6 +203,8 @@ const ModularMiniCard: React.FC<{ item: ModularFeatureItem; enabled: boolean }> 
  * cards internos maiores preenchendo 100% da área direita sem sobras vazias.
  */
 export const BentoModularCard: React.FC = () => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const inView = useBentoInView(cardRef);
   const [toggleStates, setToggleStates] = useState<Record<string, boolean>>({
     photos: true,
     services: true,
@@ -222,15 +225,17 @@ export const BentoModularCard: React.FC = () => {
   });
 
   useEffect(() => {
+    if (!inView) return;
     const id = window.setInterval(() => {
       const pick = ALL_MODULAR_IDS[Math.floor(Math.random() * ALL_MODULAR_IDS.length)];
       setToggleStates((prev) => ({ ...prev, [pick]: !prev[pick] }));
     }, 1650);
     return () => window.clearInterval(id);
-  }, []);
+  }, [inView]);
 
   return (
     <motion.div
+      ref={cardRef}
       initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}

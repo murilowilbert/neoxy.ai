@@ -278,10 +278,10 @@ export function createLiveLinkHubController(
   phaseOffsetSec = 0
 ): LiveLinkHubController {
   const canvas = document.createElement('canvas');
-  canvas.width = 540;
-  canvas.height = 1170;
+  canvas.width = 432;
+  canvas.height = 936;
   const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(0.75, 0, 0, 0.75, 0, 0);
+  ctx.setTransform(0.6, 0, 0, 0.6, 0, 0);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

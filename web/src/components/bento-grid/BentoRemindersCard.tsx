@@ -6,7 +6,7 @@ import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
 import { WhatsAppBrandIcon } from '../WhatsAppContactPickerPopover';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
 import { createRemindersLockScreenTexture } from './bentoTextures';
-import { useBentoInView, useIsBentoMobile } from './useBentoVisibility';
+import { useBentoCanvasLifecycle, useIsBentoMobile } from './useBentoVisibility';
 
 const REMINDER_NOTIFICATIONS = [
   {
@@ -47,7 +47,7 @@ const RemindersPhoneScene: React.FC = () => {
       <ambientLight intensity={0.68} />
       <directionalLight position={[-5, 5, 5]} intensity={1.25} color="#ffffff" />
       <directionalLight position={[4, 5, 4]} intensity={0.85} color="#F8FAFC" />
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={128} frames={1}>
         <Lightformer
           form="rect"
           intensity={1.45}
@@ -74,7 +74,7 @@ const RemindersPhoneScene: React.FC = () => {
           chassisColor="#E2E8E2"
           lightFrame
           shadowOffset={[-0.008, -0.006, 0.012]}
-          shadowOpacity={0.44}
+          shadowOpacity={0.52}
         />
       </group>
     </>
@@ -88,16 +88,17 @@ const RemindersPhoneScene: React.FC = () => {
  */
 export const BentoRemindersCard: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const inView = useBentoInView(containerRef);
+  const { hasMounted, inView } = useBentoCanvasLifecycle(containerRef);
   const isMobile = useIsBentoMobile();
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
+    if (!inView) return;
     const id = window.setInterval(() => {
       setIdx((prev) => (prev + 1) % REMINDER_NOTIFICATIONS.length);
     }, 3200);
     return () => window.clearInterval(id);
-  }, []);
+  }, [inView]);
 
   const current = REMINDER_NOTIFICATIONS[idx];
 
@@ -133,13 +134,10 @@ export const BentoRemindersCard: React.FC = () => {
         className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none select-none z-10"
       >
         {!isMobile ? (
-          <div
-            className="absolute inset-x-0 bottom-0 h-[186px]"
-            style={{ filter: 'drop-shadow(0 12px 20px rgba(10, 10, 11, 0.18))' }}
-          >
-            {inView && (
+          <div className="absolute inset-x-0 bottom-0 h-[186px]">
+            {hasMounted && (
               <Canvas
-                dpr={[1, 2]}
+                dpr={[1, 1.5]}
                 frameloop="demand"
                 camera={{ position: [0, 0, 3.6], fov: 32 }}
                 gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
@@ -183,9 +181,9 @@ export const BentoRemindersCard: React.FC = () => {
           <AnimatePresence mode="wait">
             <motion.div
               key={current.id}
-              initial={{ opacity: 0, y: -18, scale: 0.92, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: 12, scale: 0.95, filter: 'blur(3px)' }}
+              initial={{ opacity: 0, y: -16, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 360, damping: 26, mass: 0.85 }}
               className="rounded-[20px] bg-white/95 backdrop-blur-xl px-4 py-3.5 shadow-[0_16px_34px_rgba(10,10,11,0.20)] border border-white/85"
             >

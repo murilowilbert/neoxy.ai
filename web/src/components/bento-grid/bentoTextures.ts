@@ -28,36 +28,164 @@ function roundedRect(
  * Textura limpa de tela WhatsApp para o iPhone 3D do Card 1 (Automação).
  * Os balões principais flutuam com profundidade real no eixo Z à frente desta tela.
  */
-export function createAutomationScreenTexture(): THREE.CanvasTexture {
+export interface AutomationClientProfile {
+  name: string;
+  initials: string;
+  avatarUrl: string;
+  avatarGradient: [string, string];
+}
+
+function drawWhatsAppDoodleWallpaper(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  topY: number,
+  bottomY: number
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, topY, width, bottomY - topY);
+  ctx.clip();
+
+  ctx.strokeStyle = 'rgba(233, 237, 239, 0.048)';
+  ctx.fillStyle = 'rgba(233, 237, 239, 0.048)';
+  ctx.lineWidth = 1.9;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const step = 92;
+  let idx = 0;
+  for (let gy = topY + 34; gy < bottomY; gy += step) {
+    const row = Math.round((gy - topY) / step);
+    const shiftX = (row % 2) * (step / 2);
+    for (let gx = 30 - shiftX; gx < width + 20; gx += step) {
+      const motif = idx % 8;
+      const rot = ((idx % 5) - 2) * 0.16;
+      idx++;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(rot);
+
+      switch (motif) {
+        case 0: {
+          // Balão de conversa doodle
+          roundedRect(ctx, -14, -10, 28, 20, 7);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(-5, 0, 1.5, 0, Math.PI * 2);
+          ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+          ctx.arc(5, 0, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case 1: {
+          // Lua crescente + estrela
+          ctx.beginPath();
+          ctx.arc(0, 0, 11, 0.4, Math.PI * 1.65);
+          ctx.quadraticCurveTo(4, -2, 0, -11);
+          ctx.stroke();
+          break;
+        }
+        case 2: {
+          // Avião de papel
+          ctx.beginPath();
+          ctx.moveTo(-12, 2);
+          ctx.lineTo(13, -9);
+          ctx.lineTo(4, 12);
+          ctx.lineTo(-1, 4);
+          ctx.closePath();
+          ctx.stroke();
+          break;
+        }
+        case 3: {
+          // Coração delineado
+          ctx.beginPath();
+          ctx.moveTo(0, 9);
+          ctx.bezierCurveTo(-14, 0, -13, -12, 0, -4);
+          ctx.bezierCurveTo(13, -12, 14, 0, 0, 9);
+          ctx.stroke();
+          break;
+        }
+        case 4: {
+          // Câmera compacta
+          roundedRect(ctx, -12, -8, 24, 17, 4);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 1, 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        }
+        case 5: {
+          // Nota musical
+          ctx.beginPath();
+          ctx.arc(-5, 7, 4, 0, Math.PI * 2);
+          ctx.arc(7, 5, 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-1, 7);
+          ctx.lineTo(-1, -10);
+          ctx.lineTo(11, -12);
+          ctx.lineTo(11, 5);
+          ctx.stroke();
+          break;
+        }
+        case 6: {
+          // Fone de telefone doodle
+          ctx.beginPath();
+          ctx.moveTo(-8, -9);
+          ctx.quadraticCurveTo(-10, 4, 9, 9);
+          ctx.lineTo(11, 4);
+          ctx.lineTo(5, 2);
+          ctx.quadraticCurveTo(-2, -1, -3, -6);
+          ctx.lineTo(-4, -10);
+          ctx.closePath();
+          ctx.stroke();
+          break;
+        }
+        default: {
+          // Relógio + brilho
+          ctx.beginPath();
+          ctx.arc(0, 0, 11, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, -6);
+          ctx.lineTo(0, 0);
+          ctx.lineTo(5, 3);
+          ctx.stroke();
+          break;
+        }
+      }
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Textura de tela WhatsApp iOS Dark fiel ao app oficial (wallpaper doodle, header e barra inferior).
+ */
+export function createAutomationScreenTexture(
+  client: AutomationClientProfile = {
+    name: 'Lucas Ferreira',
+    initials: 'LF',
+    avatarUrl:
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&h=160&q=80',
+    avatarGradient: ['#475569', '#1E293B']
+  }
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 720;
   canvas.height = 1556;
   const ctx = canvas.getContext('2d')!;
 
-  // Fundo escuro WhatsApp iOS Dark Mode (#0B141A) + textura sutil de ícones/motivos WhatsApp
+  // Fundo escuro oficial WhatsApp iOS Dark (#0B141A) + wallpaper de doodles clássico
   ctx.fillStyle = '#0B141A';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.028)';
-  ctx.lineWidth = 2;
-  for (let gx = 28; gx < canvas.width; gx += 68) {
-    for (let gy = 250; gy < canvas.height - 135; gy += 68) {
-      const shiftX = (Math.floor(gy / 68) % 2) * 34;
-      const px = gx + shiftX;
-      ctx.beginPath();
-      if ((Math.floor(gx / 68) + Math.floor(gy / 68)) % 2 === 0) {
-        ctx.arc(px, gy, 10, 0, Math.PI * 1.65);
-      } else {
-        ctx.roundRect(px - 9, gy - 7, 18, 13, 5);
-      }
-      ctx.stroke();
-    }
-  }
+  drawWhatsAppDoodleWallpaper(ctx, canvas.width, 218, canvas.height - 130);
 
   // Cabeçalho WhatsApp iOS Dark (#1F2C34)
   ctx.fillStyle = '#1F2C34';
   ctx.fillRect(0, 0, canvas.width, 218);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
   ctx.fillRect(0, 217, canvas.width, 1.5);
 
   // Barra de status iOS 2x (sem pílula duplicada — usa Dynamic Island física do GLB)
@@ -96,7 +224,7 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
   ctx.fillRect(674, 49, 3.5, 9);
 
   // Botão voltar "<" estilo WhatsApp iOS
-  ctx.strokeStyle = '#25D366';
+  ctx.strokeStyle = '#E9EDEF';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -106,22 +234,22 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
   ctx.lineTo(46, 170);
   ctx.stroke();
 
-  // Avatar circular do cliente fictício (Lucas Ferreira) + fallback instantâneo + foto real via Unsplash
+  // Avatar circular do cliente atual com fallback instantâneo + foto real via Unsplash
   const drawAvatarFallback = () => {
     ctx.save();
     ctx.beginPath();
     ctx.arc(104, 156, 36, 0, Math.PI * 2);
     ctx.closePath();
     const grad = ctx.createLinearGradient(68, 120, 140, 192);
-    grad.addColorStop(0, '#475569');
-    grad.addColorStop(1, '#1E293B');
+    grad.addColorStop(0, client.avatarGradient[0]);
+    grad.addColorStop(1, client.avatarGradient[1]);
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.fillStyle = '#F8FAFC';
     ctx.font = `700 24px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('LF', 104, 157);
+    ctx.fillText(client.initials, 104, 157);
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.stroke();
@@ -131,47 +259,65 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#E9EDEF';
-  ctx.font = `700 28px ${FONT}`;
-  ctx.fillText('Lucas Ferreira', 156, 142);
+  ctx.font = `700 27px ${FONT}`;
+  ctx.fillText(client.name, 156, 142);
   ctx.fillStyle = '#25D366';
-  ctx.font = `500 21px ${FONT}`;
+  ctx.font = `500 20px ${FONT}`;
   ctx.fillText('online', 156, 174);
 
-  // Ícones de Vídeo e Chamada à direita do cabeçalho WhatsApp (#00A884 / #E9EDEF)
+  // Ícones fiéis do WhatsApp iOS: Vídeo + Fone de ouvido completo à direita
   ctx.strokeStyle = '#E9EDEF';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.8;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  roundedRect(ctx, 594, 144, 28, 22, 5);
+  roundedRect(ctx, 574, 144, 30, 22, 5.5);
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(622, 151);
-  ctx.lineTo(634, 144);
-  ctx.lineTo(634, 166);
-  ctx.lineTo(622, 159);
+  ctx.moveTo(604, 151);
+  ctx.lineTo(617, 144);
+  ctx.lineTo(617, 166);
+  ctx.lineTo(604, 159);
   ctx.closePath();
   ctx.stroke();
 
+  // Telefone handset completo outlined
+  ctx.save();
+  ctx.translate(658, 155);
   ctx.beginPath();
-  ctx.arc(668, 156, 12, Math.PI * 0.65, Math.PI * 1.45, false);
+  ctx.moveTo(-11, -11);
+  ctx.lineTo(-5, -13);
+  ctx.lineTo(-2, -6);
+  ctx.lineTo(-6, -3);
+  ctx.quadraticCurveTo(-3, 3, 3, 6);
+  ctx.lineTo(6, 2);
+  ctx.lineTo(13, 5);
+  ctx.lineTo(11, 11);
+  ctx.quadraticCurveTo(-6, 10, -11, -11);
+  ctx.closePath();
   ctx.stroke();
+  ctx.restore();
 
-  // Pill "Hoje"
-  roundedRect(ctx, canvas.width / 2 - 58, 246, 116, 38, 13);
+  // Pill "Hoje" oficial do WhatsApp
+  roundedRect(ctx, canvas.width / 2 - 58, 246, 116, 38, 12);
   ctx.fillStyle = '#182229';
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
   ctx.fillStyle = '#8696A0';
   ctx.textAlign = 'center';
   ctx.font = `600 19px ${FONT}`;
   ctx.fillText('Hoje', canvas.width / 2, 266);
 
-  // Barra inferior realista do WhatsApp iOS (#1F2C34 + "+", campo Mensagem + mic #00A884)
+  // Barra inferior realista do WhatsApp iOS (#1F2C34 + "+", campo Mensagem + figurinha + câmera + mic #25D366)
   ctx.fillStyle = '#1F2C34';
   ctx.fillRect(0, canvas.height - 130, canvas.width, 130);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fillRect(0, canvas.height - 130, canvas.width, 1.5);
 
   // Botão "+" à esquerda
-  ctx.strokeStyle = '#8696A0';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#E9EDEF';
+  ctx.lineWidth = 3.6;
   ctx.beginPath();
   ctx.moveTo(46, canvas.height - 80);
   ctx.lineTo(46, canvas.height - 52);
@@ -179,30 +325,34 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
   ctx.lineTo(60, canvas.height - 66);
   ctx.stroke();
 
-  // Campo de entrada pill "Mensagem"
-  roundedRect(ctx, 82, canvas.height - 96, canvas.width - 178, 60, 30);
+  // Campo de entrada pill "Mensagem" + ícone figurinha dentro + câmera fora à direita
+  roundedRect(ctx, 82, canvas.height - 95, canvas.width - 246, 58, 29);
   ctx.fillStyle = '#2A3942';
   ctx.fill();
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8696A0';
-  ctx.font = `400 23px ${FONT}`;
-  ctx.fillText('Mensagem', 112, canvas.height - 65);
+  ctx.font = `400 22px ${FONT}`;
+  ctx.fillText('Mensagem', 108, canvas.height - 65);
 
-  // Ícone câmera sutil dentro da pílula
-  ctx.strokeStyle = '#8696A0';
-  ctx.lineWidth = 2.6;
-  roundedRect(ctx, canvas.width - 144, canvas.height - 77, 24, 18, 4);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(canvas.width - 132, canvas.height - 68, 4.5, 0, Math.PI * 2);
+  // Ícone figurinha dobrada dentro da pill
+  ctx.strokeStyle = '#E9EDEF';
+  ctx.lineWidth = 2.4;
+  roundedRect(ctx, canvas.width - 210, canvas.height - 78, 24, 24, 6);
   ctx.stroke();
 
-  // Botão circular verde #00A884 com microfone à direita
+  // Ícone câmera ao lado direito
+  roundedRect(ctx, canvas.width - 144, canvas.height - 77, 28, 21, 5);
+  ctx.stroke();
   ctx.beginPath();
-  ctx.arc(canvas.width - 52, canvas.height - 66, 30, 0, Math.PI * 2);
-  ctx.fillStyle = '#00A884';
+  ctx.arc(canvas.width - 130, canvas.height - 66.5, 4.8, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Botão circular verde #25D366 com microfone à direita
+  ctx.beginPath();
+  ctx.arc(canvas.width - 52, canvas.height - 66, 29, 0, Math.PI * 2);
+  ctx.fillStyle = '#25D366';
   ctx.fill();
-  ctx.strokeStyle = '#FFFFFF';
+  ctx.strokeStyle = '#0B141A';
   ctx.lineWidth = 3;
   roundedRect(ctx, canvas.width - 57, canvas.height - 80, 10, 18, 5);
   ctx.stroke();
@@ -223,8 +373,8 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
   const drawGlassHighlight = () => {
     ctx.save();
     const sheen = ctx.createLinearGradient(canvas.width * 0.22, 0, canvas.width, canvas.height * 0.62);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
-    sheen.addColorStop(0.38, 'rgba(255, 255, 255, 0.022)');
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.055)');
+    sheen.addColorStop(0.38, 'rgba(255, 255, 255, 0.018)');
     sheen.addColorStop(0.75, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = sheen;
     ctx.beginPath();
@@ -239,10 +389,13 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
 
-  if (typeof Image !== 'undefined') {
+  if (typeof Image !== 'undefined' && client.avatarUrl) {
     const avatarImg = new Image();
     avatarImg.crossOrigin = 'anonymous';
     avatarImg.onload = () => {
@@ -263,10 +416,130 @@ export function createAutomationScreenTexture(): THREE.CanvasTexture {
       drawGlassHighlight();
       tex.needsUpdate = true;
     };
-    avatarImg.src =
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&h=160&q=80';
+    avatarImg.src = client.avatarUrl;
   }
 
+  return tex;
+}
+
+/**
+ * Balão plano autêntico do WhatsApp iOS Dark Mode com cauda clássica e sombra suave (sem bloco 3D grosso).
+ */
+export function createWhatsAppBubbleTexture(opts: {
+  sender: 'client' | 'ai';
+  text: string[];
+  time: string;
+  badge?: string;
+}): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 600;
+  canvas.height = opts.text.length > 2 ? 228 : 172;
+  const ctx = canvas.getContext('2d')!;
+
+  const isClient = opts.sender === 'client';
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const bx = isClient ? 26 : 16;
+  const bw = w - 42;
+  const by = 10;
+  const bh = h - 24;
+  const r = 22;
+
+  const traceBubbleWithTail = () => {
+    ctx.beginPath();
+    if (isClient) {
+      ctx.moveTo(bx - 14, by);
+      ctx.lineTo(bx + bw - r, by);
+      ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+      ctx.lineTo(bx + bw, by + bh - r);
+      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+      ctx.lineTo(bx + r, by + bh);
+      ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+      ctx.lineTo(bx, by + 18);
+      ctx.quadraticCurveTo(bx - 6, by + 7, bx - 14, by);
+    } else {
+      ctx.moveTo(bx + r, by);
+      ctx.lineTo(bx + bw + 14, by);
+      ctx.quadraticCurveTo(bx + bw + 6, by + 7, bx + bw, by + 18);
+      ctx.lineTo(bx + bw, by + bh - r);
+      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+      ctx.lineTo(bx + r, by + bh);
+      ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+      ctx.lineTo(bx, by + r);
+      ctx.quadraticCurveTo(bx, by, bx + r, by);
+    }
+    ctx.closePath();
+  };
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 5;
+  traceBubbleWithTail();
+  ctx.fillStyle = isClient ? '#202C33' : '#005C4B';
+  ctx.fill();
+  ctx.restore();
+
+  traceBubbleWithTail();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = isClient ? 'rgba(255, 255, 255, 0.08)' : 'rgba(37, 211, 102, 0.24)';
+  ctx.stroke();
+
+  if (!isClient) {
+    roundedRect(ctx, bx + 20, by + 14, 108, 26, 13);
+    ctx.fillStyle = '#D4FF00';
+    ctx.fill();
+    ctx.fillStyle = '#09090B';
+    ctx.font = `800 14px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(opts.badge || 'IA · 0,9s', bx + 74, by + 27);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = isClient ? '#E9EDEF' : '#F2F5F7';
+  ctx.font = `500 25px ${FONT}`;
+  ctx.textBaseline = 'top';
+  const startY = isClient ? by + 22 : by + 50;
+  opts.text.forEach((line, idx) => {
+    ctx.fillText(line, bx + 22, startY + idx * 34);
+  });
+
+  const cleanTime = opts.time.replace(/\s*✓+/g, '');
+  ctx.fillStyle = isClient ? '#8696A0' : '#A6C9BE';
+  ctx.font = `500 17px ${FONT}`;
+  ctx.textAlign = 'right';
+  const timeX = isClient ? bx + bw - 20 : bx + bw - 54;
+  const timeY = by + bh - 26;
+  ctx.fillText(cleanTime, timeX, timeY);
+
+  if (!isClient) {
+    ctx.strokeStyle = '#53BDEB';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const cx = bx + bw - 42;
+    const cy = by + bh - 16;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 4.5, cy + 4.5);
+    ctx.lineTo(cx + 12.5, cy - 5.5);
+    ctx.moveTo(cx + 6.5, cy);
+    ctx.lineTo(cx + 11, cy + 4.5);
+    ctx.lineTo(cx + 19, cy - 5.5);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
   return tex;
 }
 

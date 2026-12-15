@@ -590,6 +590,21 @@ export interface IPhone15ProMeshProps {
   children?: React.ReactNode;
 }
 
+let sharedLightFrameTextures: {
+  brushedTex: THREE.CanvasTexture;
+  softShadowTex: THREE.CanvasTexture;
+} | null = null;
+
+function getSharedLightFrameTextures() {
+  if (!sharedLightFrameTextures) {
+    sharedLightFrameTextures = {
+      brushedTex: createBrushedTitaniumTexture(),
+      softShadowTex: createSoftPhoneShadowTexture()
+    };
+  }
+  return sharedLightFrameTextures;
+}
+
 /**
  * Malha reutilizável do iPhone 15 Pro Max em Three.js (/models/iphone.glb).
  * Aceita qualquer CanvasTexture na tela OLED + filhos 3D (como balões flutuantes no eixo Z).
@@ -612,10 +627,7 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
     if (!lightFrame) {
       return { brushedTex: null, softShadowTex: null };
     }
-    return {
-      brushedTex: createBrushedTitaniumTexture(),
-      softShadowTex: createSoftPhoneShadowTexture()
-    };
+    return getSharedLightFrameTextures();
   }, [lightFrame]);
 
   const { silverFrameMat, silverButtonMat, thinBlackBezelMat } = useMemo(
@@ -652,10 +664,8 @@ export const IPhone15ProMesh: React.FC<IPhone15ProMeshProps> = ({
       silverFrameMat.dispose();
       silverButtonMat.dispose();
       thinBlackBezelMat.dispose();
-      brushedTex?.dispose();
-      softShadowTex?.dispose();
     };
-  }, [silverFrameMat, silverButtonMat, thinBlackBezelMat, brushedTex, softShadowTex]);
+  }, [silverFrameMat, silverButtonMat, thinBlackBezelMat]);
 
   useEffect(() => {
     if (lightFrame) return;

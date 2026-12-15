@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CalendarDays, Check, Clock } from 'lucide-react';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
+import { useBentoInView } from './useBentoVisibility';
 
 const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -56,14 +57,17 @@ const DAY_APPOINTMENTS: Record<number, DayAppointment> = {
 };
 
 export const BentoAgendaCard: React.FC = () => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const inView = useBentoInView(cardRef);
   const [stepIdx, setStepIdx] = useState(0);
 
   useEffect(() => {
+    if (!inView) return;
     const id = window.setInterval(() => {
       setStepIdx((prev) => (prev + 1) % SCAN_SEQUENCE.length);
     }, 1200);
     return () => window.clearInterval(id);
-  }, []);
+  }, [inView]);
 
   const activeDay = SCAN_SEQUENCE[stepIdx];
   const isConfirmed = activeDay === 18 && stepIdx >= 4;
@@ -71,6 +75,7 @@ export const BentoAgendaCard: React.FC = () => {
 
   return (
     <motion.div
+      ref={cardRef}
       initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}

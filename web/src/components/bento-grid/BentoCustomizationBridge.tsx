@@ -6,7 +6,7 @@ import { BarChart2, Image as ImageIcon, LayoutGrid, Palette, Type } from 'lucide
 import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
 import { createLiveLinkHubController } from './liveLinkHubRenderer';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
-import { useBentoInView, useIsBentoMobile } from './useBentoVisibility';
+import { useBentoCanvasLifecycle, useIsBentoMobile } from './useBentoVisibility';
 
 const TOOLBAR_ITEMS = [
   { id: 'section', label: 'Sessão', icon: LayoutGrid },
@@ -22,6 +22,7 @@ const TOOLBAR_ITEMS = [
  * - Cores OLED fiéis, fotos reais, timer Black Friday contando ao vivo e carrosséis deslizando.
  */
 const ThreePhonesBridgeScene: React.FC = () => {
+  const frameRef = useRef(0);
   const brasaCtrl = useMemo(() => createLiveLinkHubController('brasa', 0), []);
   const guriCtrl = useMemo(() => createLiveLinkHubController('guri', 6.5), []);
   const studioCtrl = useMemo(() => createLiveLinkHubController('studio', 10.5), []);
@@ -35,10 +36,11 @@ const ThreePhonesBridgeScene: React.FC = () => {
   }, [brasaCtrl, guriCtrl, studioCtrl]);
 
   useFrame((state) => {
+    const slot = frameRef.current++ % 3;
     const t = state.clock.getElapsedTime();
-    brasaCtrl.update(t);
-    guriCtrl.update(t);
-    studioCtrl.update(t);
+    if (slot === 0) brasaCtrl.update(t);
+    else if (slot === 1) guriCtrl.update(t);
+    else studioCtrl.update(t);
   });
 
   return (
@@ -47,7 +49,7 @@ const ThreePhonesBridgeScene: React.FC = () => {
       <directionalLight position={[6, 5, 4]} intensity={1.4} color="#ffffff" />
       <directionalLight position={[-5, 5, 3]} intensity={0.75} color="#F8FAFC" />
       <directionalLight position={[0, -4, 3]} intensity={0.3} color="#E9D5FF" />
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={128} frames={1}>
         <Lightformer
           form="rect"
           intensity={1.65}
@@ -156,16 +158,17 @@ export const BentoInteractivePagesCard: React.FC = () => {
  */
 export const BentoCustomizationCard: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const inView = useBentoInView(containerRef);
+  const { hasMounted, inView } = useBentoCanvasLifecycle(containerRef);
   const isMobile = useIsBentoMobile();
   const [activeToolIdx, setActiveToolIdx] = useState(0);
 
   useEffect(() => {
+    if (!inView) return;
     const id = window.setInterval(() => {
       setActiveToolIdx((prev) => (prev + 1) % TOOLBAR_ITEMS.length);
     }, 1700);
     return () => window.clearInterval(id);
-  }, []);
+  }, [inView]);
 
   return (
     <motion.div
@@ -237,13 +240,10 @@ export const BentoCustomizationCard: React.FC = () => {
           style={{ clipPath: 'inset(-200px 0px 0px -60px round 0 0 24px 24px)' }}
           className="hidden md:block absolute right-0 bottom-0 top-0 w-[68%] z-30 pointer-events-none select-none"
         >
-          <div
-            className="absolute right-0 -top-28 bottom-0 w-full"
-            style={{ filter: 'drop-shadow(0 16px 24px rgba(10, 10, 11, 0.22))' }}
-          >
-            {inView && (
+          <div className="absolute right-0 -top-28 bottom-0 w-full">
+            {hasMounted && (
               <Canvas
-                dpr={[1, 2]}
+                dpr={[1, 1.5]}
                 frameloop={inView ? 'always' : 'demand'}
                 camera={{ position: [0.0, 0.0, 5.9], fov: 34 }}
                 gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
