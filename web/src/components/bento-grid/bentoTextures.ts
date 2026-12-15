@@ -436,30 +436,100 @@ export interface WhatsAppBubbleOptions {
   audioTranscript?: string[];
 }
 
-export function getWhatsAppBubbleHeight(opts: WhatsAppBubbleOptions): number {
-  const kind = opts.kind ?? 'text';
-  if (kind === 'photo') return 368;
-  if (kind === 'receipt' || kind === 'pdf') return 310;
-  if (kind === 'audio') return 318;
-  const lineH = 34;
-  const headerH = opts.sender === 'ai' ? 50 : 22;
-  return Math.max(146, headerH + opts.text.length * lineH + 54);
+export interface WhatsAppBubbleMetrics {
+  canvasW: number;
+  canvasH: number;
+  planeW: number;
+  planeH: number;
+}
+
+const WORLD_PER_PX = 0.065 / 600;
+let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
+
+function getMeasureCtx(): CanvasRenderingContext2D {
+  if (!sharedMeasureCtx) {
+    const c = document.createElement('canvas');
+    c.width = 800;
+    c.height = 120;
+    sharedMeasureCtx = c.getContext('2d')!;
+  }
+  return sharedMeasureCtx;
 }
 
 /**
- * Balão plano autêntico do WhatsApp iOS Dark Mode com iluminação NEO (.nx-bento-lit),
- * suporte a comprovante PIX, foto, áudio com legenda/transcrição e PDF.
+ * Calcula largura e altura exatas do canvas do balão a partir do texto/mídia real,
+ * eliminando espaços pretos vazios e preservando escala 1:1 no Three.js.
+ */
+export function measureWhatsAppBubble(opts: WhatsAppBubbleOptions): WhatsAppBubbleMetrics {
+  const kind = opts.kind ?? 'text';
+  const isClient = opts.sender === 'client';
+  const mctx = getMeasureCtx();
+
+  mctx.font = `500 24.5px ${FONT}`;
+  const cleanText = opts.text.filter((line) => line.trim().length > 0);
+  const maxTextW = cleanText.reduce((acc, line) => Math.max(acc, mctx.measureText(line).width), 0);
+
+  let canvasW = 510;
+  let canvasH = 140;
+
+  if (kind === 'text') {
+    const minW = isClient ? 260 : 300;
+    const maxW = isClient ? 556 : 576;
+    const bxPad = isClient ? 26 : 16;
+    const neededW = Math.ceil(maxTextW) + bxPad + 86;
+    const badgeMinW = isClient ? 0 : 254;
+    canvasW = Math.max(minW, badgeMinW, Math.min(maxW, neededW));
+
+    const topPad = isClient ? 16 : 45;
+    canvasH = Math.max(100, 10 + topPad + Math.max(1, cleanText.length) * 32 + 28 + 14);
+  } else if (kind === 'audio') {
+    const transcript = opts.audioTranscript?.length ? opts.audioTranscript : cleanText;
+    mctx.font = `500 22px ${FONT}`;
+    const maxTranscriptW = transcript.reduce(
+      (acc, line) => Math.max(acc, mctx.measureText(line).width),
+      0
+    );
+    canvasW = Math.max(452, Math.min(548, Math.ceil(maxTranscriptW) + 92));
+    canvasH = 10 + 12 + 54 + 12 + 20 + Math.max(1, transcript.length) * 29 + 26 + 14;
+  } else if (kind === 'receipt') {
+    canvasW = 510;
+    canvasH = 10 + 12 + 186 + 10 + Math.max(1, cleanText.length) * 31 + 26 + 14;
+  } else if (kind === 'photo') {
+    canvasW = 520;
+    canvasH = 10 + 10 + 182 + 10 + Math.max(1, cleanText.length) * 31 + 26 + 14;
+  } else {
+    canvasW = 500;
+    canvasH = 10 + 12 + 84 + 10 + Math.max(1, cleanText.length) * 31 + 26 + 14;
+  }
+
+  return {
+    canvasW,
+    canvasH,
+    planeW: canvasW * WORLD_PER_PX,
+    planeH: canvasH * WORLD_PER_PX
+  };
+}
+
+export function getWhatsAppBubbleHeight(opts: WhatsAppBubbleOptions): number {
+  return measureWhatsAppBubble(opts).canvasH;
+}
+
+/**
+ * Balão plano autêntico do WhatsApp iOS Dark Mode com dimensões justas ao conteúdo,
+ * iluminação NEO (.nx-bento-lit), print bancário realista de PIX, foto, áudio com legenda e PDF.
  */
 export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.CanvasTexture {
   const kind = opts.kind ?? 'text';
+  const metrics = measureWhatsAppBubble(opts);
   const canvas = document.createElement('canvas');
-  canvas.width = 600;
-  canvas.height = getWhatsAppBubbleHeight(opts);
+  canvas.width = metrics.canvasW;
+  canvas.height = metrics.canvasH;
   const ctx = canvas.getContext('2d')!;
 
   const isClient = opts.sender === 'client';
   const w = canvas.width;
   const h = canvas.height;
+  const cleanText = opts.text.filter((line) => line.trim().length > 0);
 
   const bx = isClient ? 26 : 16;
   const bw = w - 42;
@@ -537,7 +607,6 @@ export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.
     ctx.fillStyle = spot;
     ctx.fillRect(0, 0, w, h);
 
-    // Reflexo superior e sombra inferior interna (efeito esculpido .nx-bento-lit)
     ctx.fillStyle = isClient ? 'rgba(255, 255, 255, 0.14)' : 'rgba(212, 255, 0, 0.24)';
     ctx.fillRect(bx - 16, by, bw + 32, 2);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
@@ -553,68 +622,118 @@ export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.
 
     // Selo "Atendente NEO" nos balões verdes da IA
     if (!isClient) {
-      roundedRect(ctx, bx + 20, by + 13, 142, 25, 12.5);
+      roundedRect(ctx, bx + 18, by + 12, 138, 24, 12);
       ctx.fillStyle = '#D4FF00';
       ctx.fill();
       ctx.fillStyle = '#09090B';
-      ctx.font = `800 13.5px ${FONT}`;
+      ctx.font = `800 13px ${FONT}`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
-      ctx.fillText(opts.badge || 'Atendente NEO', bx + 91, by + 26);
-      contentY = by + 48;
+      ctx.fillText(opts.badge || 'Atendente NEO', bx + 87, by + 24.5);
+      contentY = by + 45;
     }
 
     if (kind === 'receipt') {
-      const cx = bx + 16;
-      const cy = contentY;
-      const cw = bw - 32;
-      const ch = 98;
+      // Print realista de comprovante bancário (fundo branco limpo como imagem enviada no chat)
+      const cx = bx + 12;
+      const cy = by + 12;
+      const cw = bw - 24;
+      const ch = 186;
+
+      ctx.save();
       roundedRect(ctx, cx, cy, cw, ch, 14);
-      ctx.fillStyle = '#152026';
+      ctx.fillStyle = '#FFFFFF';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(37, 211, 102, 0.32)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
+      ctx.clip();
 
-      roundedRect(ctx, cx, cy, 7, ch, 4);
-      ctx.fillStyle = '#25D366';
-      ctx.fill();
+      // Cabeçalho claro do app do banco
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillRect(cx, cy, cw, 46);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(cx, cy + 45, cw, 1);
 
+      // Ícone check verde #10B981 + Título
       ctx.beginPath();
-      ctx.arc(cx + 38, cy + ch / 2, 18, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(37, 211, 102, 0.18)';
+      ctx.arc(cx + 26, cy + 23, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#10B981';
       ctx.fill();
-      ctx.strokeStyle = '#25D366';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx + 30, cy + ch / 2);
-      ctx.lineTo(cx + 36, cy + ch / 2 + 6);
-      ctx.lineTo(cx + 47, cy + ch / 2 - 6);
+      ctx.moveTo(cx + 20.5, cy + 23);
+      ctx.lineTo(cx + 24.5, cy + 27);
+      ctx.lineTo(cx + 31.5, cy + 19.5);
       ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#E9EDEF';
-      ctx.font = `700 20px ${FONT}`;
-      ctx.fillText(opts.mediaTitle || 'Comprovante PIX', cx + 70, cy + 34);
-      ctx.fillStyle = '#8696A0';
-      ctx.font = `500 16px ${FONT}`;
-      ctx.fillText(opts.mediaSub || 'Banco Inter · Pago agora', cx + 70, cy + 64);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 15.5px ${FONT}`;
+      ctx.fillText('Comprovante de transferência', cx + 46, cy + 23.5);
 
-      if (opts.mediaAmount) {
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#25D366';
-        ctx.font = `800 24px ${FONT}`;
-        ctx.fillText(opts.mediaAmount, cx + cw - 18, cy + ch / 2);
-      }
-      contentY = cy + ch + 14;
+      // Pílula PIX
+      roundedRect(ctx, cx + cw - 62, cy + 11, 48, 24, 12);
+      ctx.fillStyle = '#ECFDF5';
+      ctx.fill();
+      ctx.strokeStyle = '#A7F3D0';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#059669';
+      ctx.font = `800 12px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('PIX', cx + cw - 38, cy + 23.5);
+
+      // Valor central em destaque + data/hora
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0A0A0B';
+      ctx.font = `800 30px ${FONT}`;
+      ctx.fillText(opts.mediaAmount || 'R$ 189,00', cx + 18, cy + 80);
+
+      ctx.fillStyle = '#64748B';
+      ctx.font = `500 13.5px ${FONT}`;
+      ctx.fillText(`Hoje, ${opts.time.replace(/\s*✓+/g, '')} · Efetuado via Pix`, cx + 18, cy + 106);
+
+      // Linha pontilhada de recibo
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + 16, cy + 124);
+      ctx.lineTo(cx + cw - 16, cy + 124);
+      ctx.stroke();
+      ctx.restore();
+
+      // Duas linhas limpas do comprovante (Para / Instituição)
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#64748B';
+      ctx.font = `500 13.5px ${FONT}`;
+      ctx.fillText('Para', cx + 18, cy + 144);
+      ctx.fillText('Instituição', cx + 18, cy + 167);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 14px ${FONT}`;
+      ctx.fillText(opts.mediaTitle || 'Studio Lumina', cx + cw - 18, cy + 144);
+      ctx.fillStyle = '#475569';
+      ctx.font = `500 13.5px ${FONT}`;
+      ctx.fillText(opts.mediaSub || 'Nu Pagamentos · PIX', cx + cw - 18, cy + 167);
+
+      ctx.restore();
+
+      roundedRect(ctx, cx, cy, cw, ch, 14);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      contentY = cy + ch + 10;
     } else if (kind === 'photo') {
-      const px = bx + 14;
-      const py = contentY - 2;
-      const pw = bw - 28;
-      const ph = 186;
+      const px = bx + 12;
+      const py = by + 10;
+      const pw = bw - 24;
+      const ph = 182;
       ctx.save();
       roundedRect(ctx, px, py, pw, ph, 14);
       ctx.clip();
@@ -641,102 +760,106 @@ export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.
         ctx.fillRect(px, py, pw, ph);
       }
       ctx.restore();
-      contentY = py + ph + 14;
+      contentY = py + ph + 10;
     } else if (kind === 'audio') {
-      const ax = bx + 18;
-      const ay = contentY + 2;
+      const ax = bx + 16;
+      const ay = by + 12;
       // Botão play
       ctx.beginPath();
-      ctx.arc(ax + 24, ay + 28, 22, 0, Math.PI * 2);
+      ctx.arc(ax + 21, ay + 24, 20, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
       ctx.fill();
       ctx.fillStyle = '#E9EDEF';
       ctx.beginPath();
-      ctx.moveTo(ax + 19, ay + 19);
-      ctx.lineTo(ax + 34, ay + 28);
-      ctx.lineTo(ax + 19, ay + 37);
+      ctx.moveTo(ax + 16, ay + 16);
+      ctx.lineTo(ax + 30, ay + 24);
+      ctx.lineTo(ax + 16, ay + 32);
       ctx.closePath();
       ctx.fill();
 
-      // Waveform WhatsApp (24 barras)
-      const bars = [10, 18, 26, 16, 30, 22, 14, 28, 24, 18, 12, 26, 32, 20, 16, 24, 18, 12, 22, 28, 16, 12, 18, 10];
+      // Waveform WhatsApp proporcional à largura medida
+      const bars = [10, 18, 26, 16, 28, 22, 14, 26, 22, 16, 12, 24, 28, 18, 14, 22, 16, 12, 20, 14];
+      const barStartX = ax + 52;
+      const barAvailW = Math.max(240, bw - 88);
+      const stepX = barAvailW / bars.length;
       bars.forEach((bhBar, bi) => {
-        roundedRect(ctx, ax + 60 + bi * 16, ay + 28 - bhBar / 2, 7, bhBar, 3.5);
-        ctx.fillStyle = bi < 15 ? '#53BDEB' : '#6B7C85';
+        roundedRect(ctx, barStartX + bi * stepX, ay + 24 - bhBar / 2, 6, bhBar, 3);
+        ctx.fillStyle = bi < 13 ? '#53BDEB' : '#6B7C85';
         ctx.fill();
       });
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#8696A0';
-      ctx.font = `600 15px ${FONT}`;
-      ctx.fillText(opts.audioDuration || '0:14', ax + 60, ay + 58);
+      ctx.font = `600 14.5px ${FONT}`;
+      ctx.fillText(opts.audioDuration || '0:14', barStartX, ay + 48);
 
-      // Divisória + legenda nativa "Transcrição"
+      // Divisória + legenda nativa "Transcrição" colada logo abaixo sem sobra vazia
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.fillRect(bx + 18, ay + 78, bw - 36, 1.5);
+      ctx.fillRect(bx + 16, ay + 60, bw - 32, 1.4);
       ctx.fillStyle = '#8696A0';
-      ctx.font = `700 13.5px ${FONT}`;
-      ctx.fillText('Transcrição automática', bx + 20, ay + 96);
+      ctx.font = `700 13px ${FONT}`;
+      ctx.fillText('Transcrição', bx + 18, ay + 75);
 
-      const lines = opts.audioTranscript || opts.text;
+      const lines = opts.audioTranscript?.length ? opts.audioTranscript : cleanText;
       ctx.fillStyle = '#E9EDEF';
       ctx.font = `500 22px ${FONT}`;
       ctx.textBaseline = 'top';
       lines.forEach((line, idx) => {
-        ctx.fillText(line, bx + 20, ay + 114 + idx * 30);
+        ctx.fillText(line, bx + 18, ay + 88 + idx * 29);
       });
-      contentY = ay + 184;
+      contentY = ay + 88 + lines.length * 29;
     } else if (kind === 'pdf') {
-      const dx = bx + 16;
-      const dy = contentY;
-      const dw = bw - 32;
-      const dh = 96;
-      roundedRect(ctx, dx, dy, dw, dh, 14);
+      const dx = bx + 14;
+      const dy = by + 12;
+      const dw = bw - 28;
+      const dh = 84;
+      roundedRect(ctx, dx, dy, dw, dh, 13);
       ctx.fillStyle = '#152026';
       ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      roundedRect(ctx, dx + 14, dy + 16, 56, 64, 10);
+      roundedRect(ctx, dx + 12, dy + 13, 50, 58, 9);
       ctx.fillStyle = '#EF4444';
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `800 17px ${FONT}`;
+      ctx.font = `800 16px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('PDF', dx + 42, dy + 49);
+      ctx.fillText('PDF', dx + 37, dy + 42);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#E9EDEF';
-      ctx.font = `700 19.5px ${FONT}`;
-      ctx.fillText(opts.mediaTitle || 'Orcamento_Obra.pdf', dx + 86, dy + 35);
+      ctx.font = `700 19px ${FONT}`;
+      ctx.fillText(opts.mediaTitle || 'Orcamento_Obra.pdf', dx + 76, dy + 31);
       ctx.fillStyle = '#8696A0';
-      ctx.font = `500 16px ${FONT}`;
-      ctx.fillText(opts.mediaSub || '3 páginas · 420 KB · PDF', dx + 86, dy + 64);
+      ctx.font = `500 15.5px ${FONT}`;
+      ctx.fillText(opts.mediaSub || '3 páginas · 420 KB · PDF', dx + 76, dy + 57);
 
-      contentY = dy + dh + 14;
+      contentY = dy + dh + 10;
     }
 
     if (kind !== 'audio') {
+      const lineStep = kind === 'text' ? 32 : 31;
       ctx.textAlign = 'left';
       ctx.fillStyle = isClient ? '#E9EDEF' : '#F2F5F7';
       ctx.font = `500 24.5px ${FONT}`;
       ctx.textBaseline = 'top';
-      opts.text.forEach((line, idx) => {
-        ctx.fillText(line, bx + 20, contentY + idx * 34);
+      cleanText.forEach((line, idx) => {
+        ctx.fillText(line, bx + 20, contentY + idx * lineStep);
       });
     }
 
-    // Horário + duplo check azul (#53BDEB) na IA
+    // Horário + duplo check azul (#53BDEB) na IA bem junto à base
     const cleanTime = opts.time.replace(/\s*✓+/g, '');
     ctx.fillStyle = isClient ? '#8696A0' : '#A6C9BE';
-    ctx.font = `500 16.5px ${FONT}`;
+    ctx.font = `500 16px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    const timeX = isClient ? bx + bw - 20 : bx + bw - 54;
-    const timeY = by + bh - 12;
+    const timeX = isClient ? bx + bw - 18 : bx + bw - 50;
+    const timeY = by + bh - 8;
     ctx.fillText(cleanTime, timeX, timeY);
 
     if (!isClient) {
@@ -744,8 +867,8 @@ export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      const cx = bx + bw - 42;
-      const cy = by + bh - 18;
+      const cx = bx + bw - 39;
+      const cy = by + bh - 14;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + 4.5, cy + 4.5);

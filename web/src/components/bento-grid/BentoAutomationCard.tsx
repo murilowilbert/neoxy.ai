@@ -11,7 +11,7 @@ import {
   createAutomationScreenTexture,
   createWhatsAppBubbleTexture,
   createWhatsAppReactionTexture,
-  getWhatsAppBubbleHeight
+  measureWhatsAppBubble
 } from './bentoTextures';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
 import { useBentoCanvasLifecycle, useIsBentoMobile } from './useBentoVisibility';
@@ -44,20 +44,20 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Olá! O serviço sai por R$ 149.', 'Tenho às 16h e 17h30 –', 'qual fica melhor pra você?'],
+        text: ['Opa Lucas! Fica R$ 149.', 'Tenho hoje às 16h e 17h30,', 'qual fica melhor pra ti?'],
         time: '14:32 ✓✓'
       },
       {
         sender: 'client',
         kind: 'text',
-        text: ['Perfeito! Pode reservar', 'às 16h então.'],
+        text: ['Pode ser às 16h então!'],
         time: '14:33'
       },
       {
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Reservado! Te mando lembrete', '1h antes com o endereço.'],
+        text: ['Fechado às 16h! Te mando', 'um toque 1h antes com o mapa.'],
         time: '14:33 ✓✓'
       }
     ]
@@ -73,8 +73,8 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
       {
         sender: 'client',
         kind: 'receipt',
-        mediaTitle: 'Comprovante PIX',
-        mediaSub: 'Banco Inter · Pago agora',
+        mediaTitle: 'Studio Lumina',
+        mediaSub: 'Nu Pagamentos · PIX',
         mediaAmount: 'R$ 189,00',
         text: ['Acabei de fazer o Pix!'],
         time: '15:10',
@@ -84,20 +84,20 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Recebido, Mariana! Já validei', 'seu PIX de R$ 189,00 e dei baixa.'],
+        text: ['Caiu certinho aqui, Mariana!', 'Já confirmei os R$ 189.'],
         time: '15:10 ✓✓'
       },
       {
         sender: 'client',
         kind: 'text',
-        text: ['Nossa, que rápido! Obrigada!'],
+        text: ['Nossa, que rápido! Obrigada'],
         time: '15:11'
       },
       {
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Seu pedido #482 já foi pra', 'separação. Aviso ao sair!'],
+        text: ['Imagina! Já estamos separando', 'e te aviso quando sair pra entrega.'],
         time: '15:11 ✓✓'
       }
     ]
@@ -122,20 +122,20 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Temos sim! Ducha 220V por', 'R$ 129,90 (4 un. em estoque).', 'Retirada ou entrega?'],
+        text: ['Temos sim! A 220V tá R$ 129,90,', 'ainda tenho 4 aqui na loja.', 'Vai buscar ou prefere entrega?'],
         time: '11:20 ✓✓'
       },
       {
         sender: 'client',
         kind: 'text',
-        text: ['Separa 1 pra eu buscar às 14h!'],
+        text: ['Separa 1 que busco às 14h!'],
         time: '11:21'
       },
       {
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Separada no balcão no seu', 'nome! Te esperamos às 14h.'],
+        text: ['Deixei separada no balcão', 'no teu nome. Até às 14h!'],
         time: '11:21 ✓✓'
       }
     ]
@@ -152,7 +152,7 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'client',
         kind: 'audio',
         audioDuration: '0:14',
-        audioTranscript: ['"Oi, queria saber se entregam no', 'centro e aceitam vale-refeição."'],
+        audioTranscript: ['Oi, vocês entregam no centro', 'e aceitam vale-refeição?'],
         text: [''],
         time: '19:42'
       },
@@ -160,20 +160,20 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Oi Fernanda! Entregamos em ~30m', 'e aceitamos Alelo, Sodexo e VR.'],
+        text: ['Oi Fernanda! Entregamos sim,', 'uns 30 min. Passamos Alelo,', 'Sodexo e VR na maquininha.'],
         time: '19:42 ✓✓'
       },
       {
         sender: 'client',
         kind: 'text',
-        text: ['Show! Quero 2 combos smash', 'com cheddar.'],
+        text: ['Show! Quero 2 combos smash'],
         time: '19:43'
       },
       {
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Anotado! Total R$ 94,00 com', 'frete grátis. Já foi pra chapa!'],
+        text: ['Anotado! Deu R$ 94 com frete', 'grátis, já mandei pra chapa.'],
         time: '19:43 ✓✓'
       }
     ]
@@ -191,14 +191,14 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         kind: 'pdf',
         mediaTitle: 'Lista_Materiais_Obra.pdf',
         mediaSub: '3 páginas · 420 KB · PDF',
-        text: ['Consegue orçar esses itens?'],
+        text: ['Consegue ver esses itens?'],
         time: '09:15'
       },
       {
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Li o PDF inteiro! Temos 11 dos', '12 itens. Total: R$ 1.240,00.'],
+        text: ['Olhei tua lista toda, Roberto.', 'Dos 12 itens temos 11 aqui,', 'tudo fecha em R$ 1.240.'],
         time: '09:15 ✓✓'
       },
       {
@@ -211,7 +211,7 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
         sender: 'ai',
         kind: 'text',
         badge: 'Atendente NEO',
-        text: ['Pronto! Enviei o orçamento e o', 'link de pagamento aqui no chat.'],
+        text: ['Te mandei o link e o resumo', 'certinho. Só aprovar lá!'],
         time: '09:16 ✓✓'
       }
     ]
@@ -229,8 +229,8 @@ const FADE_TOP_END = 0.0565;
 /**
  * Cena 3D leve do Card 1 (Automação):
  * - iPhone 3D em Titânio Claro com balanço lateral suave contínuo;
- * - 5 conversas reais do WhatsApp (Texto, Comprovante PIX + reação, Foto, Áudio + legenda e PDF);
- * - Auto-scroll suave vertical exibindo conversas maiores sem cortar o topo nem a base.
+ * - 5 conversas humanizadas (Texto, Print Bancário PIX + reação, Foto, Áudio + legenda e PDF);
+ * - Balões dimensionados exatamente ao conteúdo e reação travada à opacidade do comprovante.
  */
 const AutomationPhoneScene: React.FC = () => {
   const phoneGroupRef = useRef<THREE.Group>(null);
@@ -262,9 +262,7 @@ const AutomationPhoneScene: React.FC = () => {
         let cursorY = TOP_Y;
         const bubbles = c.messages.map((m) => {
           const isAI = m.sender === 'ai';
-          const planeW = isAI ? 0.067 : 0.064;
-          const canvasH = getWhatsAppBubbleHeight(m);
-          const planeH = planeW * (canvasH / 600);
+          const { planeW, planeH } = measureWhatsAppBubble(m);
           const baseY = cursorY - planeH / 2;
           const bottomY = cursorY - planeH;
           cursorY = bottomY - MSG_GAP;
@@ -272,7 +270,7 @@ const AutomationPhoneScene: React.FC = () => {
             tex: createWhatsAppBubbleTexture(m),
             planeW,
             planeH,
-            baseX: isAI ? -0.0085 : 0.004,
+            baseX: isAI ? -0.0425 + planeW / 2 : 0.036 - planeW / 2,
             baseY,
             bottomY,
             baseZ: isAI ? -0.0096 : -0.0086,
@@ -311,7 +309,6 @@ const AutomationPhoneScene: React.FC = () => {
       setConvIdx(nextIdx);
     }
 
-    // Balanço suave lateral do iPhone
     const sway = Math.sin(t * 0.62);
     if (phoneGroupRef.current) {
       phoneGroupRef.current.rotation.y = Math.PI + sway * 0.14;
@@ -322,7 +319,6 @@ const AutomationPhoneScene: React.FC = () => {
     const cycle = t % CYCLE_SEC;
     const activeBubbles = convAssets[nextIdx].bubbles;
 
-    // Descobre última mensagem visível para calcular targetScroll
     let lastVisibleIdx = 0;
     for (let i = 0; i < APPEAR_TIMES.length; i++) {
       if (cycle >= APPEAR_TIMES[i]) {
@@ -335,7 +331,6 @@ const AutomationPhoneScene: React.FC = () => {
     scrollRef.current += (targetScroll - scrollRef.current) * damp;
     const scrollY = scrollRef.current;
 
-    // Atualiza posição, fade-in, fade-out e recorte suave no topo para as 4 mensagens
     for (let i = 0; i < activeBubbles.length; i++) {
       const mesh = bRefs[i].current;
       const mat = bMatRefs[i].current;
@@ -363,28 +358,23 @@ const AutomationPhoneScene: React.FC = () => {
       mesh.visible = mat.opacity > 0.01;
     }
 
-    // Pílula de reação WhatsApp no comprovante PIX (surge quando o Atendente NEO responde)
+    // Reação presa 100% à opacidade real de m0 (desaparece junto ao subir no scroll)
     if (reactionRef.current && reactionMatRef.current) {
       const m0 = activeBubbles[0];
-      if (m0.hasReaction && cycle >= 1.85 && cycle <= 10.75) {
+      const m0Opacity = bMatRefs[0].current?.opacity ?? 0;
+      if (m0.hasReaction && cycle >= 1.85 && m0Opacity > 0.02) {
         const rElapsed = cycle - 1.85;
         const rp = Math.min(1, rElapsed / 0.28);
         const rEase = 1 - Math.pow(1 - rp, 3);
-        const exitFade = cycle > 10.15 ? Math.max(0, 1 - (cycle - 10.15) / 0.6) : 1;
 
         const m0Y = m0.baseY + scrollY;
         const rY = m0Y - m0.planeH / 2 + 0.0005;
-        const rTop = rY + 0.004;
-        const topMask =
-          rTop <= FADE_TOP_START
-            ? 1
-            : Math.max(0, Math.min(1, (FADE_TOP_END - rTop) / (FADE_TOP_END - FADE_TOP_START)));
-
         const sc = 0.5 + 0.5 * rEase;
-        reactionRef.current.position.set(m0.baseX + m0.planeW * 0.31, rY, -0.0098);
+
+        reactionRef.current.position.set(m0.baseX - m0.planeW * 0.28, rY, -0.0098);
         reactionRef.current.scale.set(sc, sc, 1);
-        reactionMatRef.current.opacity = rEase * exitFade * topMask;
-        reactionRef.current.visible = reactionMatRef.current.opacity > 0.01;
+        reactionMatRef.current.opacity = rEase * m0Opacity;
+        reactionRef.current.visible = true;
       } else {
         reactionMatRef.current.opacity = 0;
         reactionRef.current.visible = false;
@@ -439,7 +429,7 @@ const AutomationPhoneScene: React.FC = () => {
         >
           {activeAsset.bubbles.map((b, i) => (
             <mesh
-              key={`slot-${i}`}
+              key={`slot-${convIdx}-${i}`}
               ref={bRefs[i]}
               position={[b.baseX, b.baseY, b.baseZ]}
               rotation={[0, Math.PI, 0]}
@@ -514,7 +504,7 @@ export const BentoAutomationCard: React.FC = () => {
         </p>
       </motion.div>
 
-      {/* Desktop: iPhone 3D com balanço lateral suave, 5 conversas ricas e auto-scroll vertical */}
+      {/* Desktop: iPhone 3D com balanço lateral suave, 5 conversas humanizadas e balões justos ao conteúdo */}
       {!isMobile ? (
         <div
           aria-label="Demonstração 3D de atendimento automático com IA no WhatsApp"
@@ -598,10 +588,10 @@ export const BentoAutomationCard: React.FC = () => {
                         return (
                           <div
                             key={`${activeMobileConv.id}-m-${idx}`}
-                            className={`relative rounded-2xl px-2.5 py-2 text-[10.5px] leading-snug shadow-md ${
+                            className={`relative w-fit max-w-[88%] rounded-2xl px-2.5 py-1.5 text-[10.5px] leading-snug shadow-md ${
                               isAI
-                                ? '-mr-2 ml-2.5 rounded-tr-sm bg-gradient-to-br from-[#0B7A63] via-[#005C4B] to-[#004437] text-[#F2F5F7] border border-[#D4FF00]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
-                                : 'mr-3 rounded-tl-sm bg-gradient-to-br from-[#283741] via-[#202C33] to-[#182228] text-[#E9EDEF] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                ? 'ml-auto -mr-2 rounded-tr-sm bg-gradient-to-br from-[#0B7A63] via-[#005C4B] to-[#004437] text-[#F2F5F7] border border-[#D4FF00]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                                : 'mr-auto rounded-tl-sm bg-gradient-to-br from-[#283741] via-[#202C33] to-[#182228] text-[#E9EDEF] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                             }`}
                           >
                             {isAI && (
@@ -611,21 +601,27 @@ export const BentoAutomationCard: React.FC = () => {
                             )}
 
                             {msg.kind === 'receipt' && (
-                              <div className="mb-1.5 rounded-lg bg-[#152026] border border-[#25D366]/35 px-2 py-1.5 flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="w-4 h-4 rounded-full bg-[#25D366]/20 text-[#25D366] flex items-center justify-center shrink-0">
-                                    <Check className="w-2.5 h-2.5" />
+                              <div className="mb-1.5 w-[184px] rounded-lg bg-white text-[#0A0A0B] border border-black/10 overflow-hidden shadow-sm">
+                                <div className="bg-slate-100 border-b border-slate-200 px-2 py-1 flex items-center justify-between gap-1">
+                                  <span className="inline-flex items-center gap-1 min-w-0">
+                                    <span className="w-3 h-3 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                                      <Check className="w-2 h-2" />
+                                    </span>
+                                    <span className="text-[8px] font-bold truncate">Comprovante PIX</span>
                                   </span>
-                                  <div className="min-w-0">
-                                    <div className="text-[9.5px] font-bold text-white truncate">
-                                      {msg.mediaTitle}
-                                    </div>
-                                    <div className="text-[8px] text-[#8696A0] truncate">{msg.mediaSub}</div>
+                                  <span className="px-1 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[7px] font-extrabold">
+                                    PIX
+                                  </span>
+                                </div>
+                                <div className="p-2 space-y-1">
+                                  <div className="text-[12px] font-extrabold text-[#0A0A0B] leading-none">
+                                    {msg.mediaAmount}
+                                  </div>
+                                  <div className="border-t border-dashed border-slate-200 pt-1 flex items-center justify-between text-[7.5px] text-slate-600">
+                                    <span>Para</span>
+                                    <span className="font-bold text-slate-900">{msg.mediaTitle}</span>
                                   </div>
                                 </div>
-                                <span className="text-[10px] font-extrabold text-[#25D366] shrink-0">
-                                  {msg.mediaAmount}
-                                </span>
                               </div>
                             )}
 
@@ -658,7 +654,7 @@ export const BentoAutomationCard: React.FC = () => {
                                 </div>
                                 <div className="border-t border-white/10 pt-1 text-[9px] text-[#E9EDEF]">
                                   <span className="block text-[7.5px] font-bold text-[#8696A0]">
-                                    Transcrição automática
+                                    Transcrição
                                   </span>
                                   {msg.audioTranscript?.join(' ')}
                                 </div>
@@ -684,7 +680,7 @@ export const BentoAutomationCard: React.FC = () => {
                             )}
 
                             <div
-                              className={`flex items-center justify-end gap-1 text-[8.5px] mt-0.5 ${
+                              className={`flex items-center justify-end gap-1 text-[8px] mt-0.5 ${
                                 isAI ? 'text-[#A6C9BE]' : 'text-[#8696A0]'
                               }`}
                             >
