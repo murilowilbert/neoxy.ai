@@ -45,7 +45,11 @@ class MessageQueueService {
   }
 
   getPresenceTarget(customerPhone, lastMessageKey = null) {
-    return lastMessageKey?.remoteJid || customerPhone;
+    const clean = String(customerPhone || '').replace(/\D/g, '');
+    if (clean) return clean;
+    const jid = String(lastMessageKey?.remoteJid || '').trim();
+    if (jid && !/@lid$/i.test(jid)) return jid;
+    return '';
   }
 
   /**

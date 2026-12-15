@@ -339,11 +339,20 @@ class AIService {
     if (/^(sim|s|ss|confirmo|confirmado|pode salvar|pode confirmar|fechado|ok|beleza|blz|certo)$/.test(norm)) {
       return { action: 'CONFIRM', patch: {} };
     }
-    if (/^(nao|n|cancela|cancelar|descarta|descartar|esqueca|esquece)$/.test(norm)) {
-      return { action: 'CANCEL', patch: {} };
-    }
 
     const patch = {};
+    if (/(?:n[aã]o\s+[eé]\s+ess[ae]\s+(?:contato|pessoa|n[uú]mero)|contato\s+(?:errado|nao\s+[eé])|tira(?:r)?\s+(?:o\s+)?(?:celular|telefone|contato|n[uú]mero)|remov\w*\s+(?:o\s+)?(?:celular|telefone|contato|n[uú]mero)|apag\w*\s+(?:o\s+)?(?:celular|telefone|contato|n[uú]mero)|deix\w*\s+(?:o\s+)?(?:celular|telefone|contato|n[uú]mero)?\s*em\s+branco|preench\w*\s+depois|sem\s+(?:celular|telefone|n[uú]mero)|a\s+preencher)/i.test(norm)) {
+      patch.clearPhone = true;
+    }
+
+    if (
+      !patch.clearPhone &&
+      /^(nao|n|cancela|cancelar|descarta|descartar|esqueca|esquece|nao\s+agenda|nao\s+marca|cancela\s+(?:o\s+)?(?:agendamento|rascunho|tudo))$/.test(
+        norm
+      )
+    ) {
+      return { action: 'CANCEL', patch: {} };
+    }
     const nameMatch = raw.match(/(?:o\s+)?nome\s+(?:certo\s+)?(?:[eé]|mudou\s+para|para|seria)\s*[:=-]?\s*([^\n,;]+)/i);
     if (nameMatch?.[1]) patch.customerName = nameMatch[1].trim();
 
@@ -433,9 +442,11 @@ class AIService {
       `Classifique a mensagem (texto ou áudio) em UMA ação e retorne APENAS JSON válido sem markdown:\n` +
       `{"action":"CONFIRM"|"CANCEL"|"UPDATE"|"NONE","patch":{}}\n` +
       `Regras:\n` +
-      `- Use "CONFIRM" se a pessoa confirmou ("sim", "pode salvar", "tá certo, confirma").\n` +
-      `- Use "CANCEL" se pediu para cancelar ou descartar.\n` +
-      `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (nome, celular, data, horário, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos que mudaram ou foram informados agora!\n` +
+      `- Use "CONFIRM" se a pessoa confirmou o agendamento ("sim", "pode salvar", "tá certo, confirma").\n` +
+      `- NUNCA use "CANCEL" quando o operador disser que o contato/telefone está errado, "não é esse contato", "não é essa pessoa", ou pedir para deixar o celular em branco ou preencher depois! Nesse caso retorne OBRIGATORIAMENTE {"action":"UPDATE","patch":{"clearPhone":true}} (ou somando outras alterações pedidas).\n` +
+      `- Suporte também "clearLocal": true ou "clearCity": true se pedir para limpar endereço ou cidade.\n` +
+      `- Use "CANCEL" APENAS quando o operador pedir explicitamente para cancelar ou descartar o agendamento inteiro.\n` +
+      `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (customerName, customerPhone, clearPhone, date, time, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos alterados agora!\n` +
       `- Formato de date em patch: "YYYY-MM-DD". Formato de time em patch: "HH:mm".\n` +
       `- Use "NONE" apenas se não tiver relação nenhuma com o rascunho.`;
 

@@ -2,8 +2,9 @@ FROM node:20-bookworm-slim
 
 WORKDIR /app
 
-# Dependências de sistema necessárias para Prisma + OpenSSL
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+# Dependências de sistema necessárias para Prisma + OpenSSL + Fuso Horário Brasil
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+ENV TZ=America/Sao_Paulo
 
 # Instala dependências do backend e do frontend (incluindo Vite/Prisma CLI mesmo com NODE_ENV=production no build)
 COPY package*.json ./

@@ -364,6 +364,27 @@ async function main() {
       assert(corrTime.text.includes('Nome: *Mariana Contato WA Teste*'));
       assert(corrTime.text.includes('Horário: *16:30h*'));
 
+      // Correção 3: pedir para limpar contato não pode cancelar rascunho
+      const corrClear = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: 'Não é esse contato, deixa em branco que eu preencho depois'
+      });
+      assert.strictEqual(corrClear.agendaCommand?.action, 'awaiting_confirm', 'Pedir para deixar em branco NÃO pode cancelar o rascunho');
+      assert(corrClear.text.includes('Nome: *Mariana Contato WA Teste*'));
+      assert(corrClear.text.includes('Celular: (A preencher)'));
+      assert(corrClear.text.includes('Horário: *16:30h*'));
+      assert(!corrClear.agendaCommand.contactCardDataUrl, 'Quando celular é limpo, não deve enviar cartão de foto');
+
+      // Correção 4: informa o celular novamente e confirma com SIM
+      const corrSetPhoneAgain = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: `Celular ${waContactLookupPhone}`
+      });
+      assert.strictEqual(corrSetPhoneAgain.agendaCommand?.action, 'awaiting_confirm');
+      assert(corrSetPhoneAgain.text.includes('Celular: *+55 (51) 99333-4455*'));
+
       // Confirma com SIM
       const cmdStep2 = await messageQueueService.processQueueItemDirect({
         tenant: guriLive,
@@ -375,11 +396,21 @@ async function main() {
       createdApptIds.push(savedCorr.id);
       assert.strictEqual(savedCorr.customerName, 'Mariana Contato WA Teste');
       assert.strictEqual(savedCorr.customerPhone, waContactLookupPhone);
-      assert.strictEqual(new Date(savedCorr.scheduledAt).getHours(), 16);
-      assert.strictEqual(new Date(savedCorr.scheduledAt).getMinutes(), 30);
+      assert.strictEqual(agendaService.formatTimeBr(savedCorr.scheduledAt, 'America/Sao_Paulo'), '16:30');
 
-      // Verifica envio de delay e base64 cru no EvolutionClient
+      // Valida conversão exata de fuso horário (08:00 BRT = 11:00 UTC)
+      const builtBrDate = agendaService.buildDateInTimeZone(2027, 1, 7, 8, 0, 'America/Sao_Paulo');
+      assert.strictEqual(builtBrDate.toISOString(), '2027-01-07T11:00:00.000Z');
+      assert.strictEqual(agendaService.formatTimeBr(builtBrDate, 'America/Sao_Paulo'), '08:00');
+
+      // Verifica delay, base64 cru, bloqueio de @lid e ordem de envio (texto antes da foto sem legenda)
       const evolutionClient = require('../src/modules/whatsapp/evolutionClient');
+      assert.strictEqual(evolutionClient.resolveTargetNumber('189524122574884@lid'), '', '@lid nunca deve ser enviado para sendPresence/sendText');
+      assert.strictEqual(
+        messageQueueService.getPresenceTarget(staffNo9, { remoteJid: '189524122574884@lid' }),
+        staffNo9
+      );
+
       const origHttp = evolutionClient.getHttpClient.bind(evolutionClient);
       const postedPayloads = [];
       evolutionClient.getHttpClient = () => ({
@@ -390,13 +421,36 @@ async function main() {
       });
       try {
         await evolutionClient.sendTextMessage('inst-test', '5551999990000', 'Teste delay', null, null, { delay: 1850 });
-        await evolutionClient.sendMediaMessage('inst-test', '5551999990000', draftWa.contactCardDataUrl, 'Legenda', 'image');
+        await evolutionClient.sendMediaMessage('inst-test', '5551999990000', draftWa.contactCardDataUrl, '', 'image');
+        await agendaService.createOrUpdateOperatorDraft({
+          tenant: guriLive,
+          operatorPhone: staffNo9,
+          booking: {
+            customerName: 'Mariana Contato WA Teste',
+            serviceName: 'Desentupimento de pia',
+            date: '2027-01-07',
+            time: '08:00',
+            localAddress: 'Rua Osvaldo Cruz, 417, Centro',
+            city: 'Igrejinha'
+          },
+          instanceName: 'inst-test',
+          lastMessageKey: { id: 'K1', remoteJid: '189524122574884@lid' }
+        });
       } finally {
         evolutionClient.getHttpClient = origHttp;
+        await prisma.chatSession.updateMany({
+          where: { tenantId: guriLive.id, customerPhone: staffNo9 },
+          data: { state: 'IDLE', stateData: null }
+        }).catch(() => {});
       }
+      const msgPayloads = postedPayloads.filter((p) => p.url.includes('/message/'));
       assert.strictEqual(postedPayloads[0].data.delay, 1850, 'sendTextMessage deve enviar delay quando fornecido');
       assert(!String(postedPayloads[1].data.media).startsWith('data:'), 'sendMediaMessage deve remover prefixo data: URI');
       assert.strictEqual(postedPayloads[1].data.mimetype, 'image/png');
+      assert(msgPayloads[2].url.includes('/message/sendText/'), 'Texto de confirmação deve ser enviado PRIMEIRO');
+      assert(msgPayloads[3].url.includes('/message/sendMedia/'), 'Cartão horizontal deve ser enviado DEPOIS da mensagem');
+      assert.strictEqual(msgPayloads[3].data.caption, '', 'Cartão horizontal deve ir avulso sem legenda para não cortar no iOS');
+      assert.strictEqual(msgPayloads[2].data.number, staffNo9);
     } finally {
       await prisma.client.delete({ where: { id: clientMatchRow.id } }).catch(() => {});
     }

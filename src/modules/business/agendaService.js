@@ -89,19 +89,79 @@ function normalizeText(raw) {
     .trim();
 }
 
-function formatDateBr(date) {
-  const d = new Date(date);
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}/${mm}`;
+function getTenantTimeZone(tenant) {
+  return tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
 }
 
-function formatDateFullBr(date) {
+function getDatePartsInTimeZone(date, timeZone = 'America/Sao_Paulo') {
   const d = new Date(date);
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(d);
+    const map = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') map[p.type] = p.value;
+    }
+    const hh = map.hour === '24' ? '00' : map.hour;
+    return {
+      year: Number(map.year),
+      month: Number(map.month),
+      day: Number(map.day),
+      hour: Number(hh),
+      minute: Number(map.minute),
+      second: Number(map.second || 0),
+      dd: String(map.day).padStart(2, '0'),
+      mm: String(map.month).padStart(2, '0'),
+      yyyy: String(map.year),
+      hh: String(hh).padStart(2, '0'),
+      min: String(map.minute).padStart(2, '0')
+    };
+  } catch {
+    return {
+      year: d.getFullYear(),
+      month: d.getMonth() + 1,
+      day: d.getDate(),
+      hour: d.getHours(),
+      minute: d.getMinutes(),
+      second: d.getSeconds(),
+      dd: String(d.getDate()).padStart(2, '0'),
+      mm: String(d.getMonth() + 1).padStart(2, '0'),
+      yyyy: String(d.getFullYear()),
+      hh: String(d.getHours()).padStart(2, '0'),
+      min: String(d.getMinutes()).padStart(2, '0')
+    };
+  }
+}
+
+function buildDateInTimeZone(year, month, day, hour = 9, minute = 0, timeZone = 'America/Sao_Paulo') {
+  const targetUtcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let candidate = targetUtcGuess;
+  for (let i = 0; i < 2; i++) {
+    const p = getDatePartsInTimeZone(candidate, timeZone);
+    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+    const diff = targetUtcGuess - asUtc;
+    if (diff === 0) break;
+    candidate += diff;
+  }
+  return new Date(candidate);
+}
+
+function formatDateBr(date, timeZone = 'America/Sao_Paulo') {
+  const p = getDatePartsInTimeZone(date, timeZone);
+  return `${p.dd}/${p.mm}`;
+}
+
+function formatDateFullBr(date, timeZone = 'America/Sao_Paulo') {
+  const p = getDatePartsInTimeZone(date, timeZone);
+  return `${p.dd}/${p.mm}/${p.yyyy}`;
 }
 
 function formatPhoneBr(phone) {
@@ -156,9 +216,8 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
 
 function scoreNameMatch(queryNorm, candidateStr) {
   const cNorm = normalizeText(candidateStr);
-  if (!cNorm || !queryNorm) return 0;
+  if (!cNorm || !queryNorm || cNorm.length < 3 || queryNorm.length < 3) return 0;
   if (cNorm === queryNorm) return 100;
-  if (cNorm.startsWith(queryNorm) || queryNorm.startsWith(cNorm)) return 85;
 
   const queryTokens = queryNorm.split(/\s+/).filter((t) => t.length >= 2);
   if (queryTokens.length === 0) return 0;
@@ -166,8 +225,13 @@ function scoreNameMatch(queryNorm, candidateStr) {
   const matched = queryTokens.filter((tok) => cNorm.includes(tok));
   if (matched.length === queryTokens.length) {
     if (queryTokens.length >= 2 || queryTokens[0].length >= 4) {
-      return 65 + Math.min(15, queryTokens.length * 4);
+      return 75 + Math.min(15, queryTokens.length * 4);
     }
+  }
+
+  // Prefixo só conta com fronteira de palavra completa (evita confundir nomes parecidos sem sobrenome igual)
+  if (cNorm.length >= 4 && (cNorm.startsWith(`${queryNorm} `) || queryNorm.startsWith(`${cNorm} `))) {
+    return 62;
   }
   return 0;
 }
@@ -311,9 +375,13 @@ async function resolveContactForAgendaDraft(
   };
 }
 
-function formatAgendaConfirmationMessage(draft, conflictInfo = { hasConflict: false, conflicts: [] }) {
-  const dateFull = formatDateFullBr(draft.scheduledAt);
-  const timeBr = formatTimeBr(draft.scheduledAt);
+function formatAgendaConfirmationMessage(
+  draft,
+  conflictInfo = { hasConflict: false, conflicts: [] },
+  timeZone = 'America/Sao_Paulo'
+) {
+  const dateFull = formatDateFullBr(draft.scheduledAt, timeZone);
+  const timeBr = formatTimeBr(draft.scheduledAt, timeZone);
   const phoneDisplay = draft.customerPhone ? `*${formatPhoneBr(draft.customerPhone)}*` : '(A preencher)';
   const localDisplay = draft.localAddress ? `*${draft.localAddress}*` : '(A preencher)';
   const cityDisplay = draft.city ? `*${draft.city}*` : '(A preencher)';
@@ -338,19 +406,14 @@ function formatAgendaConfirmationMessage(draft, conflictInfo = { hasConflict: fa
   );
 }
 
-function formatDateIsoLocal(date) {
-  const d = new Date(date);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function formatDateIsoLocal(date, timeZone = 'America/Sao_Paulo') {
+  const p = getDatePartsInTimeZone(date, timeZone);
+  return `${p.yyyy}-${p.mm}-${p.dd}`;
 }
 
-function formatTimeBr(date) {
-  const d = new Date(date);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+function formatTimeBr(date, timeZone = 'America/Sao_Paulo') {
+  const p = getDatePartsInTimeZone(date, timeZone);
+  return `${p.hh}:${p.min}`;
 }
 
 function parseTimeToMinutes(hhmm) {
@@ -1133,8 +1196,9 @@ function parseAgendaCommandText(rawText, services = []) {
   const finalDuration =
     durationMinutes || (matchedService ? Number(matchedService.durationMinutes) : 60);
 
+  const tz = 'America/Sao_Paulo';
   if (!dateIso) {
-    dateIso = formatDateIsoLocal(now);
+    dateIso = formatDateIsoLocal(now, tz);
   }
   if (!timeStr) {
     timeStr = '09:00';
@@ -1142,7 +1206,7 @@ function parseAgendaCommandText(rawText, services = []) {
 
   const [y, mo, d] = dateIso.split('-').map(Number);
   const [hh, mm] = timeStr.split(':').map(Number);
-  const scheduledDate = new Date(y, mo - 1, d, hh, mm, 0, 0);
+  const scheduledDate = buildDateInTimeZone(y, mo, d, hh, mm, tz);
 
   return {
     isHelp: false,
@@ -1209,9 +1273,10 @@ async function commitOperatorDraft({
     include: { service: true, professional: true }
   });
 
-  const dateFull = formatDateFullBr(saved.scheduledAt);
-  const dateBr = formatDateBr(saved.scheduledAt);
-  const timeBr = formatTimeBr(saved.scheduledAt);
+  const tz = getTenantTimeZone(tenant);
+  const dateFull = formatDateFullBr(saved.scheduledAt, tz);
+  const dateBr = formatDateBr(saved.scheduledAt, tz);
+  const timeBr = formatTimeBr(saved.scheduledAt, tz);
   const savedMsg =
     `Salvo na agenda! ✅\n\n` +
     `*${saved.title}* para *${saved.customerName}* em *${dateFull} às ${timeBr}h*` +
@@ -1224,9 +1289,8 @@ async function commitOperatorDraft({
       : 0;
 
   if (instanceName) {
-    const target = lastMessageKey?.remoteJid || operatorPhone;
     await evolutionClient
-      .sendTextMessage(instanceName, target, savedMsg, lastMessageKey, overrideCfg, {
+      .sendTextMessage(instanceName, operatorPhone, savedMsg, lastMessageKey, overrideCfg, {
         delay: typingMs
       })
       .catch(() => {});
@@ -1279,9 +1343,8 @@ async function cancelOperatorDraft({
       : 0;
 
   if (instanceName) {
-    const target = lastMessageKey?.remoteJid || operatorPhone;
     await evolutionClient
-      .sendTextMessage(instanceName, target, cancelMsg, lastMessageKey, overrideCfg, {
+      .sendTextMessage(instanceName, operatorPhone, cancelMsg, lastMessageKey, overrideCfg, {
         delay: typingMs
       })
       .catch(() => {});
@@ -1318,7 +1381,8 @@ async function dispatchAgendaDraftPrompt({
     draft
   );
 
-  const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo);
+  const tz = getTenantTimeZone(tenant);
+  const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz);
   const typingMs =
     syncPrefs?.typingIndicator !== false
       ? antiBanService.computeTypingDelayMs(confirmMsg, tenant)
@@ -1340,29 +1404,22 @@ async function dispatchAgendaDraftPrompt({
   }
 
   if (instanceName) {
-    const target = lastMessageKey?.remoteJid || operatorPhone;
+    // 1. Sempre envia primeiro a mensagem de confirmação padronizada
+    await evolutionClient
+      .sendTextMessage(instanceName, operatorPhone, confirmMsg, lastMessageKey, overrideCfg, {
+        delay: typingMs
+      })
+      .catch(() => {});
+
+    // 2. Se achou contato no WhatsApp, envia logo em seguida o cartão horizontal avulso (sem legenda nem citação para não cortar no iOS)
     if (contactCardDataUrl) {
-      const mediaSent = await evolutionClient
-        .sendMediaMessage(instanceName, target, contactCardDataUrl, confirmMsg, 'image', overrideCfg, {
+      await antiBanService.sleep(550);
+      await evolutionClient
+        .sendMediaMessage(instanceName, operatorPhone, contactCardDataUrl, '', 'image', overrideCfg, {
           fileName: 'neo-contato.png',
-          mimetype: 'image/png',
-          quoted: lastMessageKey,
-          delay: typingMs
+          mimetype: 'image/png'
         })
         .catch(() => null);
-      if (!mediaSent) {
-        await evolutionClient
-          .sendTextMessage(instanceName, target, confirmMsg, lastMessageKey, overrideCfg, {
-            delay: typingMs
-          })
-          .catch(() => {});
-      }
-    } else {
-      await evolutionClient
-        .sendTextMessage(instanceName, target, confirmMsg, lastMessageKey, overrideCfg, {
-          delay: typingMs
-        })
-        .catch(() => {});
     }
   }
 
@@ -1418,7 +1475,8 @@ async function createOrUpdateOperatorDraft({
     services.find((s) => normTitle && (normalizeText(s.name).includes(normTitle) || normTitle.includes(normalizeText(s.name)))) ||
     null;
 
-  const dateIso = String(booking.date || booking.dateIso || existingDraft?.dateIso || formatDateIsoLocal(now)).trim();
+  const tz = getTenantTimeZone(tenant);
+  const dateIso = String(booking.date || booking.dateIso || existingDraft?.dateIso || formatDateIsoLocal(now, tz)).trim();
   const rawTime = String(booking.time || booking.timeStr || existingDraft?.timeStr || '09:00').trim();
   const timeMatch = rawTime.match(/^(\d{1,2}):(\d{2})$/);
   const timeStr = timeMatch
@@ -1426,12 +1484,13 @@ async function createOrUpdateOperatorDraft({
     : existingDraft?.timeStr || '09:00';
 
   const dateMatch = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const nowParts = getDatePartsInTimeZone(now, tz);
   const [y, mo, d] = dateMatch
     ? [Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3])]
-    : [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+    : [nowParts.year, nowParts.month, nowParts.day];
   const [hh, mm] = timeStr.split(':').map(Number);
-  const scheduledDate = new Date(y, mo - 1, d, hh || 9, mm || 0, 0, 0);
-  const finalDateIso = formatDateIsoLocal(scheduledDate);
+  const scheduledDate = buildDateInTimeZone(y, mo, d, Number.isFinite(hh) ? hh : 9, Number.isFinite(mm) ? mm : 0, tz);
+  const finalDateIso = formatDateIsoLocal(scheduledDate, tz);
 
   const durationMinutes = Math.max(
     15,
@@ -1441,7 +1500,13 @@ async function createOrUpdateOperatorDraft({
   // Separa Local e Cidade preservando campos anteriores durante edições iterativas
   let localAddress = existingDraft?.localAddress || '';
   let city = existingDraft?.city || '';
-  if (booking.localAddress !== undefined || booking.city !== undefined || booking.address !== undefined) {
+  if (booking.clearLocal) {
+    localAddress = '';
+  }
+  if (booking.clearCity) {
+    city = '';
+  }
+  if (!booking.clearLocal && (booking.localAddress !== undefined || booking.city !== undefined || booking.address !== undefined)) {
     const incomingAddr = booking.localAddress !== undefined ? booking.localAddress : booking.address;
     const incomingCity = booking.city !== undefined ? booking.city : '';
     const parsedAddr = splitAddressAndCity(
@@ -1453,21 +1518,34 @@ async function createOrUpdateOperatorDraft({
     } else if (parsedAddr.localAddress || booking.localAddress !== undefined || booking.address !== undefined) {
       localAddress = parsedAddr.localAddress || localAddress;
     }
-    if (booking.city !== undefined) {
+    if (booking.city !== undefined && !booking.clearCity) {
       city = String(booking.city || '').trim();
-    } else if (parsedAddr.city) {
+    } else if (parsedAddr.city && !booking.clearCity) {
       city = parsedAddr.city;
     }
   }
 
-  // Busca de contato em 3 níveis quando é rascunho novo, nome mudou ou operador enviou telefone explícito
+  // Busca de contato em 3 níveis (ou limpeza explícita pedida pelo operador sem cancelar rascunho)
   const prevNormName = normalizeText(existingDraft?.customerName || '');
   const nextNormName = normalizeText(customerName);
   const nameChanged = Boolean(nextNormName && nextNormName !== prevNormName);
-  const explicitIncomingPhone = normalizeDigits(booking.customerPhone || '');
+  const rawPhoneVal = booking.customerPhone === null ? '' : String(booking.customerPhone || '').trim();
+  const clearPhoneRequested =
+    booking.clearPhone === true ||
+    booking.customerPhone === null ||
+    /^\(?\s*a\s+preencher\s*\)?$|^em\s+branco$|^vazio$|^limpar$|^nenhum$/i.test(rawPhoneVal);
+  const explicitIncomingPhone = clearPhoneRequested ? '' : normalizeDigits(rawPhoneVal);
 
   let contactResolution;
-  if (explicitIncomingPhone.length >= 10) {
+  if (clearPhoneRequested) {
+    contactResolution = {
+      phone: '',
+      source: 'cleared_by_operator',
+      matchedName: null,
+      avatarUrl: null,
+      addressHint: null
+    };
+  } else if (explicitIncomingPhone.length >= 10) {
     contactResolution = {
       phone: explicitIncomingPhone,
       source: 'operator_provided',
@@ -1578,34 +1656,41 @@ async function handleOperatorPendingDraftTurn({
 
   const label = userInputLabel || trimmed || (audioParts.length > 0 ? '[Áudio enviado pelo colaborador]' : '');
 
-  // Caminho rápido determinístico para texto simples Sim/Não
+  const aiService = require('../ai/aiService');
+
+  // Caminho rápido determinístico apenas para confirmações/cancelamentos curtos (evita interpretar "Não é esse contato..." como cancelamento)
   if (trimmed && audioParts.length === 0) {
-    const decision = classifyYesNo(trimmed);
-    if (decision === 'YES') {
-      return commitOperatorDraft({
-        tenant,
-        operatorPhone,
-        contact,
-        draft,
-        userInputLabel: label,
-        instanceName,
-        lastMessageKey,
-        syncPrefs,
-        overrideCfg,
-        logUserMessage
-      });
-    }
-    if (decision === 'NO') {
-      return cancelOperatorDraft({
-        tenant,
-        operatorPhone,
-        userInputLabel: label,
-        instanceName,
-        lastMessageKey,
-        syncPrefs,
-        overrideCfg,
-        logUserMessage
-      });
+    const quickCheck = aiService.fallbackParseOperatorDraftFollowUp(trimmed);
+    const hasUpdatePatch = quickCheck.action === 'UPDATE' && quickCheck.patch && Object.keys(quickCheck.patch).length > 0;
+    const normWords = normalizeText(trimmed).split(/\s+/).filter(Boolean);
+    if (!hasUpdatePatch) {
+      const decision = classifyYesNo(trimmed);
+      if (decision === 'YES' && normWords.length <= 5) {
+        return commitOperatorDraft({
+          tenant,
+          operatorPhone,
+          contact,
+          draft,
+          userInputLabel: label,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg,
+          logUserMessage
+        });
+      }
+      if (decision === 'NO' && normWords.length <= 4) {
+        return cancelOperatorDraft({
+          tenant,
+          operatorPhone,
+          userInputLabel: label,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg,
+          logUserMessage
+        });
+      }
     }
   }
 
@@ -1613,7 +1698,6 @@ async function handleOperatorPendingDraftTurn({
   const services = await prisma.serviceItem.findMany({
     where: { tenantId: tenant.id, active: true }
   });
-  const aiService = require('../ai/aiService');
   const followUp = await aiService.parseOperatorDraftFollowUp({
     tenant,
     currentDraft: draft,
@@ -1737,7 +1821,7 @@ async function tryHandleWhatsAppAgendaCommand({
       `(Ou mande um áudio natural falando cliente, serviço, data, horário e endereço.)`;
     if (instanceName) {
       await evolutionClient
-        .sendTextMessage(instanceName, lastMessageKey?.remoteJid || customerPhone, helpMsg, lastMessageKey, overrideCfg)
+        .sendTextMessage(instanceName, customerPhone, helpMsg, lastMessageKey, overrideCfg)
         .catch(() => {});
     }
     await chatSessionService.appendMessage({
@@ -1792,14 +1876,14 @@ async function createBotBookedAppointment({
     return { created: false, reason: 'invalid_datetime' };
   }
 
-  const scheduledAt = new Date(
+  const tz = getTenantTimeZone(tenant);
+  const scheduledAt = buildDateInTimeZone(
     Number(m[1]),
-    Number(m[2]) - 1,
+    Number(m[2]),
     Number(m[3]),
     Number(tm[1]),
     Number(tm[2]),
-    0,
-    0
+    tz
   );
 
   const services = await prisma.serviceItem.findMany({
@@ -2007,6 +2091,10 @@ module.exports = {
   buildAvailabilityPromptContext,
   sendAppointmentConfirmation,
   tryHandleConfirmationReply,
+  formatDateIsoLocal,
+  formatTimeBr,
+  getTenantTimeZone,
+  buildDateInTimeZone,
   parseAgendaCommandText,
   splitAddressAndCity,
   resolveContactForAgendaDraft,

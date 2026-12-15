@@ -24,6 +24,18 @@ class EvolutionClient {
     return String(number || '').replace(/[^0-9]/g, '');
   }
 
+  /**
+   * Resolve destino compatível com Evolution API v2.3.7 evitando @lid em sendText/sendPresence/sendMedia.
+   */
+  resolveTargetNumber(number) {
+    const raw = String(number || '').trim();
+    if (!raw) return '';
+    if (/@g\.us$/i.test(raw)) return raw;
+    if (/@lid$/i.test(raw)) return '';
+    if (/@s\.whatsapp\.net$/i.test(raw)) return this.cleanPhone(raw.split('@')[0]);
+    return this.cleanPhone(raw);
+  }
+
   getHttpClient(overrideCfg = null) {
     if (!overrideCfg?.baseUrl && !overrideCfg?.apiKey) return this.client;
     return axios.create({
@@ -44,7 +56,8 @@ class EvolutionClient {
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
+      const target = this.resolveTargetNumber(number);
+      if (!target) return null;
       const payload = {
         number: target,
         text
@@ -109,7 +122,8 @@ class EvolutionClient {
   async sendPresence(instanceName, number, presence = 'composing', delayMs = 1500, overrideCfg = null) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
+      const target = this.resolveTargetNumber(number);
+      if (!target) return null;
       const delay = Math.max(300, Math.round(Number(delayMs) || 1500));
       const response = await httpClient.post(
         `/chat/sendPresence/${instanceName}`,
@@ -238,7 +252,8 @@ class EvolutionClient {
   async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null, overrideCfg = null, options = {}) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
+      const target = this.resolveTargetNumber(number);
+      if (!target) return null;
       const rawMedia = String(mediaUrl || '').trim();
       const dataUriMatch = rawMedia.match(/^data:([^;]+);base64,([\s\S]+)$/i);
 
