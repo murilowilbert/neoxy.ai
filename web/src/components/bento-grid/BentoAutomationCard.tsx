@@ -3,22 +3,26 @@ import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCheck, ChevronLeft, Phone, Video } from 'lucide-react';
+import { Check, CheckCheck, ChevronLeft, FileText, Phone, Play, Video } from 'lucide-react';
 import { IPhone15ProMesh } from '../landing/IPhone15ProModel';
 import {
   type AutomationClientProfile,
+  type WhatsAppBubbleOptions,
   createAutomationScreenTexture,
-  createWhatsAppBubbleTexture
+  createWhatsAppBubbleTexture,
+  createWhatsAppReactionTexture,
+  getWhatsAppBubbleHeight
 } from './bentoTextures';
 import { BENTO_GRADIENTS } from './bentoCardTheme';
 import { useBentoCanvasLifecycle, useIsBentoMobile } from './useBentoVisibility';
 
+interface ChatStep extends WhatsAppBubbleOptions {
+  hasReaction?: boolean;
+}
+
 interface AutomationConversation extends AutomationClientProfile {
   id: string;
-  badge: string;
-  msg1: { text: string[]; time: string };
-  msg2: { text: string[]; time: string };
-  msg3: { text: string[]; time: string };
+  messages: [ChatStep, ChatStep, ChatStep, ChatStep];
 }
 
 const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
@@ -29,150 +33,363 @@ const AUTOMATION_CONVERSATIONS: AutomationConversation[] = [
     avatarUrl:
       'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&h=160&q=80',
     avatarGradient: ['#475569', '#1E293B'],
-    badge: 'IA · 0,9s',
-    msg1: { text: ['Oi! Qual o valor e tem', 'horário ainda hoje?'], time: '14:32' },
-    msg2: {
-      text: ['Olá! O serviço sai por R$ 149.', 'Tenho às 16h e 17h30 –', 'qual fica melhor pra você?'],
-      time: '14:32 ✓✓'
-    },
-    msg3: { text: ['Perfeito! Pode reservar', 'às 16h então.'], time: '14:33' }
+    messages: [
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Oi! Qual o valor e tem', 'horário ainda hoje?'],
+        time: '14:32'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Olá! O serviço sai por R$ 149.', 'Tenho às 16h e 17h30 –', 'qual fica melhor pra você?'],
+        time: '14:32 ✓✓'
+      },
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Perfeito! Pode reservar', 'às 16h então.'],
+        time: '14:33'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Reservado! Te mando lembrete', '1h antes com o endereço.'],
+        time: '14:33 ✓✓'
+      }
+    ]
   },
   {
-    id: 'camila',
-    name: 'Camila Mendes',
-    initials: 'CM',
+    id: 'mariana',
+    name: 'Mariana Silva',
+    initials: 'MS',
     avatarUrl:
       'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=160&h=160&q=80',
-    avatarGradient: ['#7C3AED', '#4C1D95'],
-    badge: 'IA · 0,8s',
-    msg1: { text: ['Boa noite! O combo smash', 'tá com frete grátis hoje?'], time: '19:14' },
-    msg2: {
-      text: ['Oi Camila! Tá sim, sai por R$ 49,90', 'com batata. Posso mandar no', 'seu endereço cadastrado?'],
-      time: '19:14 ✓✓'
-    },
-    msg3: { text: ['Pode mandar! Pago no Pix.'], time: '19:15' }
+    avatarGradient: ['#BE185D', '#831843'],
+    messages: [
+      {
+        sender: 'client',
+        kind: 'receipt',
+        mediaTitle: 'Comprovante PIX',
+        mediaSub: 'Banco Inter · Pago agora',
+        mediaAmount: 'R$ 189,00',
+        text: ['Acabei de fazer o Pix!'],
+        time: '15:10',
+        hasReaction: true
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Recebido, Mariana! Já validei', 'seu PIX de R$ 189,00 e dei baixa.'],
+        time: '15:10 ✓✓'
+      },
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Nossa, que rápido! Obrigada!'],
+        time: '15:11'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Seu pedido #482 já foi pra', 'separação. Aviso ao sair!'],
+        time: '15:11 ✓✓'
+      }
+    ]
   },
   {
-    id: 'rafael',
-    name: 'Rafael Costa',
-    initials: 'RC',
+    id: 'carlos',
+    name: 'Carlos Eduardo',
+    initials: 'CE',
     avatarUrl:
       'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&h=160&q=80',
+    avatarGradient: ['#0369A1', '#0C4A6E'],
+    messages: [
+      {
+        sender: 'client',
+        kind: 'photo',
+        photoUrl:
+          'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=420&q=80',
+        text: ['Vocês têm essa ducha 220V', 'a pronta entrega hoje?'],
+        time: '11:20'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Temos sim! Ducha 220V por', 'R$ 129,90 (4 un. em estoque).', 'Retirada ou entrega?'],
+        time: '11:20 ✓✓'
+      },
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Separa 1 pra eu buscar às 14h!'],
+        time: '11:21'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Separada no balcão no seu', 'nome! Te esperamos às 14h.'],
+        time: '11:21 ✓✓'
+      }
+    ]
+  },
+  {
+    id: 'fernanda',
+    name: 'Fernanda Rocha',
+    initials: 'FR',
+    avatarUrl:
+      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&h=160&q=80',
+    avatarGradient: ['#7C3AED', '#4C1D95'],
+    messages: [
+      {
+        sender: 'client',
+        kind: 'audio',
+        audioDuration: '0:14',
+        audioTranscript: ['"Oi, queria saber se entregam no', 'centro e aceitam vale-refeição."'],
+        text: [''],
+        time: '19:42'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Oi Fernanda! Entregamos em ~30m', 'e aceitamos Alelo, Sodexo e VR.'],
+        time: '19:42 ✓✓'
+      },
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Show! Quero 2 combos smash', 'com cheddar.'],
+        time: '19:43'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Anotado! Total R$ 94,00 com', 'frete grátis. Já foi pra chapa!'],
+        time: '19:43 ✓✓'
+      }
+    ]
+  },
+  {
+    id: 'roberto',
+    name: 'Roberto Almeida',
+    initials: 'RA',
+    avatarUrl:
+      'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=160&h=160&q=80',
     avatarGradient: ['#0F766E', '#115E59'],
-    badge: 'IA · 0,7s',
-    msg1: { text: ['Fala! Tem vaga pra corte', 'e barba amanhã cedo?'], time: '10:05' },
-    msg2: {
-      text: ['Tenho às 9h30 e 11h com o', 'Thiago. Qual horário eu já', 'travo pra você?'],
-      time: '10:05 ✓✓'
-    },
-    msg3: { text: ['Trava às 9h30, valeu!'], time: '10:06' }
+    messages: [
+      {
+        sender: 'client',
+        kind: 'pdf',
+        mediaTitle: 'Lista_Materiais_Obra.pdf',
+        mediaSub: '3 páginas · 420 KB · PDF',
+        text: ['Consegue orçar esses itens?'],
+        time: '09:15'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Li o PDF inteiro! Temos 11 dos', '12 itens. Total: R$ 1.240,00.'],
+        time: '09:15 ✓✓'
+      },
+      {
+        sender: 'client',
+        kind: 'text',
+        text: ['Manda o link que já fecho!'],
+        time: '09:16'
+      },
+      {
+        sender: 'ai',
+        kind: 'text',
+        badge: 'Atendente NEO',
+        text: ['Pronto! Enviei o orçamento e o', 'link de pagamento aqui no chat.'],
+        time: '09:16 ✓✓'
+      }
+    ]
   }
 ];
 
-const CYCLE_SEC = 7.5;
+const CYCLE_SEC = 11.0;
+const APPEAR_TIMES = [0.25, 1.55, 3.85, 5.55] as const;
+const TOP_Y = 0.0445;
+const MSG_GAP = 0.0034;
+const BOTTOM_SAFE_Y = -0.0155;
+const FADE_TOP_START = 0.0505;
+const FADE_TOP_END = 0.0565;
 
 /**
  * Cena 3D leve do Card 1 (Automação):
- * - iPhone 3D em Titânio Claro com balanço lateral suave contínuo (pausado fora da viewport);
- * - Tela WhatsApp iOS Dark fiel (wallpaper doodle, header e barra inferior) rotacionando 3 clientes;
- * - Balões planos autênticos do WhatsApp sem espessura 3D pesada, saindo suavemente fora da borda.
+ * - iPhone 3D em Titânio Claro com balanço lateral suave contínuo;
+ * - 5 conversas reais do WhatsApp (Texto, Comprovante PIX + reação, Foto, Áudio + legenda e PDF);
+ * - Auto-scroll suave vertical exibindo conversas maiores sem cortar o topo nem a base.
  */
 const AutomationPhoneScene: React.FC = () => {
   const phoneGroupRef = useRef<THREE.Group>(null);
-  const b1Ref = useRef<THREE.Mesh>(null);
-  const b2Ref = useRef<THREE.Mesh>(null);
-  const b3Ref = useRef<THREE.Mesh>(null);
-  const b1MatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const b2MatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const b3MatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const bRefs = [
+    useRef<THREE.Mesh>(null),
+    useRef<THREE.Mesh>(null),
+    useRef<THREE.Mesh>(null),
+    useRef<THREE.Mesh>(null)
+  ];
+  const bMatRefs = [
+    useRef<THREE.MeshBasicMaterial>(null),
+    useRef<THREE.MeshBasicMaterial>(null),
+    useRef<THREE.MeshBasicMaterial>(null),
+    useRef<THREE.MeshBasicMaterial>(null)
+  ];
+  const reactionRef = useRef<THREE.Mesh>(null);
+  const reactionMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
   const [convIdx, setConvIdx] = useState(0);
   const lastIdxRef = useRef(0);
+  const scrollRef = useRef(0);
+
+  const reactionTex = useMemo(() => createWhatsAppReactionTexture(), []);
 
   const convAssets = useMemo(
     () =>
-      AUTOMATION_CONVERSATIONS.map((c) => ({
-        screenTex: createAutomationScreenTexture(c),
-        b1Tex: createWhatsAppBubbleTexture({
-          sender: 'client',
-          text: c.msg1.text,
-          time: c.msg1.time
-        }),
-        b2Tex: createWhatsAppBubbleTexture({
-          sender: 'ai',
-          text: c.msg2.text,
-          time: c.msg2.time,
-          badge: c.badge
-        }),
-        b3Tex: createWhatsAppBubbleTexture({
-          sender: 'client',
-          text: c.msg3.text,
-          time: c.msg3.time
-        })
-      })),
+      AUTOMATION_CONVERSATIONS.map((c) => {
+        const screenTex = createAutomationScreenTexture(c);
+        let cursorY = TOP_Y;
+        const bubbles = c.messages.map((m) => {
+          const isAI = m.sender === 'ai';
+          const planeW = isAI ? 0.067 : 0.064;
+          const canvasH = getWhatsAppBubbleHeight(m);
+          const planeH = planeW * (canvasH / 600);
+          const baseY = cursorY - planeH / 2;
+          const bottomY = cursorY - planeH;
+          cursorY = bottomY - MSG_GAP;
+          return {
+            tex: createWhatsAppBubbleTexture(m),
+            planeW,
+            planeH,
+            baseX: isAI ? -0.0085 : 0.004,
+            baseY,
+            bottomY,
+            baseZ: isAI ? -0.0096 : -0.0086,
+            hasReaction: Boolean(m.hasReaction)
+          };
+        });
+        return { screenTex, bubbles };
+      }),
     []
   );
 
   useEffect(() => {
     return () => {
+      reactionTex.dispose();
       convAssets.forEach((asset) => {
         asset.screenTex.dispose();
-        asset.b1Tex.dispose();
-        asset.b2Tex.dispose();
-        asset.b3Tex.dispose();
+        asset.bubbles.forEach((b) => b.tex.dispose());
       });
     };
-  }, [convAssets]);
+  }, [convAssets, reactionTex]);
 
   useEffect(() => {
-    if (b1MatRef.current) b1MatRef.current.needsUpdate = true;
-    if (b2MatRef.current) b2MatRef.current.needsUpdate = true;
-    if (b3MatRef.current) b3MatRef.current.needsUpdate = true;
+    scrollRef.current = 0;
+    bMatRefs.forEach((ref) => {
+      if (ref.current) ref.current.needsUpdate = true;
+    });
   }, [convIdx]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
 
-    // Rotaciona suavemente entre os 3 clientes na janela apagada de transição (7.5s)
     const nextIdx = Math.floor(t / CYCLE_SEC) % AUTOMATION_CONVERSATIONS.length;
     if (nextIdx !== lastIdxRef.current) {
       lastIdxRef.current = nextIdx;
+      scrollRef.current = 0;
       setConvIdx(nextIdx);
     }
 
-    // Balanço suave e sutil do celular inclinando de um lado para o outro
-    const sway = Math.sin(t * 0.65);
+    // Balanço suave lateral do iPhone
+    const sway = Math.sin(t * 0.62);
     if (phoneGroupRef.current) {
       phoneGroupRef.current.rotation.y = Math.PI + sway * 0.14;
       phoneGroupRef.current.rotation.z = -sway * 0.032;
-      phoneGroupRef.current.rotation.x = -0.02 + Math.cos(t * 0.45) * 0.01;
+      phoneGroupRef.current.rotation.x = -0.02 + Math.cos(t * 0.44) * 0.01;
     }
 
     const cycle = t % CYCLE_SEC;
-    const animateFlatBubble = (
-      mesh: THREE.Mesh | null,
-      mat: THREE.MeshBasicMaterial | null,
-      startSec: number,
-      baseY: number,
-      baseZ: number
-    ) => {
-      if (!mesh || !mat) return;
-      const elapsed = cycle - startSec;
+    const activeBubbles = convAssets[nextIdx].bubbles;
+
+    // Descobre última mensagem visível para calcular targetScroll
+    let lastVisibleIdx = 0;
+    for (let i = 0; i < APPEAR_TIMES.length; i++) {
+      if (cycle >= APPEAR_TIMES[i]) {
+        lastVisibleIdx = i;
+      }
+    }
+
+    const targetScroll = Math.max(0, BOTTOM_SAFE_Y - activeBubbles[lastVisibleIdx].bottomY);
+    const damp = 1 - Math.exp(-Math.min(delta, 0.08) * 5.8);
+    scrollRef.current += (targetScroll - scrollRef.current) * damp;
+    const scrollY = scrollRef.current;
+
+    // Atualiza posição, fade-in, fade-out e recorte suave no topo para as 4 mensagens
+    for (let i = 0; i < activeBubbles.length; i++) {
+      const mesh = bRefs[i].current;
+      const mat = bMatRefs[i].current;
+      const b = activeBubbles[i];
+      if (!mesh || !mat) continue;
+
+      const elapsed = cycle - APPEAR_TIMES[i];
       let ease = 0;
-      if (elapsed >= 0 && cycle <= 7.05) {
+      if (elapsed >= 0 && cycle <= 10.15) {
         const p = Math.min(1, elapsed / 0.38);
         ease = 1 - Math.pow(1 - p, 3);
-      } else if (cycle > 7.05 && cycle < 7.45) {
-        ease = Math.max(0, 1 - (cycle - 7.05) / 0.4);
+      } else if (cycle > 10.15 && cycle < 10.75) {
+        ease = Math.max(0, 1 - (cycle - 10.15) / 0.6);
       }
-      mat.opacity = ease;
-      mesh.position.y = baseY - (1 - ease) * 0.008;
-      mesh.position.z = baseZ;
-    };
 
-    animateFlatBubble(b1Ref.current, b1MatRef.current, 0.25, 0.0395, -0.0086);
-    animateFlatBubble(b2Ref.current, b2MatRef.current, 1.15, 0.017, -0.0096);
-    animateFlatBubble(b3Ref.current, b3MatRef.current, 2.25, -0.0055, -0.0086);
+      const yPos = b.baseY + scrollY - (1 - ease) * 0.006;
+      const yTop = yPos + b.planeH / 2;
+      const topMask =
+        yTop <= FADE_TOP_START
+          ? 1
+          : Math.max(0, Math.min(1, (FADE_TOP_END - yTop) / (FADE_TOP_END - FADE_TOP_START)));
+
+      mat.opacity = ease * topMask;
+      mesh.position.set(b.baseX, yPos, b.baseZ);
+      mesh.visible = mat.opacity > 0.01;
+    }
+
+    // Pílula de reação WhatsApp no comprovante PIX (surge quando o Atendente NEO responde)
+    if (reactionRef.current && reactionMatRef.current) {
+      const m0 = activeBubbles[0];
+      if (m0.hasReaction && cycle >= 1.85 && cycle <= 10.75) {
+        const rElapsed = cycle - 1.85;
+        const rp = Math.min(1, rElapsed / 0.28);
+        const rEase = 1 - Math.pow(1 - rp, 3);
+        const exitFade = cycle > 10.15 ? Math.max(0, 1 - (cycle - 10.15) / 0.6) : 1;
+
+        const m0Y = m0.baseY + scrollY;
+        const rY = m0Y - m0.planeH / 2 + 0.0005;
+        const rTop = rY + 0.004;
+        const topMask =
+          rTop <= FADE_TOP_START
+            ? 1
+            : Math.max(0, Math.min(1, (FADE_TOP_END - rTop) / (FADE_TOP_END - FADE_TOP_START)));
+
+        const sc = 0.5 + 0.5 * rEase;
+        reactionRef.current.position.set(m0.baseX + m0.planeW * 0.31, rY, -0.0098);
+        reactionRef.current.scale.set(sc, sc, 1);
+        reactionMatRef.current.opacity = rEase * exitFade * topMask;
+        reactionRef.current.visible = reactionMatRef.current.opacity > 0.01;
+      } else {
+        reactionMatRef.current.opacity = 0;
+        reactionRef.current.visible = false;
+      }
+    }
   });
 
   const activeAsset = convAssets[convIdx];
@@ -220,35 +437,30 @@ const AutomationPhoneScene: React.FC = () => {
           shadowOffset={[-0.01, -0.007, 0.013]}
           shadowOpacity={0.62}
         >
-          <mesh ref={b1Ref} position={[0.004, 0.0395, -0.0086]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.064, 0.0185]} />
-            <meshBasicMaterial
-              ref={b1MatRef}
-              map={activeAsset.b1Tex}
-              transparent
-              opacity={0}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
+          {activeAsset.bubbles.map((b, i) => (
+            <mesh
+              key={`slot-${i}`}
+              ref={bRefs[i]}
+              position={[b.baseX, b.baseY, b.baseZ]}
+              rotation={[0, Math.PI, 0]}
+            >
+              <planeGeometry args={[b.planeW, b.planeH]} />
+              <meshBasicMaterial
+                ref={bMatRefs[i]}
+                map={b.tex}
+                transparent
+                opacity={0}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
 
-          <mesh ref={b2Ref} position={[-0.009, 0.017, -0.0096]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.068, 0.0245]} />
+          <mesh ref={reactionRef} position={[0.022, 0.02, -0.0098]} rotation={[0, Math.PI, 0]} visible={false}>
+            <planeGeometry args={[0.0135, 0.009]} />
             <meshBasicMaterial
-              ref={b2MatRef}
-              map={activeAsset.b2Tex}
-              transparent
-              opacity={0}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-
-          <mesh ref={b3Ref} position={[0.004, -0.0055, -0.0086]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.062, 0.0185]} />
-            <meshBasicMaterial
-              ref={b3MatRef}
-              map={activeAsset.b3Tex}
+              ref={reactionMatRef}
+              map={reactionTex}
               transparent
               opacity={0}
               depthWrite={false}
@@ -271,7 +483,7 @@ export const BentoAutomationCard: React.FC = () => {
     if (!isMobile || !inView) return;
     const id = window.setInterval(() => {
       setMobileConvIdx((prev) => (prev + 1) % AUTOMATION_CONVERSATIONS.length);
-    }, 4500);
+    }, 5200);
     return () => window.clearInterval(id);
   }, [isMobile, inView]);
 
@@ -287,7 +499,6 @@ export const BentoAutomationCard: React.FC = () => {
       style={{ background: BENTO_GRADIENTS.automation }}
       className="nx-bento-lit relative md:col-span-5 md:row-span-2 rounded-3xl p-5 sm:p-6 flex flex-col justify-between overflow-visible min-h-[450px] md:min-h-[496px] text-[#0A0A0B] z-20"
     >
-      {/* Texto nítido no topo esquerdo */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -303,7 +514,7 @@ export const BentoAutomationCard: React.FC = () => {
         </p>
       </motion.div>
 
-      {/* Desktop: iPhone 3D real com balanço suave, WhatsApp Dark fiel e 3 clientes rotativos */}
+      {/* Desktop: iPhone 3D com balanço lateral suave, 5 conversas ricas e auto-scroll vertical */}
       {!isMobile ? (
         <div
           aria-label="Demonstração 3D de atendimento automático com IA no WhatsApp"
@@ -327,7 +538,7 @@ export const BentoAutomationCard: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="relative z-20 mt-4 mx-auto w-[258px] select-none" style={{ perspective: '950px' }}>
+        <div className="relative z-20 mt-4 mx-auto w-[262px] select-none" style={{ perspective: '950px' }}>
           <motion.div
             animate={inView ? { rotateZ: [-1.4, 1.4, -1.4] } : { rotateZ: -1 }}
             transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
@@ -381,28 +592,116 @@ export const BentoAutomationCard: React.FC = () => {
                       <div className="mx-auto w-fit px-2 py-0.5 rounded bg-[#182229] text-[8.5px] text-[#8696A0] font-semibold">
                         Hoje
                       </div>
-                      <div className="mr-4 rounded-2xl rounded-tl-sm bg-[#202C33] text-[#E9EDEF] border border-white/10 px-2.5 py-2 shadow-md text-[10.5px] font-medium leading-snug">
-                        {activeMobileConv.msg1.text.join(' ')}
-                        <span className="block text-[8.5px] text-[#8696A0] text-right mt-0.5">
-                          {activeMobileConv.msg1.time}
-                        </span>
-                      </div>
-                      <div className="-mr-2 ml-2.5 rounded-2xl rounded-tr-sm bg-[#005C4B] text-[#E9EDEF] border border-[#25D366]/35 px-2.5 py-2 shadow-lg text-[10.5px] leading-snug">
-                        <span className="inline-block px-1.5 py-0.5 rounded-full bg-[#D4FF00] text-[#09090B] text-[8px] font-extrabold mb-1">
-                          {activeMobileConv.badge}
-                        </span>
-                        <p className="font-medium">{activeMobileConv.msg2.text.join(' ')}</p>
-                        <div className="flex items-center justify-end gap-1 text-[8.5px] text-[#A6C9BE] mt-0.5">
-                          <span>{activeMobileConv.msg2.time.replace(/\s*✓+/g, '')}</span>
-                          <CheckCheck className="w-3 h-3 text-[#53BDEB]" />
-                        </div>
-                      </div>
-                      <div className="mr-4 rounded-2xl rounded-tl-sm bg-[#202C33] text-[#E9EDEF] border border-white/10 px-2.5 py-1.5 shadow-md text-[10.5px] font-medium leading-snug">
-                        {activeMobileConv.msg3.text.join(' ')}
-                        <span className="block text-[8.5px] text-[#8696A0] text-right mt-0.5">
-                          {activeMobileConv.msg3.time}
-                        </span>
-                      </div>
+
+                      {activeMobileConv.messages.slice(0, 3).map((msg, idx) => {
+                        const isAI = msg.sender === 'ai';
+                        return (
+                          <div
+                            key={`${activeMobileConv.id}-m-${idx}`}
+                            className={`relative rounded-2xl px-2.5 py-2 text-[10.5px] leading-snug shadow-md ${
+                              isAI
+                                ? '-mr-2 ml-2.5 rounded-tr-sm bg-gradient-to-br from-[#0B7A63] via-[#005C4B] to-[#004437] text-[#F2F5F7] border border-[#D4FF00]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                                : 'mr-3 rounded-tl-sm bg-gradient-to-br from-[#283741] via-[#202C33] to-[#182228] text-[#E9EDEF] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                            }`}
+                          >
+                            {isAI && (
+                              <span className="inline-block px-1.5 py-0.5 rounded-full bg-[#D4FF00] text-[#09090B] text-[8px] font-extrabold mb-1">
+                                Atendente NEO
+                              </span>
+                            )}
+
+                            {msg.kind === 'receipt' && (
+                              <div className="mb-1.5 rounded-lg bg-[#152026] border border-[#25D366]/35 px-2 py-1.5 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="w-4 h-4 rounded-full bg-[#25D366]/20 text-[#25D366] flex items-center justify-center shrink-0">
+                                    <Check className="w-2.5 h-2.5" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[9.5px] font-bold text-white truncate">
+                                      {msg.mediaTitle}
+                                    </div>
+                                    <div className="text-[8px] text-[#8696A0] truncate">{msg.mediaSub}</div>
+                                  </div>
+                                </div>
+                                <span className="text-[10px] font-extrabold text-[#25D366] shrink-0">
+                                  {msg.mediaAmount}
+                                </span>
+                              </div>
+                            )}
+
+                            {msg.kind === 'photo' && msg.photoUrl && (
+                              <img
+                                src={msg.photoUrl}
+                                alt="Produto enviado"
+                                className="w-full h-20 object-cover rounded-lg mb-1.5"
+                              />
+                            )}
+
+                            {msg.kind === 'audio' && (
+                              <div className="mb-1 space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-5 h-5 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                                    <Play className="w-2.5 h-2.5 text-white fill-white" />
+                                  </span>
+                                  <div className="flex-1 flex items-center gap-[2px]">
+                                    {[8, 12, 16, 10, 14, 18, 11, 15, 9, 13, 16, 10].map((bh, bi) => (
+                                      <span
+                                        key={bi}
+                                        style={{ height: `${bh}px` }}
+                                        className={`w-[2.5px] rounded-full ${
+                                          bi < 8 ? 'bg-[#53BDEB]' : 'bg-[#6B7C85]'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-[8.5px] text-[#8696A0]">{msg.audioDuration}</span>
+                                </div>
+                                <div className="border-t border-white/10 pt-1 text-[9px] text-[#E9EDEF]">
+                                  <span className="block text-[7.5px] font-bold text-[#8696A0]">
+                                    Transcrição automática
+                                  </span>
+                                  {msg.audioTranscript?.join(' ')}
+                                </div>
+                              </div>
+                            )}
+
+                            {msg.kind === 'pdf' && (
+                              <div className="mb-1.5 rounded-lg bg-[#152026] border border-white/10 px-2 py-1.5 flex items-center gap-2">
+                                <span className="w-6 h-7 rounded bg-red-500 text-white text-[8px] font-extrabold flex items-center justify-center shrink-0">
+                                  <FileText className="w-3.5 h-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-[9.5px] font-bold text-white truncate">
+                                    {msg.mediaTitle}
+                                  </div>
+                                  <div className="text-[8px] text-[#8696A0] truncate">{msg.mediaSub}</div>
+                                </div>
+                              </div>
+                            )}
+
+                            {msg.text.join(' ').trim() && (
+                              <p className="font-medium">{msg.text.join(' ')}</p>
+                            )}
+
+                            <div
+                              className={`flex items-center justify-end gap-1 text-[8.5px] mt-0.5 ${
+                                isAI ? 'text-[#A6C9BE]' : 'text-[#8696A0]'
+                              }`}
+                            >
+                              <span>{msg.time.replace(/\s*✓+/g, '')}</span>
+                              {isAI && <CheckCheck className="w-3 h-3 text-[#53BDEB]" />}
+                            </div>
+
+                            {msg.hasReaction && (
+                              <span className="absolute -bottom-2 right-3 px-1.5 py-0.5 rounded-full bg-[#233138] border border-[#0B141A] flex items-center justify-center shadow">
+                                <span className="w-3 h-3 rounded-full bg-[#25D366] text-white flex items-center justify-center">
+                                  <Check className="w-2 h-2" />
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </motion.div>
                 </AnimatePresence>

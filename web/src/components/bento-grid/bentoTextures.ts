@@ -422,24 +422,44 @@ export function createAutomationScreenTexture(
   return tex;
 }
 
-/**
- * Balão plano autêntico do WhatsApp iOS Dark Mode com cauda clássica e sombra suave (sem bloco 3D grosso).
- */
-export function createWhatsAppBubbleTexture(opts: {
+export interface WhatsAppBubbleOptions {
   sender: 'client' | 'ai';
+  kind?: 'text' | 'receipt' | 'photo' | 'audio' | 'pdf';
   text: string[];
   time: string;
   badge?: string;
-}): THREE.CanvasTexture {
+  mediaTitle?: string;
+  mediaSub?: string;
+  mediaAmount?: string;
+  photoUrl?: string;
+  audioDuration?: string;
+  audioTranscript?: string[];
+}
+
+export function getWhatsAppBubbleHeight(opts: WhatsAppBubbleOptions): number {
+  const kind = opts.kind ?? 'text';
+  if (kind === 'photo') return 368;
+  if (kind === 'receipt' || kind === 'pdf') return 310;
+  if (kind === 'audio') return 318;
+  const lineH = 34;
+  const headerH = opts.sender === 'ai' ? 50 : 22;
+  return Math.max(146, headerH + opts.text.length * lineH + 54);
+}
+
+/**
+ * Balão plano autêntico do WhatsApp iOS Dark Mode com iluminação NEO (.nx-bento-lit),
+ * suporte a comprovante PIX, foto, áudio com legenda/transcrição e PDF.
+ */
+export function createWhatsAppBubbleTexture(opts: WhatsAppBubbleOptions): THREE.CanvasTexture {
+  const kind = opts.kind ?? 'text';
   const canvas = document.createElement('canvas');
   canvas.width = 600;
-  canvas.height = opts.text.length > 2 ? 228 : 172;
+  canvas.height = getWhatsAppBubbleHeight(opts);
   const ctx = canvas.getContext('2d')!;
 
   const isClient = opts.sender === 'client';
   const w = canvas.width;
   const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
 
   const bx = isClient ? 26 : 16;
   const bw = w - 42;
@@ -473,65 +493,271 @@ export function createWhatsAppBubbleTexture(opts: {
     ctx.closePath();
   };
 
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 5;
-  traceBubbleWithTail();
-  ctx.fillStyle = isClient ? '#202C33' : '#005C4B';
-  ctx.fill();
-  ctx.restore();
+  let loadedPhoto: HTMLImageElement | null = null;
 
-  traceBubbleWithTail();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = isClient ? 'rgba(255, 255, 255, 0.08)' : 'rgba(37, 211, 102, 0.24)';
-  ctx.stroke();
+  const renderBubble = () => {
+    ctx.clearRect(0, 0, w, h);
 
-  if (!isClient) {
-    roundedRect(ctx, bx + 20, by + 14, 108, 26, 13);
-    ctx.fillStyle = '#D4FF00';
+    // Sombra suave externa + corpo com gradiente direcional NEO
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 5;
+    traceBubbleWithTail();
+    const bodyGrad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    if (isClient) {
+      bodyGrad.addColorStop(0, '#283741');
+      bodyGrad.addColorStop(0.54, '#202C33');
+      bodyGrad.addColorStop(1, '#182228');
+    } else {
+      bodyGrad.addColorStop(0, '#0B7A63');
+      bodyGrad.addColorStop(0.54, '#005C4B');
+      bodyGrad.addColorStop(1, '#004437');
+    }
+    ctx.fillStyle = bodyGrad;
     ctx.fill();
-    ctx.fillStyle = '#09090B';
-    ctx.font = `800 14px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.fillText(opts.badge || 'IA · 0,9s', bx + 74, by + 27);
-  }
+    ctx.restore();
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = isClient ? '#E9EDEF' : '#F2F5F7';
-  ctx.font = `500 25px ${FONT}`;
-  ctx.textBaseline = 'top';
-  const startY = isClient ? by + 22 : by + 50;
-  opts.text.forEach((line, idx) => {
-    ctx.fillText(line, bx + 22, startY + idx * 34);
-  });
+    // Iluminação spotlight NEO dentro do contorno do balão
+    ctx.save();
+    traceBubbleWithTail();
+    ctx.clip();
 
-  const cleanTime = opts.time.replace(/\s*✓+/g, '');
-  ctx.fillStyle = isClient ? '#8696A0' : '#A6C9BE';
-  ctx.font = `500 17px ${FONT}`;
-  ctx.textAlign = 'right';
-  const timeX = isClient ? bx + bw - 20 : bx + bw - 54;
-  const timeY = by + bh - 26;
-  ctx.fillText(cleanTime, timeX, timeY);
+    const spot = ctx.createRadialGradient(
+      bx + bw * 0.16,
+      by + bh * 0.12,
+      8,
+      bx + bw * 0.16,
+      by + bh * 0.12,
+      bw * 0.72
+    );
+    spot.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
+    spot.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, w, h);
 
-  if (!isClient) {
-    ctx.strokeStyle = '#53BDEB';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const cx = bx + bw - 42;
-    const cy = by + bh - 16;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + 4.5, cy + 4.5);
-    ctx.lineTo(cx + 12.5, cy - 5.5);
-    ctx.moveTo(cx + 6.5, cy);
-    ctx.lineTo(cx + 11, cy + 4.5);
-    ctx.lineTo(cx + 19, cy - 5.5);
+    // Reflexo superior e sombra inferior interna (efeito esculpido .nx-bento-lit)
+    ctx.fillStyle = isClient ? 'rgba(255, 255, 255, 0.14)' : 'rgba(212, 255, 0, 0.24)';
+    ctx.fillRect(bx - 16, by, bw + 32, 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillRect(bx - 16, by + bh - 2, bw + 32, 2);
+    ctx.restore();
+
+    traceBubbleWithTail();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isClient ? 'rgba(255, 255, 255, 0.18)' : 'rgba(212, 255, 0, 0.34)';
     ctx.stroke();
-  }
+
+    let contentY = by + 16;
+
+    // Selo "Atendente NEO" nos balões verdes da IA
+    if (!isClient) {
+      roundedRect(ctx, bx + 20, by + 13, 142, 25, 12.5);
+      ctx.fillStyle = '#D4FF00';
+      ctx.fill();
+      ctx.fillStyle = '#09090B';
+      ctx.font = `800 13.5px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(opts.badge || 'Atendente NEO', bx + 91, by + 26);
+      contentY = by + 48;
+    }
+
+    if (kind === 'receipt') {
+      const cx = bx + 16;
+      const cy = contentY;
+      const cw = bw - 32;
+      const ch = 98;
+      roundedRect(ctx, cx, cy, cw, ch, 14);
+      ctx.fillStyle = '#152026';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(37, 211, 102, 0.32)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      roundedRect(ctx, cx, cy, 7, ch, 4);
+      ctx.fillStyle = '#25D366';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx + 38, cy + ch / 2, 18, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(37, 211, 102, 0.18)';
+      ctx.fill();
+      ctx.strokeStyle = '#25D366';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + 30, cy + ch / 2);
+      ctx.lineTo(cx + 36, cy + ch / 2 + 6);
+      ctx.lineTo(cx + 47, cy + ch / 2 - 6);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#E9EDEF';
+      ctx.font = `700 20px ${FONT}`;
+      ctx.fillText(opts.mediaTitle || 'Comprovante PIX', cx + 70, cy + 34);
+      ctx.fillStyle = '#8696A0';
+      ctx.font = `500 16px ${FONT}`;
+      ctx.fillText(opts.mediaSub || 'Banco Inter · Pago agora', cx + 70, cy + 64);
+
+      if (opts.mediaAmount) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#25D366';
+        ctx.font = `800 24px ${FONT}`;
+        ctx.fillText(opts.mediaAmount, cx + cw - 18, cy + ch / 2);
+      }
+      contentY = cy + ch + 14;
+    } else if (kind === 'photo') {
+      const px = bx + 14;
+      const py = contentY - 2;
+      const pw = bw - 28;
+      const ph = 186;
+      ctx.save();
+      roundedRect(ctx, px, py, pw, ph, 14);
+      ctx.clip();
+      if (loadedPhoto && loadedPhoto.complete && loadedPhoto.naturalWidth > 0) {
+        const tr = pw / ph;
+        const sr = loadedPhoto.naturalWidth / loadedPhoto.naturalHeight;
+        let sx = 0;
+        let sy = 0;
+        let sw = loadedPhoto.naturalWidth;
+        let sh = loadedPhoto.naturalHeight;
+        if (sr > tr) {
+          sw = sh * tr;
+          sx = (loadedPhoto.naturalWidth - sw) / 2;
+        } else {
+          sh = sw / tr;
+          sy = (loadedPhoto.naturalHeight - sh) / 2;
+        }
+        ctx.drawImage(loadedPhoto, sx, sy, sw, sh, px, py, pw, ph);
+      } else {
+        const pg = ctx.createLinearGradient(px, py, px + pw, py + ph);
+        pg.addColorStop(0, '#334155');
+        pg.addColorStop(1, '#1E293B');
+        ctx.fillStyle = pg;
+        ctx.fillRect(px, py, pw, ph);
+      }
+      ctx.restore();
+      contentY = py + ph + 14;
+    } else if (kind === 'audio') {
+      const ax = bx + 18;
+      const ay = contentY + 2;
+      // Botão play
+      ctx.beginPath();
+      ctx.arc(ax + 24, ay + 28, 22, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.fill();
+      ctx.fillStyle = '#E9EDEF';
+      ctx.beginPath();
+      ctx.moveTo(ax + 19, ay + 19);
+      ctx.lineTo(ax + 34, ay + 28);
+      ctx.lineTo(ax + 19, ay + 37);
+      ctx.closePath();
+      ctx.fill();
+
+      // Waveform WhatsApp (24 barras)
+      const bars = [10, 18, 26, 16, 30, 22, 14, 28, 24, 18, 12, 26, 32, 20, 16, 24, 18, 12, 22, 28, 16, 12, 18, 10];
+      bars.forEach((bhBar, bi) => {
+        roundedRect(ctx, ax + 60 + bi * 16, ay + 28 - bhBar / 2, 7, bhBar, 3.5);
+        ctx.fillStyle = bi < 15 ? '#53BDEB' : '#6B7C85';
+        ctx.fill();
+      });
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#8696A0';
+      ctx.font = `600 15px ${FONT}`;
+      ctx.fillText(opts.audioDuration || '0:14', ax + 60, ay + 58);
+
+      // Divisória + legenda nativa "Transcrição"
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(bx + 18, ay + 78, bw - 36, 1.5);
+      ctx.fillStyle = '#8696A0';
+      ctx.font = `700 13.5px ${FONT}`;
+      ctx.fillText('Transcrição automática', bx + 20, ay + 96);
+
+      const lines = opts.audioTranscript || opts.text;
+      ctx.fillStyle = '#E9EDEF';
+      ctx.font = `500 22px ${FONT}`;
+      ctx.textBaseline = 'top';
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, bx + 20, ay + 114 + idx * 30);
+      });
+      contentY = ay + 184;
+    } else if (kind === 'pdf') {
+      const dx = bx + 16;
+      const dy = contentY;
+      const dw = bw - 32;
+      const dh = 96;
+      roundedRect(ctx, dx, dy, dw, dh, 14);
+      ctx.fillStyle = '#152026';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      roundedRect(ctx, dx + 14, dy + 16, 56, 64, 10);
+      ctx.fillStyle = '#EF4444';
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `800 17px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PDF', dx + 42, dy + 49);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#E9EDEF';
+      ctx.font = `700 19.5px ${FONT}`;
+      ctx.fillText(opts.mediaTitle || 'Orcamento_Obra.pdf', dx + 86, dy + 35);
+      ctx.fillStyle = '#8696A0';
+      ctx.font = `500 16px ${FONT}`;
+      ctx.fillText(opts.mediaSub || '3 páginas · 420 KB · PDF', dx + 86, dy + 64);
+
+      contentY = dy + dh + 14;
+    }
+
+    if (kind !== 'audio') {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isClient ? '#E9EDEF' : '#F2F5F7';
+      ctx.font = `500 24.5px ${FONT}`;
+      ctx.textBaseline = 'top';
+      opts.text.forEach((line, idx) => {
+        ctx.fillText(line, bx + 20, contentY + idx * 34);
+      });
+    }
+
+    // Horário + duplo check azul (#53BDEB) na IA
+    const cleanTime = opts.time.replace(/\s*✓+/g, '');
+    ctx.fillStyle = isClient ? '#8696A0' : '#A6C9BE';
+    ctx.font = `500 16.5px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    const timeX = isClient ? bx + bw - 20 : bx + bw - 54;
+    const timeY = by + bh - 12;
+    ctx.fillText(cleanTime, timeX, timeY);
+
+    if (!isClient) {
+      ctx.strokeStyle = '#53BDEB';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const cx = bx + bw - 42;
+      const cy = by + bh - 18;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + 4.5, cy + 4.5);
+      ctx.lineTo(cx + 12.5, cy - 5.5);
+      ctx.moveTo(cx + 6.5, cy);
+      ctx.lineTo(cx + 11, cy + 4.5);
+      ctx.lineTo(cx + 19, cy - 5.5);
+      ctx.stroke();
+    }
+  };
+
+  renderBubble();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -539,6 +765,66 @@ export function createWhatsAppBubbleTexture(opts: {
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
+  tex.needsUpdate = true;
+
+  if (kind === 'photo' && opts.photoUrl && typeof Image !== 'undefined') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      loadedPhoto = img;
+      renderBubble();
+      tex.needsUpdate = true;
+    };
+    img.src = opts.photoUrl;
+  }
+
+  return tex;
+}
+
+/**
+ * Pílula compacta de reação do WhatsApp (ícone check verde) para surgir sobre o comprovante PIX.
+ */
+export function createWhatsAppReactionTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  roundedRect(ctx, 14, 10, 68, 44, 22);
+  ctx.fillStyle = '#233138';
+  ctx.fill();
+  ctx.restore();
+
+  roundedRect(ctx, 14, 10, 68, 44, 22);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#0B141A';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(48, 32, 14, 0, Math.PI * 2);
+  ctx.fillStyle = '#25D366';
+  ctx.fill();
+
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(41, 32);
+  ctx.lineTo(46, 37);
+  ctx.lineTo(56, 26);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }

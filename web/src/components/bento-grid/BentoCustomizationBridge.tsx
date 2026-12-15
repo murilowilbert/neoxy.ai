@@ -22,7 +22,6 @@ const TOOLBAR_ITEMS = [
  * - Cores OLED fiéis, fotos reais, timer Black Friday contando ao vivo e carrosséis deslizando.
  */
 const ThreePhonesBridgeScene: React.FC = () => {
-  const frameRef = useRef(0);
   const brasaCtrl = useMemo(() => createLiveLinkHubController('brasa', 0), []);
   const guriCtrl = useMemo(() => createLiveLinkHubController('guri', 6.5), []);
   const studioCtrl = useMemo(() => createLiveLinkHubController('studio', 10.5), []);
@@ -36,11 +35,10 @@ const ThreePhonesBridgeScene: React.FC = () => {
   }, [brasaCtrl, guriCtrl, studioCtrl]);
 
   useFrame((state) => {
-    const slot = frameRef.current++ % 3;
     const t = state.clock.getElapsedTime();
-    if (slot === 0) brasaCtrl.update(t);
-    else if (slot === 1) guriCtrl.update(t);
-    else studioCtrl.update(t);
+    brasaCtrl.update(t);
+    guriCtrl.update(t);
+    studioCtrl.update(t);
   });
 
   return (
