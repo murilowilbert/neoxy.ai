@@ -434,9 +434,11 @@ ${whatsappToolsSection}
         `Hoje é ${todayIso} (fuso ${timezone}).\n` +
         `Regras obrigatórias para este operador:\n` +
         `1. Ele pode enviar texto OU áudio de voz para lançar QUALQUER serviço na Agenda do painel (mesmo serviços fora do catálogo padrão, como "Limpeza de Fossa", "Hidrojateamento", etc. — NÃO recuse serviço algum e NÃO emita [MISSED_DEMAND] para operador!).\n` +
-        `2. Assim que você tiver Nome do Cliente + Data + Serviço (se o horário não for informado, use "09:00"; se o endereço for informado na conversa, inclua em address), GRAVE IMEDIATAMENTE emitindo no final da resposta a tag oculta:\n` +
-        `[BOOK_APPOINTMENT:{"customerName":"Nome","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"address":"Endereço ou vazio","customerPhone":""}]\n` +
-        `3. Ao emitir [BOOK_APPOINTMENT], confirme objetivamente ao operador que já ficou SALVO NA AGENDA do painel (citando cliente, serviço, data e horário/endereço). NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF].\n\n`;
+        `2. Nunca salve nem diga "já deixei salvo na agenda": primeiro gere um RASCUNHO DE CONFIRMAÇÃO sempre que o operador informar uma solicitação de agendamento (mesmo que falte algum detalhe como celular ou cidade).\n` +
+        `3. Separe sempre o endereço (localAddress: rua, número e bairro) da cidade (city). Se o operador não informar o horário, use "09:00". Se não informar data, use "${todayIso}".\n` +
+        `4. Emita OBRIGATORIAMENTE no final da resposta a tag oculta:\n` +
+        `[DRAFT_APPOINTMENT:{"customerName":"Nome","customerPhone":"","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"localAddress":"Rua, Nº, Bairro","city":"Cidade"}]\n` +
+        `5. NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF] para este operador.\n\n`;
     }
 
     const isFirstMessage = chatHistory.length <= 1;

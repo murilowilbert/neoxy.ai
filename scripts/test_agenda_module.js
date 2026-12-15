@@ -185,12 +185,16 @@ async function main() {
     const step1 = await messageQueueService.processQueueItemDirect({
       tenant: guri,
       customerPhone: testPhones[3],
-      text: '!agenda Carlos Eduardo, 22/12 15:00, Rua Bento Gonçalves 450, Desentupimento esgoto, 90min, 51988112233'
+      text: '!agenda Carlos Eduardo, 22/12 15:00, Rua Bento Gonçalves 450, Igrejinha, Desentupimento esgoto, 90min, 51988112233'
     });
     assert(step1.agendaCommand?.handled, 'Colaborador autorizado com aiBlocked=true deve conseguir usar !agenda');
     assert.strictEqual(step1.agendaCommand.action, 'awaiting_confirm');
-    assert(step1.text.includes('Carlos Eduardo'));
-    assert(step1.text.includes('90 min'));
+    assert(step1.text.includes('_*Confirmar Agendamento:*_'), 'Deve usar cabeçalho padronizado');
+    assert(step1.text.includes('Nome: *Carlos Eduardo*'));
+    assert(step1.text.includes('Celular: *+55 (51) 98811-2233*'));
+    assert(step1.text.includes('Horário: *15:00h*'));
+    assert(step1.text.includes('Cidade: *Igrejinha*'));
+    assert(step1.text.includes('_Digite *"Sim"* para confirmar!_'));
 
     const step2 = await messageQueueService.processQueueItemDirect({
       tenant: guri,

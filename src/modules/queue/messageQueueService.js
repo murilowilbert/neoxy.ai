@@ -44,6 +44,10 @@ class MessageQueueService {
     };
   }
 
+  getPresenceTarget(customerPhone, lastMessageKey = null) {
+    return lastMessageKey?.remoteJid || customerPhone;
+  }
+
   /**
    * Compara dois números de WhatsApp tolerando prefixo DDI 55 e formatação.
    */
@@ -474,16 +478,47 @@ class MessageQueueService {
       // 0. Registra/atualiza contato automaticamente no CRM (com pushName do WhatsApp)
       await crmExtensions.touchContact(tenant.id, customerPhone, pushName).catch(() => {});
 
-      // 0.25 Comando `!agenda` / `Agenda:` (e confirmação SIM/NÃO) — funciona mesmo se IA estiver bloqueada para esse colaborador
+      // 0.25 Comando `!agenda` / `Agenda:` e revisão/confirmação de rascunho por texto OU áudio — funciona mesmo com aiBlocked=true
       const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
       const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+      const presenceTarget = this.getPresenceTarget(customerPhone, lastMessageKey);
+
+      if (isAgendaStaff && (consolidatedText || activeAudios.length > 0)) {
+        if (instanceName && syncPrefs.typingIndicator !== false) {
+          evolutionClient.sendPresence(instanceName, presenceTarget, 'composing', 3500, overrideCfg).catch(() => {});
+        }
+        const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
+          tenant,
+          operatorPhone: customerPhone,
+          text: consolidatedText,
+          audioParts: activeAudios,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg,
+          userInputLabel: consolidatedText || mediaSummaryLabel,
+          logUserMessage: true
+        });
+        if (pendingRes?.handled) {
+          return {
+            text: pendingRes.text,
+            isHandoff: false,
+            isNoResponse: false,
+            photoCodes: [],
+            agendaCommand: pendingRes
+          };
+        }
+      }
 
       if (consolidatedText) {
         const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
           tenant,
           customerPhone,
           text: consolidatedText,
-          instanceName
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg
         });
         if (agendaCmdResult?.handled) {
           return {
@@ -587,6 +622,10 @@ class MessageQueueService {
         );
       }
 
+      if (instanceName && syncPrefs.typingIndicator !== false) {
+        evolutionClient.sendPresence(instanceName, presenceTarget, 'composing', 4000, overrideCfg).catch(() => {});
+      }
+
       // 2. Busca histórico recente
       const history = await chatSessionService.getRecentHistory(tenant.id, customerPhone, 10);
 
@@ -628,17 +667,17 @@ class MessageQueueService {
         if (autoReply) {
           if (instanceName) {
             await antiBanService.enforceRateLimit(tenant);
-            const typingMs = antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant);
-            if (syncPrefs.typingIndicator !== false) {
-              await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs, overrideCfg);
-            }
-            await antiBanService.sleep(typingMs);
+            const typingMs =
+              syncPrefs.typingIndicator !== false
+                ? antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant)
+                : 0;
             await evolutionClient.sendTextMessage(
               instanceName,
-              customerPhone,
+              presenceTarget,
               autoReply.renderedText,
               features.quotedRepliesEnabled ? lastMessageKey : null,
-              overrideCfg
+              overrideCfg,
+              { delay: typingMs }
             );
           }
           if (autoReply.triggerHandoff) {
@@ -702,23 +741,45 @@ class MessageQueueService {
         return aiResult;
       }
 
-      // 7. Envia resposta via Evolution API com Camada Anti-Ban + Citação (Quoted Reply)
+      // 6.5 Rascunho padronizado de Agenda para Operador Autorizado (antes de disparar qualquer bolha bruta)
+      if (isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
+        const draftBooking = aiResult.draftAppointment || aiResult.bookAppointment;
+        const draftRes = await agendaService.createOrUpdateOperatorDraft({
+          tenant,
+          operatorPhone: customerPhone,
+          booking: draftBooking,
+          existingDraft: null,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg
+        });
+        return {
+          ...aiResult,
+          text: draftRes.text,
+          isHandoff: false,
+          isNoResponse: false,
+          agendaCommand: draftRes
+        };
+      }
+
+      // 7. Envia resposta via Evolution API com Camada Anti-Ban + Delay Nativo ("digitando...") + Citação
       if (aiResult.text && instanceName) {
         const bubbles = aiResult.text.split('\n\n').filter((b) => b.trim() !== '');
         for (let idx = 0; idx < bubbles.length; idx++) {
           const bubble = bubbles[idx].trim();
           await antiBanService.enforceRateLimit(tenant);
-          const typingMs = antiBanService.computeTypingDelayMs(bubble, tenant);
-          if (syncPrefs.typingIndicator !== false) {
-            await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs, overrideCfg);
-          }
-          await antiBanService.sleep(typingMs);
+          const typingMs =
+            syncPrefs.typingIndicator !== false
+              ? antiBanService.computeTypingDelayMs(bubble, tenant)
+              : 0;
           await evolutionClient.sendTextMessage(
             instanceName,
-            customerPhone,
+            presenceTarget,
             bubble,
             idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null,
-            overrideCfg
+            overrideCfg,
+            { delay: typingMs }
           );
           if (idx < bubbles.length - 1) {
             await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
@@ -903,9 +964,38 @@ class MessageQueueService {
 
     await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
 
-    // 0.25 Comando `!agenda` / `Agenda:` (e confirmação SIM/NÃO) — funciona mesmo com aiBlocked=true para equipe interna
+    // 0.25 Comando `!agenda` / `Agenda:` e revisão/confirmação por texto ou áudio — funciona mesmo com aiBlocked=true
     const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
     const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+
+    if (isAgendaStaff && (text || audioItems.length > 0)) {
+      const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
+        tenant,
+        operatorPhone: customerPhone,
+        text: text || '',
+        audioParts: audioItems,
+        instanceName: null,
+        userInputLabel: userLabel,
+        logUserMessage: true
+      });
+      if (pendingRes?.handled) {
+        return {
+          text: pendingRes.text,
+          replyText: pendingRes.text,
+          isNoResponse: false,
+          isHandoff: false,
+          agendaCommand: pendingRes,
+          photoCodes: [],
+          resolvedMedia: [],
+          sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: audioItems.length > 0,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
 
     if (text) {
       const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
@@ -1168,6 +1258,31 @@ class MessageQueueService {
       availabilityContext,
       isAgendaStaff
     });
+
+    if (isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
+      const draftBooking = aiResult.draftAppointment || aiResult.bookAppointment;
+      const draftRes = await agendaService.createOrUpdateOperatorDraft({
+        tenant,
+        operatorPhone: customerPhone,
+        booking: draftBooking,
+        existingDraft: null,
+        instanceName: null
+      });
+      return {
+        ...aiResult,
+        text: draftRes.text,
+        replyText: draftRes.text,
+        isNoResponse: false,
+        isHandoff: false,
+        agendaCommand: draftRes,
+        resolvedMedia: [],
+        imageAnalyzed: mediaItems.length > 0,
+        audioAnalyzed: audioItems.length > 0,
+        documentAnalyzed: documentItems.length > 0,
+        matchedStockCount: stockContext.length,
+        sampleMatchedStock: stockContext.slice(0, 3)
+      };
+    }
 
     const resolvedMedia = features.catalogMediaSendEnabled
       ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes)

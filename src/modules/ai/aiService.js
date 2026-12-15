@@ -171,7 +171,8 @@ class AIService {
         sendReview: false,
         poll: null,
         docExtract: null,
-        bookAppointment: null
+        bookAppointment: null,
+        draftAppointment: null
       };
     }
 
@@ -231,27 +232,36 @@ class AIService {
       }
     }
 
-    // Extração estruturada de autoagendamento: [BOOK_APPOINTMENT:{...}]
-    let bookAppointment = null;
-    const bookMatch = rawText.match(/\[BOOK_APPOINTMENT:(\{[\s\S]*?\})\]/i);
-    if (bookMatch) {
+    const parseAppointmentTag = (regex) => {
+      const m = rawText.match(regex);
+      if (!m) return null;
       try {
-        const parsed = JSON.parse(bookMatch[1]);
-        if (parsed && typeof parsed === 'object' && parsed.date) {
-          bookAppointment = {
+        const parsed = JSON.parse(m[1]);
+        if (parsed && typeof parsed === 'object' && (parsed.date || parsed.customerName || parsed.serviceName)) {
+          return {
             customerName: parsed.customerName ? String(parsed.customerName).trim() : '',
             customerPhone: parsed.customerPhone ? String(parsed.customerPhone).trim() : '',
             serviceName: parsed.serviceName ? String(parsed.serviceName).trim() : '',
-            date: String(parsed.date).trim(),
+            date: parsed.date ? String(parsed.date).trim() : '',
             time: parsed.time ? String(parsed.time).trim() : '09:00',
             durationMinutes: parsed.durationMinutes ? Number(parsed.durationMinutes) : null,
-            address: parsed.address ? String(parsed.address).trim() : ''
+            address: parsed.address ? String(parsed.address).trim() : '',
+            localAddress: parsed.localAddress ? String(parsed.localAddress).trim() : '',
+            city: parsed.city ? String(parsed.city).trim() : ''
           };
         }
       } catch {
-        bookAppointment = null;
+        return null;
       }
-    }
+      return null;
+    };
+
+    // Extração estruturada de rascunho de agendamento do operador: [DRAFT_APPOINTMENT:{...}]
+    const draftAppointment = parseAppointmentTag(/\[DRAFT_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+
+    // Extração estruturada de autoagendamento: [BOOK_APPOINTMENT:{...}]
+    const bookAppointmentRaw = parseAppointmentTag(/\[BOOK_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const bookAppointment = bookAppointmentRaw && bookAppointmentRaw.date ? bookAppointmentRaw : null;
 
     // Extrai códigos de fotos recomendados pela IA: {{COD:12345}}
     const photoRegex = /\{\{COD:([^\}]+)\}\}/g;
@@ -281,6 +291,7 @@ class AIService {
       .replace(/\[REACT:[^\]]+\]/gi, '')
       .replace(/\[POLL:[^\]]+\]/gi, '')
       .replace(/\[DOC_EXTRACT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[DRAFT_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[BOOK_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
@@ -305,8 +316,159 @@ class AIService {
       sendReview,
       poll,
       docExtract,
-      bookAppointment
+      bookAppointment,
+      draftAppointment
     };
+  }
+
+  /**
+   * Fallback determinístico quando a chave Gemini não estiver disponível ou offline em testes.
+   */
+  fallbackParseOperatorDraftFollowUp(customerText = '') {
+    const raw = String(customerText || '').trim();
+    if (!raw) return { action: 'NONE', patch: {} };
+
+    const norm = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[!.,?;:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (/^(sim|s|ss|confirmo|confirmado|pode salvar|pode confirmar|fechado|ok|beleza|blz|certo)$/.test(norm)) {
+      return { action: 'CONFIRM', patch: {} };
+    }
+    if (/^(nao|n|cancela|cancelar|descarta|descartar|esqueca|esquece)$/.test(norm)) {
+      return { action: 'CANCEL', patch: {} };
+    }
+
+    const patch = {};
+    const nameMatch = raw.match(/(?:o\s+)?nome\s+(?:certo\s+)?(?:[eé]|mudou\s+para|para|seria)\s*[:=-]?\s*([^\n,;]+)/i);
+    if (nameMatch?.[1]) patch.customerName = nameMatch[1].trim();
+
+    const phoneMatch = raw.match(/(?:celular|telefone|whatsapp|fone|n[uú]mero)\s*(?:[eé]|para)?\s*[:=-]?\s*(\+?[\d\s()-]{8,})/i);
+    if (phoneMatch?.[1]) {
+      const digits = phoneMatch[1].replace(/\D/g, '');
+      if (digits.length >= 8) patch.customerPhone = digits;
+    }
+
+    const cityMatch = raw.match(/(?:a\s+)?cidade\s*(?:[eé]|para)?\s*[:=-]?\s*([^\n,;]+)/i);
+    if (cityMatch?.[1]) patch.city = cityMatch[1].trim();
+
+    const localMatch = raw.match(/(?:o\s+)?(?:local|endere[çc]o|rua)\s*(?:[eé]|para)?\s*[:=-]?\s*([^\n;]+)/i);
+    if (localMatch?.[1]) patch.localAddress = localMatch[1].trim();
+
+    const serviceMatch = raw.match(/(?:o\s+)?servi[çc]o\s*(?:[eé]|para)?\s*[:=-]?\s*([^\n,;]+)/i);
+    if (serviceMatch?.[1]) patch.serviceName = serviceMatch[1].trim();
+
+    const timeMatch = raw.match(/\b(?:hor[áa]rio\s*(?:[eé]|para)?\s*|[àa]s\s*)?([01]?\d|2[0-3])(?:[:h]([0-5]\d)|h)\b/i);
+    if (timeMatch) {
+      patch.time = `${String(Number(timeMatch[1])).padStart(2, '0')}:${timeMatch[2] || '00'}`;
+    }
+
+    const dateMatch = raw.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    if (dateMatch) {
+      const now = new Date();
+      let yyyy = dateMatch[3] ? Number(dateMatch[3]) : now.getFullYear();
+      if (yyyy < 100) yyyy += 2000;
+      patch.date = `${yyyy}-${String(Number(dateMatch[2])).padStart(2, '0')}-${String(Number(dateMatch[1])).padStart(2, '0')}`;
+    }
+
+    return Object.keys(patch).length > 0
+      ? { action: 'UPDATE', patch }
+      : { action: 'NONE', patch: {} };
+  }
+
+  /**
+   * Interpreta áudio ou texto do operador enquanto existe um rascunho pendente de confirmação.
+   */
+  async parseOperatorDraftFollowUp({
+    tenant,
+    currentDraft,
+    customerText = '',
+    audioParts = [],
+    servicesList = []
+  }) {
+    if (!audioParts.length && customerText) {
+      const quick = this.fallbackParseOperatorDraftFollowUp(customerText);
+      if (quick.action === 'CONFIRM' || quick.action === 'CANCEL') {
+        return quick;
+      }
+    }
+
+    const activeKey = process.env.GEMINI_API_KEY || process.env.API_KEY || geminiApiKey;
+    if (!activeKey || activeKey === 'sua_chave_gemini_aqui') {
+      return this.fallbackParseOperatorDraftFollowUp(customerText);
+    }
+
+    const timezone = tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+    const todayIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+
+    const draftSummary = {
+      customerName: currentDraft?.customerName || '',
+      customerPhone: currentDraft?.customerPhone || '',
+      serviceName: currentDraft?.serviceTitle || '',
+      date: currentDraft?.dateIso || todayIso,
+      time: currentDraft?.timeStr || '09:00',
+      localAddress: currentDraft?.localAddress || '',
+      city: currentDraft?.city || '',
+      durationMinutes: currentDraft?.durationMinutes || 60
+    };
+
+    const svcNames = Array.isArray(servicesList)
+      ? servicesList.map((s) => s.name).filter(Boolean).slice(0, 20).join(', ')
+      : '';
+
+    const systemPrompt =
+      `Você interpreta a resposta de um colaborador interno que está revisando um rascunho de agendamento antes de confirmar.\n` +
+      `Data atual: ${todayIso} (fuso ${timezone}).\n` +
+      `Rascunho atual:\n${JSON.stringify(draftSummary)}\n` +
+      `${svcNames ? `Serviços cadastrados: ${svcNames}\n` : ''}` +
+      `Classifique a mensagem (texto ou áudio) em UMA ação e retorne APENAS JSON válido sem markdown:\n` +
+      `{"action":"CONFIRM"|"CANCEL"|"UPDATE"|"NONE","patch":{}}\n` +
+      `Regras:\n` +
+      `- Use "CONFIRM" se a pessoa confirmou ("sim", "pode salvar", "tá certo, confirma").\n` +
+      `- Use "CANCEL" se pediu para cancelar ou descartar.\n` +
+      `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (nome, celular, data, horário, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos que mudaram ou foram informados agora!\n` +
+      `- Formato de date em patch: "YYYY-MM-DD". Formato de time em patch: "HH:mm".\n` +
+      `- Use "NONE" apenas se não tiver relação nenhuma com o rascunho.`;
+
+    try {
+      const model = this.getModel(tenant);
+      const parts = [];
+      if (customerText) parts.push({ text: customerText });
+      if (audioParts.length > 0) parts.push(...audioParts);
+
+      const raw = await this.withConcurrencyLimit(async () => {
+        const res = await model.generateContent({
+          contents: [{ role: 'user', parts }],
+          systemInstruction: { parts: [{ text: systemPrompt }] }
+        });
+        return res.response.text();
+      });
+
+      const jsonMatch = String(raw || '').match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        const action = String(parsed.action || 'NONE').toUpperCase();
+        if (['CONFIRM', 'CANCEL', 'UPDATE', 'NONE'].includes(action)) {
+          return {
+            action,
+            patch: parsed.patch && typeof parsed.patch === 'object' ? parsed.patch : {}
+          };
+        }
+      }
+    } catch (err) {
+      logger.debug({ err: err?.message }, 'Fallback no parseOperatorDraftFollowUp');
+    }
+
+    return this.fallbackParseOperatorDraftFollowUp(customerText);
   }
 }
 

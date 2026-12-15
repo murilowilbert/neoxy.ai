@@ -281,27 +281,127 @@ async function main() {
     assert(matchedOp && matchedOp.id === cToPin.id, 'Deve reconhecer operador !agenda mesmo com variação de 9º dígito');
     pass('6. Fixar contato no topo + variação de 9º dígito BR validados');
 
-    // 7. Agenda WhatsApp: sintaxe "Agenda:\nAna Bela\n25/12\nLimpeza de Fossa" + save direto via Staff IA Override
-    const cmdStep1 = await messageQueueService.processQueueItemDirect({
-      tenant: guriLive,
-      customerPhone: staffNo9,
-      text: 'Agenda:\nAna Bela\n25/12\nLimpeza de Fossa'
+    // 7. Agenda WhatsApp: formato padrão, busca 3 níveis (Client -> WhatsAppContact + PNG -> A preencher), correções iterativas e delay/base64 Evolution
+    const clientMatchRow = await prisma.client.create({
+      data: {
+        tenantId: guriLive.id,
+        tradeName: 'Joao Sistema Teste',
+        phone: '5551992223344',
+        address: 'Rua Independência, 500, Centro, Taquara'
+      }
     });
-    assert(cmdStep1.agendaCommand?.handled, 'Sintaxe "Agenda:\\n..." deve ser reconhecida');
-    assert.strictEqual(cmdStep1.agendaCommand.action, 'awaiting_confirm');
-    assert.strictEqual(cmdStep1.agendaCommand.draft.customerName, 'Ana Bela');
-    assert.strictEqual(cmdStep1.agendaCommand.draft.serviceTitle, 'Limpeza de Fossa');
-    assert(cmdStep1.agendaCommand.draft.dateIso.endsWith('-12-25'));
 
-    const cmdStep2 = await messageQueueService.processQueueItemDirect({
-      tenant: guriLive,
-      customerPhone: staffNo9,
-      text: 'SIM'
+    const waContactLookupPhone = '5551993334455';
+    createdContactPhones.push(waContactLookupPhone);
+    await crmExtensions.upsertContact(guriLive.id, {
+      phone: waContactLookupPhone,
+      name: 'Mariana Contato WA Teste'
     });
-    assert.strictEqual(cmdStep2.agendaCommand?.action, 'saved');
-    createdApptIds.push(cmdStep2.agendaCommand.appointment.id);
 
-    // Também testa gravação direta via tag [BOOK_APPOINTMENT] em Modo Operador (ex: áudio de voz na Guri)
+    try {
+      // Nível 1: Cliente cadastrado em Client
+      const draftClient = await agendaService.createOrUpdateOperatorDraft({
+        tenant: guriLive,
+        operatorPhone: staffNo9,
+        booking: {
+          customerName: 'Joao Sistema Teste',
+          serviceName: 'Limpeza de Caixa',
+          date: '2026-12-25',
+          time: '10:00'
+        }
+      });
+      assert.strictEqual(draftClient.action, 'awaiting_confirm');
+      assert(draftClient.text.includes('_*Confirmar Agendamento:*_'));
+      assert(draftClient.text.includes('Celular: *+55 (51) 99222-3344*'));
+      assert(draftClient.text.includes('Cidade: *Taquara*'));
+
+      // Nível 2: Não está em Client, acha em WhatsAppContact e gera cartão PNG > 5KB
+      const draftWa = await agendaService.createOrUpdateOperatorDraft({
+        tenant: guriLive,
+        operatorPhone: staffNo9,
+        booking: {
+          customerName: 'Mariana Contato WA Teste',
+          serviceName: 'Desentupimento de pia',
+          date: '2026-12-25',
+          time: '11:00',
+          localAddress: 'Rua Osvaldo Cruz, 417, Centro',
+          city: 'Igrejinha'
+        }
+      });
+      assert.strictEqual(draftWa.draft.contactSource, 'whatsapp_contact');
+      assert(draftWa.contactCardDataUrl && draftWa.contactCardDataUrl.startsWith('data:image/png;base64,'));
+      const pngBytes = Buffer.from(draftWa.contactCardDataUrl.split(',')[1], 'base64').length;
+      assert(pngBytes > 5000, `PNG do cartão de contato deve ser > 5KB (atual: ${pngBytes})`);
+
+      // Nível 3: Não encontrado em nenhum lugar -> Celular: (A preencher) + correção iterativa antes de confirmar
+      const cmdStep1 = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: 'Agenda:\nPessoa Inexistente\n25/12\nRua das Flores, 10, Parobé\nLimpeza de Fossa'
+      });
+      assert(cmdStep1.agendaCommand?.handled, 'Sintaxe "Agenda:\\n..." deve ser reconhecida');
+      assert.strictEqual(cmdStep1.agendaCommand.action, 'awaiting_confirm');
+      assert(cmdStep1.text.includes('Celular: (A preencher)'), 'Contato não encontrado deve exibir (A preencher)');
+
+      // Correção 1: altera o nome para um contato real do WhatsApp
+      const corrName = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: 'O nome é Mariana Contato WA Teste'
+      });
+      assert.strictEqual(corrName.agendaCommand?.action, 'awaiting_confirm');
+      assert(corrName.text.includes('Nome: *Mariana Contato WA Teste*'));
+      assert(corrName.text.includes('Celular: *+55 (51) 99333-4455*'));
+      assert(corrName.agendaCommand.contactCardDataUrl, 'Correção de nome para contato WA deve gerar cartão PNG');
+
+      // Correção 2: altera horário mantendo nome/celular/local/cidade
+      const corrTime = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: 'Horário 16:30'
+      });
+      assert.strictEqual(corrTime.agendaCommand?.action, 'awaiting_confirm');
+      assert(corrTime.text.includes('Nome: *Mariana Contato WA Teste*'));
+      assert(corrTime.text.includes('Horário: *16:30h*'));
+
+      // Confirma com SIM
+      const cmdStep2 = await messageQueueService.processQueueItemDirect({
+        tenant: guriLive,
+        customerPhone: staffNo9,
+        text: 'SIM'
+      });
+      assert.strictEqual(cmdStep2.agendaCommand?.action, 'saved');
+      const savedCorr = cmdStep2.agendaCommand.appointment;
+      createdApptIds.push(savedCorr.id);
+      assert.strictEqual(savedCorr.customerName, 'Mariana Contato WA Teste');
+      assert.strictEqual(savedCorr.customerPhone, waContactLookupPhone);
+      assert.strictEqual(new Date(savedCorr.scheduledAt).getHours(), 16);
+      assert.strictEqual(new Date(savedCorr.scheduledAt).getMinutes(), 30);
+
+      // Verifica envio de delay e base64 cru no EvolutionClient
+      const evolutionClient = require('../src/modules/whatsapp/evolutionClient');
+      const origHttp = evolutionClient.getHttpClient.bind(evolutionClient);
+      const postedPayloads = [];
+      evolutionClient.getHttpClient = () => ({
+        post: async (url, data) => {
+          postedPayloads.push({ url, data });
+          return { data: { ok: true } };
+        }
+      });
+      try {
+        await evolutionClient.sendTextMessage('inst-test', '5551999990000', 'Teste delay', null, null, { delay: 1850 });
+        await evolutionClient.sendMediaMessage('inst-test', '5551999990000', draftWa.contactCardDataUrl, 'Legenda', 'image');
+      } finally {
+        evolutionClient.getHttpClient = origHttp;
+      }
+      assert.strictEqual(postedPayloads[0].data.delay, 1850, 'sendTextMessage deve enviar delay quando fornecido');
+      assert(!String(postedPayloads[1].data.media).startsWith('data:'), 'sendMediaMessage deve remover prefixo data: URI');
+      assert.strictEqual(postedPayloads[1].data.mimetype, 'image/png');
+    } finally {
+      await prisma.client.delete({ where: { id: clientMatchRow.id } }).catch(() => {});
+    }
+
+    // Também testa gravação direta via [BOOK_APPOINTMENT] (compatibilidade Clínica)
     const staffAiSave = await agendaService.createBotBookedAppointment({
       tenant: guriLive,
       customerPhone: staffWith9,
@@ -316,9 +416,7 @@ async function main() {
     });
     assert.strictEqual(staffAiSave.created, true, 'Operador autorizado deve salvar mesmo com clientSelfBooking=false');
     createdApptIds.push(staffAiSave.appointment.id);
-    assert.strictEqual(staffAiSave.appointment.customerName, 'Ana Beatriz');
-    assert(staffAiSave.appointment.address.includes('Osvaldo Cruz'));
-    pass('7. Comando "Agenda: ..." e salvamento direto via Modo Operador (áudio/texto) gravam no dia 25/12 da Guri');
+    pass('7. Confirmação padronizada, busca 3 níveis + cartão PNG, correções iterativas e delay/base64 validados');
 
     // 8. Stream SSE em tempo real: bloqueia não autenticado e entrega eventos em tempo real
     const unauthSse = await fetch(`${baseUrl}/api/tenants/${guriSlug}/events`);

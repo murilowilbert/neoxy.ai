@@ -39,20 +39,26 @@ class EvolutionClient {
   }
 
   /**
-   * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey).
+   * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey) e delay de digitação nativo.
    */
-  async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null) {
+  async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const cleanNumber = this.cleanPhone(number);
+      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
       const payload = {
-        number: cleanNumber,
+        number: target,
         text
       };
       if (quotedMessageKey && quotedMessageKey.id) {
         payload.quoted = { key: quotedMessageKey };
       }
-      const response = await httpClient.post(`/message/sendText/${instanceName}`, payload);
+      const delayNum = Number(options?.delay);
+      const reqConfig = {};
+      if (Number.isFinite(delayNum) && delayNum > 0) {
+        payload.delay = Math.round(delayNum);
+        reqConfig.timeout = Math.max(15000, payload.delay + 12000);
+      }
+      const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, reqConfig);
       return response.data;
     } catch (err) {
       logger.warn(
@@ -103,14 +109,22 @@ class EvolutionClient {
   async sendPresence(instanceName, number, presence = 'composing', delayMs = 1500, overrideCfg = null) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const cleanNumber = this.cleanPhone(number);
-      const response = await httpClient.post(`/chat/sendPresence/${instanceName}`, {
-        number: cleanNumber,
-        presence,
-        delay: delayMs
-      });
+      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
+      const delay = Math.max(300, Math.round(Number(delayMs) || 1500));
+      const response = await httpClient.post(
+        `/chat/sendPresence/${instanceName}`,
+        {
+          number: target,
+          presence,
+          delay
+        },
+        {
+          timeout: Math.max(12000, delay + 6000)
+        }
+      );
       return response.data;
-    } catch {
+    } catch (err) {
+      logger.debug({ err: err?.message, instanceName, presence }, 'Falha silenciosa ao enviar presença');
       return null;
     }
   }
@@ -221,20 +235,50 @@ class EvolutionClient {
     return 'image';
   }
 
-  async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null, overrideCfg = null) {
+  async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null, overrideCfg = null, options = {}) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const cleanNumber = this.cleanPhone(number);
-      const resolvedType = this.detectMediaType(mediaUrl, mediatype);
-      const response = await httpClient.post(`/message/sendMedia/${instanceName}`, {
-        number: cleanNumber,
+      const target = String(number || '').includes('@') ? String(number).trim() : this.cleanPhone(number);
+      const rawMedia = String(mediaUrl || '').trim();
+      const dataUriMatch = rawMedia.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+
+      const resolvedType = dataUriMatch
+        ? mediatype || (dataUriMatch[1].startsWith('video/') ? 'video' : 'image')
+        : this.detectMediaType(rawMedia, mediatype);
+
+      const payload = {
+        number: target,
         mediatype: resolvedType,
-        media: mediaUrl,
+        media: dataUriMatch ? dataUriMatch[2].replace(/\s+/g, '') : rawMedia,
         caption
-      });
+      };
+
+      if (dataUriMatch || options?.isBase64) {
+        payload.mimetype = options?.mimetype || (dataUriMatch ? dataUriMatch[1] : 'image/png');
+        payload.fileName = options?.fileName || 'neo-contato.png';
+      } else {
+        if (options?.mimetype) payload.mimetype = options.mimetype;
+        if (options?.fileName) payload.fileName = options.fileName;
+      }
+
+      if (options?.quoted && options.quoted.id) {
+        payload.quoted = { key: options.quoted };
+      }
+
+      const delayNum = Number(options?.delay);
+      const reqConfig = { timeout: 20000 };
+      if (Number.isFinite(delayNum) && delayNum > 0) {
+        payload.delay = Math.round(delayNum);
+        reqConfig.timeout = Math.max(20000, payload.delay + 12000);
+      }
+
+      const response = await httpClient.post(`/message/sendMedia/${instanceName}`, payload, reqConfig);
       return response.data;
     } catch (err) {
-      logger.warn({ err: err.message, instanceName, number, mediaUrl }, 'Falha ao enviar mídia via Evolution API');
+      logger.warn(
+        { err: err.message, instanceName, number, mediaPreview: String(mediaUrl || '').slice(0, 80) },
+        'Falha ao enviar mídia via Evolution API'
+      );
       return null;
     }
   }

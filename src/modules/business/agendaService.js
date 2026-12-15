@@ -3,6 +3,8 @@ const { logger } = require('../../config');
 const tenantService = require('../tenants/tenantService');
 const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
+const contactCardRenderer = require('../whatsapp/contactCardRenderer');
+const antiBanService = require('../whatsapp/antiBanService');
 const holidaysService = require('./holidaysService');
 const realtimeBus = require('../realtime/realtimeBus');
 
@@ -92,6 +94,248 @@ function formatDateBr(date) {
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   return `${dd}/${mm}`;
+}
+
+function formatDateFullBr(date) {
+  const d = new Date(date);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function formatPhoneBr(phone) {
+  return contactCardRenderer.formatPhoneBr(phone);
+}
+
+function splitAddressAndCity(fullAddress = '', explicitCity = '') {
+  const cleanFull = String(fullAddress || '').trim();
+  const cleanExplicitCity = String(explicitCity || '').trim();
+  if (cleanExplicitCity) {
+    let localOnly = cleanFull;
+    if (localOnly) {
+      const escaped = cleanExplicitCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      localOnly = localOnly
+        .replace(new RegExp(`(?:,|\\s+-|\\s+em)\\s*${escaped}(?:\\s*[-/]\\s*[A-Z]{2})?\\s*$`, 'i'), '')
+        .trim();
+    }
+    return { localAddress: localOnly, city: cleanExplicitCity };
+  }
+
+  if (!cleanFull) {
+    return { localAddress: '', city: '' };
+  }
+
+  // Separa último segmento por vírgula ou travessão quando parecer nome de cidade (sem número/prefixo de logradouro)
+  const commaParts = cleanFull.split(/\s*,\s*/).filter(Boolean);
+  if (commaParts.length >= 2) {
+    const last = commaParts[commaParts.length - 1];
+    const looksLikeStreetOrNeighborhood =
+      /^(?:rua|r\.|av\.?|avenida|travessa|estrada|rodovia|alameda|n[º°]?|casa|apto?|ap\b|sala|lote|quadra|qd|bloco|centro|bairro|vila)\b/i.test(
+        last
+      ) || /\d/.test(last);
+
+    if (!looksLikeStreetOrNeighborhood && last.length >= 3 && last.length <= 36) {
+      return {
+        localAddress: commaParts.slice(0, -1).join(', '),
+        city: last
+      };
+    }
+  }
+
+  const dashMatch = cleanFull.match(/^(.+?)\s+[-–]\s+([A-Za-zÀ-ÿ\s]{3,32})(?:\s*[-/]\s*[A-Z]{2})?$/);
+  if (dashMatch && !/\d/.test(dashMatch[2])) {
+    return {
+      localAddress: dashMatch[1].trim(),
+      city: dashMatch[2].trim()
+    };
+  }
+
+  return { localAddress: cleanFull, city: '' };
+}
+
+function scoreNameMatch(queryNorm, candidateStr) {
+  const cNorm = normalizeText(candidateStr);
+  if (!cNorm || !queryNorm) return 0;
+  if (cNorm === queryNorm) return 100;
+  if (cNorm.startsWith(queryNorm) || queryNorm.startsWith(cNorm)) return 85;
+
+  const queryTokens = queryNorm.split(/\s+/).filter((t) => t.length >= 2);
+  if (queryTokens.length === 0) return 0;
+
+  const matched = queryTokens.filter((tok) => cNorm.includes(tok));
+  if (matched.length === queryTokens.length) {
+    if (queryTokens.length >= 2 || queryTokens[0].length >= 4) {
+      return 65 + Math.min(15, queryTokens.length * 4);
+    }
+  }
+  return 0;
+}
+
+/**
+ * Busca em 3 níveis para rascunho da agenda:
+ * 1) Cadastro de Clientes (`Client`)
+ * 2) Contatos sincronizados do WhatsApp (`WhatsAppContact`) + foto de perfil
+ * 3) Não encontrado -> `(A preencher)`
+ */
+async function resolveContactForAgendaDraft(
+  tenantId,
+  customerName,
+  explicitPhone = '',
+  instanceName = null,
+  overrideCfg = null
+) {
+  const cleanExplicit = normalizeDigits(explicitPhone);
+  if (cleanExplicit.length >= 10 && cleanExplicit.length <= 13) {
+    return {
+      phone: cleanExplicit,
+      source: 'operator_provided',
+      matchedName: customerName || null,
+      avatarUrl: null,
+      addressHint: null
+    };
+  }
+
+  const queryNorm = normalizeText(customerName);
+  if (!queryNorm || queryNorm === 'cliente') {
+    return {
+      phone: '',
+      source: 'not_found',
+      matchedName: null,
+      avatarUrl: null,
+      addressHint: null
+    };
+  }
+
+  // Nível 1: Clientes cadastrados no sistema
+  try {
+    const clients = await prisma.client.findMany({
+      where: { tenantId },
+      select: {
+        id: true,
+        tradeName: true,
+        legalName: true,
+        representativeName: true,
+        phone: true,
+        linkedContactPhone: true,
+        avatarUrl: true,
+        address: true
+      }
+    });
+
+    let bestClient = null;
+    let bestScore = 0;
+    for (const c of clients) {
+      const phoneDigits = normalizeDigits(c.linkedContactPhone || c.phone);
+      if (phoneDigits.length < 8) continue;
+      const score = Math.max(
+        scoreNameMatch(queryNorm, c.tradeName),
+        scoreNameMatch(queryNorm, c.legalName),
+        scoreNameMatch(queryNorm, c.representativeName)
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        bestClient = c;
+      }
+    }
+
+    if (bestClient && bestScore >= 60) {
+      return {
+        phone: normalizeDigits(bestClient.linkedContactPhone || bestClient.phone),
+        source: 'client_registry',
+        matchedName: bestClient.tradeName || bestClient.legalName || bestClient.representativeName,
+        avatarUrl: bestClient.avatarUrl || null,
+        addressHint: bestClient.address || null
+      };
+    }
+  } catch (err) {
+    logger.debug({ err: err?.message, tenantId }, 'Falha silenciosa ao buscar cliente em Client');
+  }
+
+  // Nível 2: Contatos do WhatsApp (`WhatsAppContact`)
+  try {
+    const contacts = await prisma.whatsAppContact.findMany({
+      where: { tenantId },
+      select: {
+        id: true,
+        phone: true,
+        name: true,
+        pushName: true,
+        avatarUrl: true
+      }
+    });
+
+    let bestContact = null;
+    let bestScore = 0;
+    for (const ct of contacts) {
+      const phoneDigits = normalizeDigits(ct.phone);
+      if (phoneDigits.length < 8) continue;
+      const score = Math.max(scoreNameMatch(queryNorm, ct.name), scoreNameMatch(queryNorm, ct.pushName));
+      if (score > bestScore) {
+        bestScore = score;
+        bestContact = ct;
+      }
+    }
+
+    if (bestContact && bestScore >= 60) {
+      let avatarUrl = bestContact.avatarUrl || null;
+      if (!avatarUrl && instanceName) {
+        avatarUrl = await evolutionClient
+          .fetchProfilePictureUrl(instanceName, bestContact.phone, overrideCfg)
+          .catch(() => null);
+        if (avatarUrl) {
+          await prisma.whatsAppContact
+            .update({ where: { id: bestContact.id }, data: { avatarUrl } })
+            .catch(() => {});
+        }
+      }
+      return {
+        phone: normalizeDigits(bestContact.phone),
+        source: 'whatsapp_contact',
+        matchedName: bestContact.name || bestContact.pushName || customerName,
+        avatarUrl: avatarUrl || null,
+        addressHint: null
+      };
+    }
+  } catch (err) {
+    logger.debug({ err: err?.message, tenantId }, 'Falha silenciosa ao buscar contato em WhatsAppContact');
+  }
+
+  // Nível 3: Não encontrado
+  return {
+    phone: '',
+    source: 'not_found',
+    matchedName: null,
+    avatarUrl: null,
+    addressHint: null
+  };
+}
+
+function formatAgendaConfirmationMessage(draft, conflictInfo = { hasConflict: false, conflicts: [] }) {
+  const dateFull = formatDateFullBr(draft.scheduledAt);
+  const timeBr = formatTimeBr(draft.scheduledAt);
+  const phoneDisplay = draft.customerPhone ? `*${formatPhoneBr(draft.customerPhone)}*` : '(A preencher)';
+  const localDisplay = draft.localAddress ? `*${draft.localAddress}*` : '(A preencher)';
+  const cityDisplay = draft.city ? `*${draft.city}*` : '(A preencher)';
+  const serviceDisplay = draft.serviceTitle ? `*${draft.serviceTitle}*` : '(A preencher)';
+  const conflictWarning = conflictInfo?.hasConflict
+    ? `⚠️ _Atenção: já existe "${conflictInfo.conflicts[0].title}" próximo deste horário._\n`
+    : '';
+
+  return (
+    `_*Confirmar Agendamento:*_\n` +
+    `=========================\n` +
+    `Nome: *${draft.customerName || 'Cliente'}*\n` +
+    `Celular: ${phoneDisplay}\n` +
+    `Data: *${dateFull}*\n` +
+    `Horário: *${timeBr}h*\n` +
+    `Local: ${localDisplay}\n` +
+    `Cidade: ${cityDisplay}\n` +
+    `Serviço: ${serviceDisplay}\n` +
+    `=========================\n` +
+    `${conflictWarning}` +
+    `_Digite *"Sim"* para confirmar!_`
+  );
 }
 
 function formatDateIsoLocal(date) {
@@ -840,8 +1084,9 @@ function parseAgendaCommandText(rawText, services = []) {
   if (!customerName && leftoverSegments.length > 0) {
     customerName = leftoverSegments.shift();
   }
+  let addrIdx = -1;
   if (!address) {
-    const addrIdx = leftoverSegments.findIndex((s) =>
+    addrIdx = leftoverSegments.findIndex((s) =>
       /\b(rua|r\.|av\.?|avenida|travessa|estrada|rodovia|alameda|bairro|n[º°]|\d{2,4})\b/i.test(s)
     );
     if (addrIdx >= 0) {
@@ -849,10 +1094,28 @@ function parseAgendaCommandText(rawText, services = []) {
     }
   }
   if (!serviceTitle && leftoverSegments.length > 0) {
-    serviceTitle = leftoverSegments.shift();
+    const svcMatchIdx = leftoverSegments.findIndex((seg) => {
+      const nSeg = normalizeText(seg);
+      if (Array.isArray(services) && services.some((sv) => {
+        const nSv = normalizeText(sv.name);
+        return nSv === nSeg || (nSeg.length >= 4 && (nSv.includes(nSeg) || nSeg.includes(nSv)));
+      })) {
+        return true;
+      }
+      return /\b(desentup|limpeza|fossa|pia|ralo|vaso|hidrojateamento|caixa|gordura|esgoto|manuten|instala|reparo|visita|orcamento|atendimento|servico|troca|conserto|higieniz)\b/i.test(nSeg);
+    });
+    if (svcMatchIdx >= 0) {
+      serviceTitle = leftoverSegments.splice(svcMatchIdx, 1)[0];
+    } else if (leftoverSegments.length >= 2 && addrIdx >= 0) {
+      // Se logo após a rua vier a cidade (ex: "Rua X, Igrejinha, Serviço Y"), pega o último como serviço
+      serviceTitle = leftoverSegments.pop();
+    } else {
+      serviceTitle = leftoverSegments.shift();
+    }
   }
-  if (!address && leftoverSegments.length > 0) {
-    address = leftoverSegments.shift();
+  if (leftoverSegments.length > 0) {
+    const extraLoc = leftoverSegments.shift();
+    address = address ? `${address}, ${extraLoc}` : extraLoc;
   }
 
   // Tenta casar com ServiceItem cadastrado para puxar duração/preço padrão
@@ -897,13 +1160,532 @@ function parseAgendaCommandText(rawText, services = []) {
 }
 
 /**
+ * Grava definitivamente um rascunho de agendamento confirmado pelo operador.
+ */
+async function commitOperatorDraft({
+  tenant,
+  operatorPhone,
+  contact,
+  draft,
+  userInputLabel = 'Sim',
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null,
+  logUserMessage = true
+}) {
+  await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
+
+  if (logUserMessage && userInputLabel) {
+    await chatSessionService.appendMessage({
+      tenantId: tenant.id,
+      customerPhone: operatorPhone,
+      role: 'user',
+      content: userInputLabel
+    });
+  }
+
+  const combinedAddress =
+    draft.address || [draft.localAddress, draft.city].filter(Boolean).join(', ') || null;
+
+  const saved = await prisma.appointment.create({
+    data: {
+      tenantId: tenant.id,
+      serviceId: draft.serviceId || null,
+      title: draft.serviceTitle,
+      address: combinedAddress,
+      customerName: draft.customerName,
+      customerPhone: draft.customerPhone || '',
+      scheduledAt: new Date(draft.scheduledAt),
+      status: 'CONFIRMED',
+      confirmationStatus: draft.customerPhone ? 'PENDING' : 'CONFIRMED',
+      confirmedAt: draft.customerPhone ? null : new Date(),
+      source: 'WHATSAPP_CMD',
+      agreedPrice: draft.agreedPrice ?? null,
+      agreedDuration: draft.durationMinutes || 60,
+      checkinChecklist: JSON.stringify([]),
+      notes: `Criado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`
+    },
+    include: { service: true, professional: true }
+  });
+
+  const dateFull = formatDateFullBr(saved.scheduledAt);
+  const dateBr = formatDateBr(saved.scheduledAt);
+  const timeBr = formatTimeBr(saved.scheduledAt);
+  const savedMsg =
+    `Salvo na agenda! ✅\n\n` +
+    `*${saved.title}* para *${saved.customerName}* em *${dateFull} às ${timeBr}h*` +
+    `${saved.address ? ` (${saved.address})` : ''}.` +
+    `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
+
+  const typingMs =
+    syncPrefs?.typingIndicator !== false
+      ? antiBanService.computeTypingDelayMs(savedMsg, tenant)
+      : 0;
+
+  if (instanceName) {
+    const target = lastMessageKey?.remoteJid || operatorPhone;
+    await evolutionClient
+      .sendTextMessage(instanceName, target, savedMsg, lastMessageKey, overrideCfg, {
+        delay: typingMs
+      })
+      .catch(() => {});
+  }
+
+  await chatSessionService.appendMessage({
+    tenantId: tenant.id,
+    customerPhone: operatorPhone,
+    role: 'model',
+    content: savedMsg,
+    metadata: { action: 'agenda_cmd_saved', appointmentId: saved.id }
+  });
+
+  await createAgendaBellNotification(tenant.id, {
+    title: `Novo agendamento via WhatsApp: ${saved.customerName}`,
+    message: `${contact?.name || contact?.phone || operatorPhone} adicionou "${saved.title}" para ${dateBr} às ${timeBr}${saved.address ? ` em ${saved.address}` : ''}.`,
+    category: 'NEWS'
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
+
+  return { handled: true, action: 'saved', appointment: saved, text: savedMsg };
+}
+
+async function cancelOperatorDraft({
+  tenant,
+  operatorPhone,
+  userInputLabel = 'Não',
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null,
+  logUserMessage = true
+}) {
+  await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
+
+  if (logUserMessage && userInputLabel) {
+    await chatSessionService.appendMessage({
+      tenantId: tenant.id,
+      customerPhone: operatorPhone,
+      role: 'user',
+      content: userInputLabel
+    });
+  }
+
+  const cancelMsg = 'Combinado, cancelei o rascunho. Nada foi salvo na agenda.';
+  const typingMs =
+    syncPrefs?.typingIndicator !== false
+      ? antiBanService.computeTypingDelayMs(cancelMsg, tenant)
+      : 0;
+
+  if (instanceName) {
+    const target = lastMessageKey?.remoteJid || operatorPhone;
+    await evolutionClient
+      .sendTextMessage(instanceName, target, cancelMsg, lastMessageKey, overrideCfg, {
+        delay: typingMs
+      })
+      .catch(() => {});
+  }
+
+  await chatSessionService.appendMessage({
+    tenantId: tenant.id,
+    customerPhone: operatorPhone,
+    role: 'model',
+    content: cancelMsg,
+    metadata: { action: 'agenda_cmd_cancelled' }
+  });
+
+  return { handled: true, action: 'cancelled', text: cancelMsg };
+}
+
+/**
+ * Salva o rascunho na sessão e envia a confirmação padronizada (com foto PNG horizontal se achou contato no WhatsApp).
+ */
+async function dispatchAgendaDraftPrompt({
+  tenant,
+  operatorPhone,
+  draft,
+  conflictInfo = { hasConflict: false, conflicts: [] },
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null
+}) {
+  await chatSessionService.updateSessionState(
+    tenant.id,
+    operatorPhone,
+    'AWAITING_AGENDA_CMD_CONFIRM',
+    draft
+  );
+
+  const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo);
+  const typingMs =
+    syncPrefs?.typingIndicator !== false
+      ? antiBanService.computeTypingDelayMs(confirmMsg, tenant)
+      : 0;
+
+  let contactCardDataUrl = null;
+  if (draft.contactSource === 'whatsapp_contact' && draft.customerPhone) {
+    try {
+      const card = await contactCardRenderer.renderContactPreviewCard({
+        name: draft.matchedContactName || draft.customerName,
+        phone: draft.customerPhone,
+        avatarUrl: draft.contactAvatarUrl || null,
+        sourceLabel: 'CONTATO ENCONTRADO NO WHATSAPP'
+      });
+      contactCardDataUrl = card.dataUrl;
+    } catch (err) {
+      logger.warn({ err: err?.message }, 'Falha ao renderizar cartão visual do contato');
+    }
+  }
+
+  if (instanceName) {
+    const target = lastMessageKey?.remoteJid || operatorPhone;
+    if (contactCardDataUrl) {
+      const mediaSent = await evolutionClient
+        .sendMediaMessage(instanceName, target, contactCardDataUrl, confirmMsg, 'image', overrideCfg, {
+          fileName: 'neo-contato.png',
+          mimetype: 'image/png',
+          quoted: lastMessageKey,
+          delay: typingMs
+        })
+        .catch(() => null);
+      if (!mediaSent) {
+        await evolutionClient
+          .sendTextMessage(instanceName, target, confirmMsg, lastMessageKey, overrideCfg, {
+            delay: typingMs
+          })
+          .catch(() => {});
+      }
+    } else {
+      await evolutionClient
+        .sendTextMessage(instanceName, target, confirmMsg, lastMessageKey, overrideCfg, {
+          delay: typingMs
+        })
+        .catch(() => {});
+    }
+  }
+
+  await chatSessionService.appendMessage({
+    tenantId: tenant.id,
+    customerPhone: operatorPhone,
+    role: 'model',
+    content: confirmMsg,
+    mediaType: contactCardDataUrl ? 'image' : null,
+    mediaUrl: contactCardDataUrl || null,
+    metadata: {
+      action: 'agenda_cmd_confirm_prompt',
+      draft,
+      contactCardGenerated: Boolean(contactCardDataUrl)
+    }
+  });
+
+  return {
+    handled: true,
+    action: 'awaiting_confirm',
+    draft,
+    text: confirmMsg,
+    contactCardDataUrl
+  };
+}
+
+/**
+ * Cria ou atualiza um rascunho de agendamento do operador, executando busca de contato em 3 níveis.
+ */
+async function createOrUpdateOperatorDraft({
+  tenant,
+  operatorPhone,
+  booking = {},
+  existingDraft = null,
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null
+}) {
+  const now = new Date();
+  const services = await prisma.serviceItem.findMany({
+    where: { tenantId: tenant.id, active: true }
+  });
+
+  const customerName =
+    String(booking.customerName || existingDraft?.customerName || 'Cliente').trim() || 'Cliente';
+  const serviceTitle =
+    String(booking.serviceName || booking.serviceTitle || existingDraft?.serviceTitle || 'Atendimento agendado').trim();
+
+  const normTitle = normalizeText(serviceTitle);
+  const matchedService =
+    services.find((s) => normalizeText(s.name) === normTitle) ||
+    services.find((s) => normTitle && (normalizeText(s.name).includes(normTitle) || normTitle.includes(normalizeText(s.name)))) ||
+    null;
+
+  const dateIso = String(booking.date || booking.dateIso || existingDraft?.dateIso || formatDateIsoLocal(now)).trim();
+  const rawTime = String(booking.time || booking.timeStr || existingDraft?.timeStr || '09:00').trim();
+  const timeMatch = rawTime.match(/^(\d{1,2}):(\d{2})$/);
+  const timeStr = timeMatch
+    ? `${String(Number(timeMatch[1])).padStart(2, '0')}:${timeMatch[2]}`
+    : existingDraft?.timeStr || '09:00';
+
+  const dateMatch = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const [y, mo, d] = dateMatch
+    ? [Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3])]
+    : [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const scheduledDate = new Date(y, mo - 1, d, hh || 9, mm || 0, 0, 0);
+  const finalDateIso = formatDateIsoLocal(scheduledDate);
+
+  const durationMinutes = Math.max(
+    15,
+    Number(booking.durationMinutes || existingDraft?.durationMinutes || matchedService?.durationMinutes || 60) || 60
+  );
+
+  // Separa Local e Cidade preservando campos anteriores durante edições iterativas
+  let localAddress = existingDraft?.localAddress || '';
+  let city = existingDraft?.city || '';
+  if (booking.localAddress !== undefined || booking.city !== undefined || booking.address !== undefined) {
+    const incomingAddr = booking.localAddress !== undefined ? booking.localAddress : booking.address;
+    const incomingCity = booking.city !== undefined ? booking.city : '';
+    const parsedAddr = splitAddressAndCity(
+      incomingAddr !== undefined ? incomingAddr : localAddress,
+      incomingCity !== undefined && incomingCity !== '' ? incomingCity : ''
+    );
+    if (booking.localAddress !== undefined && !booking.city) {
+      localAddress = String(booking.localAddress || '').trim();
+    } else if (parsedAddr.localAddress || booking.localAddress !== undefined || booking.address !== undefined) {
+      localAddress = parsedAddr.localAddress || localAddress;
+    }
+    if (booking.city !== undefined) {
+      city = String(booking.city || '').trim();
+    } else if (parsedAddr.city) {
+      city = parsedAddr.city;
+    }
+  }
+
+  // Busca de contato em 3 níveis quando é rascunho novo, nome mudou ou operador enviou telefone explícito
+  const prevNormName = normalizeText(existingDraft?.customerName || '');
+  const nextNormName = normalizeText(customerName);
+  const nameChanged = Boolean(nextNormName && nextNormName !== prevNormName);
+  const explicitIncomingPhone = normalizeDigits(booking.customerPhone || '');
+
+  let contactResolution;
+  if (explicitIncomingPhone.length >= 10) {
+    contactResolution = {
+      phone: explicitIncomingPhone,
+      source: 'operator_provided',
+      matchedName: customerName,
+      avatarUrl: null,
+      addressHint: null
+    };
+  } else if (!existingDraft || nameChanged) {
+    contactResolution = await resolveContactForAgendaDraft(
+      tenant.id,
+      customerName,
+      '',
+      instanceName,
+      overrideCfg
+    );
+  } else {
+    contactResolution = {
+      phone: existingDraft.customerPhone || '',
+      source: existingDraft.contactSource || (existingDraft.customerPhone ? 'operator_provided' : 'not_found'),
+      matchedName: existingDraft.matchedContactName || customerName,
+      avatarUrl: existingDraft.contactAvatarUrl || null,
+      addressHint: null
+    };
+  }
+
+  if (contactResolution.addressHint && !localAddress && !city) {
+    const fromClient = splitAddressAndCity(contactResolution.addressHint);
+    localAddress = fromClient.localAddress;
+    city = fromClient.city;
+  }
+
+  const combinedAddress = [localAddress, city].filter(Boolean).join(', ') || null;
+
+  const draft = {
+    isHelp: false,
+    customerName,
+    customerPhone: contactResolution.phone || '',
+    contactSource: contactResolution.source,
+    matchedContactName: contactResolution.matchedName || null,
+    contactAvatarUrl: contactResolution.avatarUrl || null,
+    serviceTitle: serviceTitle || matchedService?.name || 'Atendimento agendado',
+    serviceId: matchedService?.id || existingDraft?.serviceId || null,
+    agreedPrice: matchedService ? Number(matchedService.price) : existingDraft?.agreedPrice ?? null,
+    localAddress,
+    city,
+    address: combinedAddress,
+    dateIso: finalDateIso,
+    timeStr,
+    scheduledAt: scheduledDate.toISOString(),
+    durationMinutes
+  };
+
+  const conflictInfo = await checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes);
+
+  return dispatchAgendaDraftPrompt({
+    tenant,
+    operatorPhone,
+    draft,
+    conflictInfo,
+    instanceName,
+    lastMessageKey,
+    syncPrefs,
+    overrideCfg
+  });
+}
+
+/**
+ * Trata respostas de texto OU áudio do operador enquanto existe um rascunho pendente de confirmação.
+ * Permite confirmar ("Sim"), cancelar ("Não") ou corrigir qualquer campo quantas vezes precisar.
+ */
+async function handleOperatorPendingDraftTurn({
+  tenant,
+  operatorPhone,
+  text = '',
+  audioParts = [],
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null,
+  userInputLabel = null,
+  logUserMessage = true
+}) {
+  const features = getAgendaFeatures(tenant);
+  if (!features.whatsappCommand) return null;
+
+  const contact = await isAuthorizedAgendaOperator(tenant.id, operatorPhone);
+  if (!contact) return null;
+
+  const session = await chatSessionService.getOrCreateSession(tenant.id, operatorPhone);
+  if (session.state !== 'AWAITING_AGENDA_CMD_CONFIRM') return null;
+
+  const trimmed = String(text || '').trim();
+  if (trimmed && /^(?:!|\/)?agend(?:a|ar)\b(?:\s*:|\s+|$)/i.test(trimmed)) {
+    return null;
+  }
+
+  let draft = null;
+  try {
+    draft = session.stateData ? JSON.parse(session.stateData) : null;
+  } catch {
+    draft = null;
+  }
+
+  if (!draft) {
+    await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
+    return null;
+  }
+
+  const label = userInputLabel || trimmed || (audioParts.length > 0 ? '[Áudio enviado pelo colaborador]' : '');
+
+  // Caminho rápido determinístico para texto simples Sim/Não
+  if (trimmed && audioParts.length === 0) {
+    const decision = classifyYesNo(trimmed);
+    if (decision === 'YES') {
+      return commitOperatorDraft({
+        tenant,
+        operatorPhone,
+        contact,
+        draft,
+        userInputLabel: label,
+        instanceName,
+        lastMessageKey,
+        syncPrefs,
+        overrideCfg,
+        logUserMessage
+      });
+    }
+    if (decision === 'NO') {
+      return cancelOperatorDraft({
+        tenant,
+        operatorPhone,
+        userInputLabel: label,
+        instanceName,
+        lastMessageKey,
+        syncPrefs,
+        overrideCfg,
+        logUserMessage
+      });
+    }
+  }
+
+  // Áudio ou texto natural de correção/confirmação
+  const services = await prisma.serviceItem.findMany({
+    where: { tenantId: tenant.id, active: true }
+  });
+  const aiService = require('../ai/aiService');
+  const followUp = await aiService.parseOperatorDraftFollowUp({
+    tenant,
+    currentDraft: draft,
+    customerText: trimmed,
+    audioParts,
+    servicesList: services
+  });
+
+  if (followUp.action === 'CONFIRM') {
+    return commitOperatorDraft({
+      tenant,
+      operatorPhone,
+      contact,
+      draft,
+      userInputLabel: label,
+      instanceName,
+      lastMessageKey,
+      syncPrefs,
+      overrideCfg,
+      logUserMessage
+    });
+  }
+
+  if (followUp.action === 'CANCEL') {
+    return cancelOperatorDraft({
+      tenant,
+      operatorPhone,
+      userInputLabel: label,
+      instanceName,
+      lastMessageKey,
+      syncPrefs,
+      overrideCfg,
+      logUserMessage
+    });
+  }
+
+  if (followUp.action === 'UPDATE' && followUp.patch && Object.keys(followUp.patch).length > 0) {
+    if (logUserMessage && label) {
+      await chatSessionService.appendMessage({
+        tenantId: tenant.id,
+        customerPhone: operatorPhone,
+        role: 'user',
+        content: label,
+        mediaType: audioParts.length > 0 ? 'audio' : null
+      });
+    }
+    return createOrUpdateOperatorDraft({
+      tenant,
+      operatorPhone,
+      booking: followUp.patch,
+      existingDraft: draft,
+      instanceName,
+      lastMessageKey,
+      syncPrefs,
+      overrideCfg
+    });
+  }
+
+  return null;
+}
+
+/**
  * Processa o comando `!agenda` e sua confirmação em 2 etapas para contatos autorizados.
  */
 async function tryHandleWhatsAppAgendaCommand({
   tenant,
   customerPhone,
   text,
-  instanceName = null
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null
 }) {
   const features = getAgendaFeatures(tenant);
   if (!features.whatsappCommand) return null;
@@ -912,102 +1694,25 @@ async function tryHandleWhatsAppAgendaCommand({
   if (!trimmed) return null;
 
   const contact = await isAuthorizedAgendaOperator(tenant.id, customerPhone);
-
   if (!contact) return null;
 
   const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
   const isAgendaCmdSyntax = /^(?:!|\/)?agend(?:a|ar)\b(?:\s*:|\s+|$)/i.test(trimmed);
 
-  // Etapa 2: Contato autorizado respondendo SIM ou NÃO ao resumo do comando agenda
+  // Etapa 2: Resposta pendente (Sim / Não / Correção em texto)
   if (session.state === 'AWAITING_AGENDA_CMD_CONFIRM' && !isAgendaCmdSyntax) {
-    const decision = classifyYesNo(trimmed);
-    if (!decision) return null;
-
-    let draft = null;
-    try {
-      draft = session.stateData ? JSON.parse(session.stateData) : null;
-    } catch {
-      draft = null;
-    }
-
-    await chatSessionService.updateSessionState(tenant.id, customerPhone, 'IDLE', null);
-
-    if (decision === 'NO' || !draft) {
-      const cancelMsg = 'Combinado, cancelei o rascunho. Nada foi salvo na agenda.';
-      await chatSessionService.appendMessage({
-        tenantId: tenant.id,
-        customerPhone,
-        role: 'user',
-        content: trimmed
-      });
-      if (instanceName) {
-        await evolutionClient.sendTextMessage(instanceName, customerPhone, cancelMsg).catch(() => {});
-      }
-      await chatSessionService.appendMessage({
-        tenantId: tenant.id,
-        customerPhone,
-        role: 'model',
-        content: cancelMsg,
-        metadata: { action: 'agenda_cmd_cancelled' }
-      });
-      return { handled: true, action: 'cancelled', text: cancelMsg };
-    }
-
-    await chatSessionService.appendMessage({
-      tenantId: tenant.id,
-      customerPhone,
-      role: 'user',
-      content: trimmed
+    return handleOperatorPendingDraftTurn({
+      tenant,
+      operatorPhone: customerPhone,
+      text: trimmed,
+      audioParts: [],
+      instanceName,
+      lastMessageKey,
+      syncPrefs,
+      overrideCfg,
+      userInputLabel: trimmed,
+      logUserMessage: true
     });
-
-    const saved = await prisma.appointment.create({
-      data: {
-        tenantId: tenant.id,
-        serviceId: draft.serviceId || null,
-        title: draft.serviceTitle,
-        address: draft.address || null,
-        customerName: draft.customerName,
-        customerPhone: draft.customerPhone || '',
-        scheduledAt: new Date(draft.scheduledAt),
-        status: 'CONFIRMED',
-        confirmationStatus: 'PENDING',
-        source: 'WHATSAPP_CMD',
-        agreedPrice: draft.agreedPrice ?? null,
-        agreedDuration: draft.durationMinutes || 60,
-        checkinChecklist: JSON.stringify([]),
-        notes: `Criado via !agenda no WhatsApp por ${contact.name || contact.phone}`
-      },
-      include: { service: true, professional: true }
-    });
-
-    const dateBr = formatDateBr(saved.scheduledAt);
-    const timeBr = formatTimeBr(saved.scheduledAt);
-    const savedMsg =
-      `Salvo na agenda! ✅\n\n` +
-      `*${saved.title}* para *${saved.customerName}* em *${dateBr} às ${timeBr}*` +
-      `${saved.address ? ` (${saved.address})` : ''}.` +
-      `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
-
-    if (instanceName) {
-      await evolutionClient.sendTextMessage(instanceName, customerPhone, savedMsg).catch(() => {});
-    }
-    await chatSessionService.appendMessage({
-      tenantId: tenant.id,
-      customerPhone,
-      role: 'model',
-      content: savedMsg,
-      metadata: { action: 'agenda_cmd_saved', appointmentId: saved.id }
-    });
-
-    await createAgendaBellNotification(tenant.id, {
-      title: `Novo agendamento via !agenda: ${saved.customerName}`,
-      message: `${contact.name || contact.phone} adicionou "${saved.title}" para ${dateBr} às ${timeBr}${saved.address ? ` em ${saved.address}` : ''}.`,
-      category: 'NEWS'
-    });
-
-    realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
-
-    return { handled: true, action: 'saved', appointment: saved, text: savedMsg };
   }
 
   // Etapa 1: Comando !agenda ou Agenda: recebido
@@ -1028,10 +1733,12 @@ async function tryHandleWhatsAppAgendaCommand({
   if (parsed.isHelp) {
     const helpMsg =
       `Para adicionar um compromisso direto na agenda, envie assim:\n\n` +
-      `*!agenda João Silva, 15/12 14:30, Rua das Flores 120, Desentupimento pia, 60min, 51999998888*\n\n` +
-      `(O telefone é opcional — se o cliente já estiver nos contatos, preencho automaticamente.)`;
+      `*!agenda João Silva, 15/12 14:30, Rua das Flores 120, Igrejinha, Desentupimento pia, 60min, 51999998888*\n\n` +
+      `(Ou mande um áudio natural falando cliente, serviço, data, horário e endereço.)`;
     if (instanceName) {
-      await evolutionClient.sendTextMessage(instanceName, customerPhone, helpMsg).catch(() => {});
+      await evolutionClient
+        .sendTextMessage(instanceName, lastMessageKey?.remoteJid || customerPhone, helpMsg, lastMessageKey, overrideCfg)
+        .catch(() => {});
     }
     await chatSessionService.appendMessage({
       tenantId: tenant.id,
@@ -1043,63 +1750,24 @@ async function tryHandleWhatsAppAgendaCommand({
     return { handled: true, action: 'help', text: helpMsg };
   }
 
-  // Se telefone não foi informado, tenta buscar contato salvo pelo nome
-  if (!parsed.customerPhone && parsed.customerName && parsed.customerName !== 'Cliente') {
-    const foundContact = await prisma.whatsAppContact.findFirst({
-      where: {
-        tenantId: tenant.id,
-        OR: [
-          { name: { contains: parsed.customerName } },
-          { pushName: { contains: parsed.customerName } }
-        ]
-      }
-    });
-    if (foundContact?.phone) {
-      parsed.customerPhone = normalizeDigits(foundContact.phone);
-    }
-  }
-
-  const conflictInfo = await checkSlotConflict(
-    tenant.id,
-    parsed.scheduledAt,
-    parsed.durationMinutes
-  );
-
-  await chatSessionService.updateSessionState(
-    tenant.id,
-    customerPhone,
-    'AWAITING_AGENDA_CMD_CONFIRM',
-    parsed
-  );
-
-  const dateBr = formatDateBr(parsed.scheduledAt);
-  const timeBr = formatTimeBr(parsed.scheduledAt);
-  const conflictWarning = conflictInfo.hasConflict
-    ? `\n⚠️ *Atenção:* já existe "${conflictInfo.conflicts[0].title}" nesse horário.\n`
-    : '';
-
-  const confirmMsg =
-    `Confirma incluir este serviço na agenda?\n\n` +
-    `• *Cliente:* ${parsed.customerName}\n` +
-    `• *Serviço:* ${parsed.serviceTitle}\n` +
-    `• *Data e horário:* ${dateBr} às ${timeBr} (${parsed.durationMinutes} min)\n` +
-    `• *Local:* ${parsed.address || 'Não informado'}\n` +
-    `• *Telefone:* ${parsed.customerPhone || 'Não informado'}` +
-    `${conflictWarning}\n` +
-    `Responda *SIM* para confirmar ou *NÃO* para cancelar.`;
-
-  if (instanceName) {
-    await evolutionClient.sendTextMessage(instanceName, customerPhone, confirmMsg).catch(() => {});
-  }
-  await chatSessionService.appendMessage({
-    tenantId: tenant.id,
-    customerPhone,
-    role: 'model',
-    content: confirmMsg,
-    metadata: { action: 'agenda_cmd_confirm_prompt', draft: parsed }
+  return createOrUpdateOperatorDraft({
+    tenant,
+    operatorPhone: customerPhone,
+    booking: {
+      customerName: parsed.customerName,
+      customerPhone: parsed.customerPhone,
+      serviceName: parsed.serviceTitle,
+      date: parsed.dateIso,
+      time: parsed.timeStr,
+      durationMinutes: parsed.durationMinutes,
+      address: parsed.address || ''
+    },
+    existingDraft: null,
+    instanceName,
+    lastMessageKey,
+    syncPrefs,
+    overrideCfg
   });
-
-  return { handled: true, action: 'awaiting_confirm', draft: parsed, text: confirmMsg };
 }
 
 /**
@@ -1340,6 +2008,11 @@ module.exports = {
   sendAppointmentConfirmation,
   tryHandleConfirmationReply,
   parseAgendaCommandText,
+  splitAddressAndCity,
+  resolveContactForAgendaDraft,
+  formatAgendaConfirmationMessage,
+  createOrUpdateOperatorDraft,
+  handleOperatorPendingDraftTurn,
   tryHandleWhatsAppAgendaCommand,
   createBotBookedAppointment,
   createAgendaBellNotification,
