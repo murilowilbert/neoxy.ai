@@ -1,19 +1,17 @@
 const { logger } = require('../../config');
+const redis = require('../../database/redis');
 
 /**
  * Camada Anti-Banimento e Ritmo Humano (HumanEntropy + Jitter + Rate Limiter).
- * Inspirado em kobie3717/baileys-antiban e DeskcommCRM.
+ * Suporta janela distribuída no Redis com fallback seguro em memória.
  */
 class AntiBanService {
-  constructor() {
-    // tenantId -> array de timestamps (ms) de envios no último minuto
-    this.outboundWindows = new Map();
-  }
-
   getConfig(tenant) {
     const cfg = tenant?.parsedSettings?.botFeatures || {};
+    const adminCaps = tenant?.parsedSettings?.whatsappCapabilities || {};
+    const adminAllowed = adminCaps.antiBan === undefined ? true : Boolean(adminCaps.antiBan);
     return {
-      enabled: cfg.antiBanEnabled !== false, // Ativo por padrão
+      enabled: adminAllowed && cfg.antiBanEnabled !== false,
       maxMessagesPerMinute: Number(cfg.maxMessagesPerMinute || 20),
       minReadDelayMs: Number(cfg.minReadDelayMs || 1200),
       maxReadDelayMs: Number(cfg.maxReadDelayMs || 3200),
@@ -59,31 +57,29 @@ class AntiBanService {
   }
 
   /**
-   * Controla limite de disparos por minuto por estabelecimento (janela deslizante de 60s).
+   * Controla limite de disparos por minuto por estabelecimento (janela deslizante de 60s via Redis).
    */
   async enforceRateLimit(tenant) {
     const cfg = this.getConfig(tenant);
     if (!cfg.enabled || !tenant?.id) return { throttled: false, remaining: cfg.maxMessagesPerMinute };
 
-    const now = Date.now();
     const windowMs = 60 * 1000;
-    const prev = (this.outboundWindows.get(tenant.id) || []).filter((ts) => now - ts < windowMs);
+    const key = `wa:antiban:${tenant.id}`;
+    const win = await redis.recordSlidingWindow(key, windowMs, cfg.maxMessagesPerMinute);
 
-    if (prev.length >= cfg.maxMessagesPerMinute) {
-      const oldest = prev[0];
-      const waitMs = Math.min(5000, Math.max(500, windowMs - (now - oldest) + 250));
+    if (win.exceeded) {
+      const now = Date.now();
+      const waitMs = Math.min(5000, Math.max(500, windowMs - (now - win.oldestTs) + 250));
       logger.warn(
-        { tenantId: tenant.id, count: prev.length, waitMs },
+        { tenantId: tenant.id, count: win.count, waitMs },
         'Anti-Ban throttle ativado: aguardando janela segura de envio'
       );
-      await new Promise((r) => setTimeout(r, waitMs));
+      await this.sleep(waitMs);
     }
 
-    prev.push(Date.now());
-    this.outboundWindows.set(tenant.id, prev);
     return {
-      throttled: prev.length > cfg.maxMessagesPerMinute,
-      remaining: Math.max(0, cfg.maxMessagesPerMinute - prev.length)
+      throttled: Boolean(win.exceeded),
+      remaining: Math.max(0, cfg.maxMessagesPerMinute - win.count)
     };
   }
 

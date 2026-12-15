@@ -7,6 +7,23 @@ class AIService {
   constructor() {
     this.cachedKey = null;
     this.genAI = null;
+    this.maxConcurrent = Math.max(1, parseInt(process.env.GEMINI_MAX_CONCURRENCY || '15', 10) || 15);
+    this.activeCalls = 0;
+    this.waitQueue = [];
+  }
+
+  async withConcurrencyLimit(fn) {
+    if (this.activeCalls >= this.maxConcurrent) {
+      await new Promise((resolve) => this.waitQueue.push(resolve));
+    }
+    this.activeCalls += 1;
+    try {
+      return await fn();
+    } finally {
+      this.activeCalls -= 1;
+      const next = this.waitQueue.shift();
+      if (next) next();
+    }
   }
 
   getModel(tenant) {
@@ -108,21 +125,30 @@ class AIService {
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const result = await model.generateContent({
-          contents,
-          systemInstruction: {
-            parts: [{ text: `${systemPrompt}\n\n${sessionPrompt}` }]
-          }
+        const rawText = await this.withConcurrencyLimit(async () => {
+          const result = await model.generateContent({
+            contents,
+            systemInstruction: {
+              parts: [{ text: `${systemPrompt}\n\n${sessionPrompt}` }]
+            }
+          });
+          return result.response.text();
         });
 
-        const rawText = result.response.text();
         return this.parseModelResponse(rawText);
       } catch (err) {
-        logger.warn({ err: err.message, attempt, tenantId: tenant.id }, 'Tentativa de geração Gemini falhou');
+        const msg = String(err?.message || '');
+        const isQuotaOrTransient = /429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|overloaded/i.test(msg);
+        logger.warn(
+          { err: msg, attempt, tenantId: tenant.id, isQuotaOrTransient },
+          'Tentativa de geração Gemini falhou'
+        );
         if (attempt === MAX_RETRIES) {
           throw err;
         }
-        await new Promise(res => setTimeout(res, delay));
+        const jitter = Math.floor(Math.random() * 450);
+        const waitMs = (isQuotaOrTransient ? Math.max(delay, 2500) : delay) + jitter;
+        await new Promise((res) => setTimeout(res, waitMs));
         delay *= 2;
       }
     }

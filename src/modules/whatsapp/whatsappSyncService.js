@@ -6,6 +6,7 @@ try {
   QRCode = null;
 }
 const prisma = require('../../database/prisma');
+const redis = require('../../database/redis');
 const evolutionClient = require('./evolutionClient');
 const tenantService = require('../tenants/tenantService');
 const crmExtensions = require('../business/crmExtensionsService');
@@ -21,9 +22,8 @@ const DEFAULT_SYNC_PREFERENCES = {
   syncContactsOnConnect: true
 };
 
-// Cache em memória de QR codes / códigos de pareamento ativos por tenantId (TTL 45s)
-const activeQrCache = new Map();
-const QR_TTL_MS = 45 * 1000;
+const QR_TTL_SECONDS = 45;
+const QR_TTL_MS = QR_TTL_SECONDS * 1000;
 
 function generatePairingCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -33,6 +33,10 @@ function generatePairingCode() {
     if (i === 3) out += '-';
   }
   return out;
+}
+
+function qrCacheKey(tenantId) {
+  return `wa:qr:${tenantId}`;
 }
 
 class WhatsAppSyncService {
@@ -59,6 +63,15 @@ class WhatsAppSyncService {
       baseUrl: cfg.gatewayUrl || evolutionApi.baseUrl,
       apiKey: cfg.gatewayApiKey || evolutionApi.apiKey
     };
+  }
+
+  resolveWebhookUrl(tenant, requestOrigin = '', sessionWebhookUrl = '') {
+    const syncCfg = this.getSyncSettings(tenant);
+    if (syncCfg.webhookUrl) return syncCfg.webhookUrl;
+    if (process.env.PUBLIC_WEBHOOK_URL) return String(process.env.PUBLIC_WEBHOOK_URL).trim();
+    if (requestOrigin) return `${requestOrigin}/api/webhooks/whatsapp`;
+    if (sessionWebhookUrl) return sessionWebhookUrl;
+    return null;
   }
 
   async ensureSessionRecord(tenant, customInstanceName = null) {
@@ -94,8 +107,8 @@ class WhatsAppSyncService {
       throw new Error('Pacote "qrcode" não instalado. Execute "npm install" (ou reinicie iniciar_plataforma.bat).');
     }
     return QRCode.toDataURL(String(rawCode), {
-      width: 280,
-      margin: 2,
+      width: 320,
+      margin: 4,
       errorCorrectionLevel: 'M',
       color: {
         dark: '#09090B',
@@ -124,7 +137,7 @@ class WhatsAppSyncService {
     });
 
     if (nextStatus === 'CONNECTED') {
-      activeQrCache.delete(tenant.id);
+      await redis.del(qrCacheKey(tenant.id));
       const syncSettings = this.getSyncSettings(tenant);
       await tenantService.updateTenantSettings(tenant.slug, {
         whatsappSync: {
@@ -150,13 +163,17 @@ class WhatsAppSyncService {
     if (base64 && !base64.startsWith('data:image')) {
       base64 = `data:image/png;base64,${base64}`;
     }
-    activeQrCache.set(tenant.id, {
-      base64,
-      code: qrCode || null,
-      pairingCode: null,
-      mode: 'evolution',
-      expiresAt: Date.now() + QR_TTL_MS
-    });
+    await redis.setJson(
+      qrCacheKey(tenant.id),
+      {
+        base64,
+        code: qrCode || null,
+        pairingCode: null,
+        mode: 'evolution',
+        expiresAt: Date.now() + QR_TTL_MS
+      },
+      QR_TTL_SECONDS
+    );
   }
 
   async getHealthMetrics(tenantId) {
@@ -186,7 +203,7 @@ class WhatsAppSyncService {
     if (live.reachable) {
       if (live.state === 'open') {
         currentStatus = 'CONNECTED';
-        activeQrCache.delete(tenant.id);
+        await redis.del(qrCacheKey(tenant.id));
         const info = await evolutionClient.fetchInstanceInfo(session.instanceName, overrideCfg);
         if (info?.phoneNumber) phoneNumber = info.phoneNumber;
         if (info?.profileName) profileName = info.profileName;
@@ -214,7 +231,7 @@ class WhatsAppSyncService {
     // Verifica QR code em cache (expira em 45s)
     let qrPayload = null;
     let pairingPayload = null;
-    const cachedQr = activeQrCache.get(tenant.id);
+    const cachedQr = await redis.getJson(qrCacheKey(tenant.id));
     if (cachedQr && currentStatus !== 'CONNECTED') {
       const remainingMs = cachedQr.expiresAt - Date.now();
       if (remainingMs > 0) {
@@ -234,7 +251,7 @@ class WhatsAppSyncService {
           };
         }
       } else {
-        activeQrCache.delete(tenant.id);
+        await redis.del(qrCacheKey(tenant.id));
         if (currentStatus === 'QRCODE') {
           currentStatus = 'DISCONNECTED';
           await prisma.tenantWhatsAppSession.update({
@@ -247,9 +264,8 @@ class WhatsAppSyncService {
 
     const health = await this.getHealthMetrics(tenant.id);
     const defaultWebhook =
-      syncCfg.webhookUrl ||
-      session.webhookUrl ||
-      (requestOrigin ? `${requestOrigin}/api/webhooks/whatsapp` : '/api/webhooks/whatsapp');
+      this.resolveWebhookUrl(tenant, requestOrigin, session.webhookUrl) ||
+      '/api/webhooks/whatsapp';
 
     return {
       status: currentStatus,
@@ -262,6 +278,8 @@ class WhatsAppSyncService {
       gateway: {
         mode: live.reachable ? 'evolution' : 'sandbox',
         reachable: live.reachable,
+        authError: Boolean(live.authError),
+        error: live.error || null,
         latencyMs: live.latencyMs,
         baseUrl: syncCfg.gatewayUrl || evolutionApi.baseUrl,
         hasCustomCredentials: Boolean(syncCfg.gatewayUrl || syncCfg.gatewayApiKey),
@@ -284,20 +302,22 @@ class WhatsAppSyncService {
     const session = await this.ensureSessionRecord(tenant);
     const syncCfg = this.getSyncSettings(tenant);
     const overrideCfg = this.getOverrideCfg(tenant);
-    const webhookUrl =
-      syncCfg.webhookUrl ||
-      (requestOrigin ? `${requestOrigin}/api/webhooks/whatsapp` : null);
+    const webhookUrl = this.resolveWebhookUrl(tenant, requestOrigin, session.webhookUrl);
 
     const live = await evolutionClient.getConnectionState(session.instanceName, overrideCfg);
 
     // 1. Caminho Real: Evolution API está online!
     if (live.reachable) {
       if (live.state === 'open') {
+        if (webhookUrl) {
+          await evolutionClient.setWebhook(session.instanceName, webhookUrl, overrideCfg);
+        }
         return this.getStatus(tenant, requestOrigin);
       }
 
+      let createdData = null;
       if (live.state === 'not_found') {
-        await evolutionClient.createInstance(session.instanceName, overrideCfg);
+        createdData = await evolutionClient.createInstance(session.instanceName, overrideCfg);
       }
 
       if (webhookUrl) {
@@ -305,15 +325,42 @@ class WhatsAppSyncService {
       }
       await evolutionClient.setInstanceSettings(session.instanceName, syncCfg.preferences, overrideCfg);
 
-      const connectData = await evolutionClient.connectInstance(
-        session.instanceName,
-        mode === 'pairing' && phoneNumber ? { number: phoneNumber } : {},
-        overrideCfg
-      );
+      let base64 = createdData?.base64 || createdData?.qrcode?.base64 || null;
+      let rawCode = createdData?.code || createdData?.qrcode?.code || null;
+      let pairingCode = createdData?.pairingCode || createdData?.qrcode?.pairingCode || null;
 
-      let base64 = connectData?.base64 || connectData?.qrcode?.base64 || null;
-      const rawCode = connectData?.code || connectData?.qrcode?.code || null;
-      const pairingCode = connectData?.pairingCode || null;
+      // Caso ainda não tenha QR/código (ou seja pareamento por número ou instância existente), tenta connectInstance com retry curto
+      const needsConnectCall = mode === 'pairing' || (!base64 && !rawCode);
+      if (needsConnectCall) {
+        const maxAttempts = 3;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          const connectData = await evolutionClient.connectInstance(
+            session.instanceName,
+            mode === 'pairing' && phoneNumber ? { number: phoneNumber } : {},
+            overrideCfg
+          );
+
+          base64 = connectData?.base64 || connectData?.qrcode?.base64 || base64;
+          rawCode = connectData?.code || connectData?.qrcode?.code || rawCode;
+          pairingCode = connectData?.pairingCode || connectData?.qrcode?.pairingCode || pairingCode;
+
+          if (base64 || rawCode || pairingCode) {
+            break;
+          }
+
+          // Pode ter chegado via webhook QRCODE_UPDATED durante a tentativa
+          const webhookQr = await redis.getJson(qrCacheKey(tenant.id));
+          if (webhookQr?.base64 || webhookQr?.code) {
+            base64 = webhookQr.base64 || base64;
+            rawCode = webhookQr.code || rawCode;
+            break;
+          }
+
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 1200));
+          }
+        }
+      }
 
       if (!base64 && rawCode) {
         base64 = await this.renderQrDataUrl(rawCode);
@@ -322,14 +369,24 @@ class WhatsAppSyncService {
         base64 = `data:image/png;base64,${base64}`;
       }
 
-      activeQrCache.set(tenant.id, {
-        base64,
-        code: rawCode,
-        pairingCode,
-        pairingPhone: mode === 'pairing' ? evolutionClient.cleanPhone(phoneNumber) : null,
-        mode: 'evolution',
-        expiresAt: Date.now() + QR_TTL_MS
-      });
+      if (!base64 && !rawCode && !pairingCode) {
+        throw new Error(
+          'A Evolution API ainda está inicializando o QR Code para esta instância. Aguarde 3 segundos e tente novamente.'
+        );
+      }
+
+      await redis.setJson(
+        qrCacheKey(tenant.id),
+        {
+          base64,
+          code: rawCode,
+          pairingCode,
+          pairingPhone: mode === 'pairing' ? evolutionClient.cleanPhone(phoneNumber) : null,
+          mode: 'evolution',
+          expiresAt: Date.now() + QR_TTL_MS
+        },
+        QR_TTL_SECONDS
+      );
 
       await prisma.tenantWhatsAppSession.update({
         where: { id: session.id },
@@ -339,7 +396,23 @@ class WhatsAppSyncService {
       return this.getStatus(tenant, requestOrigin);
     }
 
-    // 2. Modo Sandbox Local (Evolution API offline): gera QR Code real escaneável + pareamento simulado
+    // Em produção, NÃO gera QR fake de sandbox que o celular não consegue escanear
+    if (
+      process.env.NODE_ENV === 'production' &&
+      String(process.env.ALLOW_WHATSAPP_SANDBOX || '').toLowerCase() !== 'true'
+    ) {
+      const targetUrl = syncCfg.gatewayUrl || evolutionApi.baseUrl;
+      if (live.authError) {
+        throw new Error(
+          live.error || 'Chave da Evolution API (EVOLUTION_API_KEY) rejeitada (401/403). Verifique as variáveis no Coolify.'
+        );
+      }
+      throw new Error(
+        `Não foi possível conectar à Evolution API em "${targetUrl}" (${live.error || 'offline'}). Verifique se o container Evolution API está rodando no Coolify.`
+      );
+    }
+
+    // 2. Modo Sandbox Local (apenas dev/testes offline): gera QR Code local + pareamento simulado
     const token = crypto.randomBytes(16).toString('hex');
     const qrPayloadString = `neo-whatsapp-sync://pair?instance=${encodeURIComponent(
       session.instanceName
@@ -347,14 +420,18 @@ class WhatsAppSyncService {
     const qrBase64 = await this.renderQrDataUrl(qrPayloadString);
     const pairingCode = mode === 'pairing' ? generatePairingCode() : null;
 
-    activeQrCache.set(tenant.id, {
-      base64: qrBase64,
-      code: qrPayloadString,
-      pairingCode,
-      pairingPhone: mode === 'pairing' ? evolutionClient.cleanPhone(phoneNumber) : null,
-      mode: 'sandbox',
-      expiresAt: Date.now() + QR_TTL_MS
-    });
+    await redis.setJson(
+      qrCacheKey(tenant.id),
+      {
+        base64: qrBase64,
+        code: qrPayloadString,
+        pairingCode,
+        pairingPhone: mode === 'pairing' ? evolutionClient.cleanPhone(phoneNumber) : null,
+        mode: 'sandbox',
+        expiresAt: Date.now() + QR_TTL_MS
+      },
+      QR_TTL_SECONDS
+    );
 
     await prisma.tenantWhatsAppSession.update({
       where: { id: session.id },
@@ -375,7 +452,7 @@ class WhatsAppSyncService {
       evolutionClient.cleanPhone(tenant?.parsedSettings?.storeInfo?.phone) ||
       '5551999990001';
 
-    activeQrCache.delete(tenant.id);
+    await redis.del(qrCacheKey(tenant.id));
 
     await prisma.tenantWhatsAppSession.update({
       where: { id: session.id },
@@ -410,7 +487,7 @@ class WhatsAppSyncService {
     const overrideCfg = this.getOverrideCfg(tenant);
 
     await evolutionClient.logoutInstance(session.instanceName, overrideCfg);
-    activeQrCache.delete(tenant.id);
+    await redis.del(qrCacheKey(tenant.id));
 
     await prisma.tenantWhatsAppSession.update({
       where: { id: session.id },
@@ -429,7 +506,7 @@ class WhatsAppSyncService {
 
     await evolutionClient.logoutInstance(session.instanceName, overrideCfg);
     await evolutionClient.deleteInstance(session.instanceName, overrideCfg);
-    activeQrCache.delete(tenant.id);
+    await redis.del(qrCacheKey(tenant.id));
 
     await prisma.tenantWhatsAppSession.update({
       where: { id: session.id },
@@ -510,7 +587,13 @@ class WhatsAppSyncService {
     const live = await evolutionClient.getConnectionState(session.instanceName, overrideCfg);
 
     if (live.reachable && live.state === 'open') {
-      const res = await evolutionClient.sendTextMessage(session.instanceName, cleanPhone, messageText);
+      const res = await evolutionClient.sendTextMessage(
+        session.instanceName,
+        cleanPhone,
+        messageText,
+        null,
+        overrideCfg
+      );
       return {
         delivered: Boolean(res),
         mode: 'evolution',
@@ -528,6 +611,57 @@ class WhatsAppSyncService {
       text: messageText,
       sentAt: new Date().toISOString()
     };
+  }
+
+  /**
+   * Reconcilia sessões WhatsApp na inicialização do servidor (após redeploy),
+   * mantendo chips conectados e re-aplicando webhooks sem desconectar ninguém.
+   */
+  async reconcileSessionsOnBoot() {
+    try {
+      const sessions = await prisma.tenantWhatsAppSession.findMany({
+        include: { tenant: true }
+      });
+      if (!sessions.length) return { checked: 0, connected: 0 };
+
+      let connected = 0;
+      for (const s of sessions) {
+        if (!s.tenant || !s.tenant.active) continue;
+        const parsedTenant = tenantService.parseTenantSettings(s.tenant);
+        const overrideCfg = this.getOverrideCfg(parsedTenant);
+        const live = await evolutionClient.getConnectionState(s.instanceName, overrideCfg);
+        if (!live.reachable) continue;
+
+        if (live.state === 'open') {
+          connected += 1;
+          const info = await evolutionClient.fetchInstanceInfo(s.instanceName, overrideCfg);
+          const nextPhone = info?.phoneNumber || s.phoneNumber || null;
+          if (s.status !== 'CONNECTED' || (nextPhone && nextPhone !== s.phoneNumber)) {
+            await prisma.tenantWhatsAppSession.update({
+              where: { id: s.id },
+              data: { status: 'CONNECTED', phoneNumber: nextPhone }
+            });
+          }
+          const webhookUrl = this.resolveWebhookUrl(parsedTenant, '', s.webhookUrl);
+          if (webhookUrl) {
+            await evolutionClient.setWebhook(s.instanceName, webhookUrl, overrideCfg);
+          }
+          tenantService.invalidateTenantCache(parsedTenant.slug);
+        } else if (s.status === 'CONNECTED' && (live.state === 'close' || live.state === 'not_found')) {
+          await prisma.tenantWhatsAppSession.update({
+            where: { id: s.id },
+            data: { status: 'DISCONNECTED' }
+          });
+          tenantService.invalidateTenantCache(parsedTenant.slug);
+        }
+      }
+
+      logger.info({ checked: sessions.length, connected }, 'Reconciliação de sessões WhatsApp pós-boot concluída.');
+      return { checked: sessions.length, connected };
+    } catch (err) {
+      logger.warn({ err: err?.message || err }, 'Falha silenciosa na reconciliação de sessões WhatsApp no boot.');
+      return { checked: 0, connected: 0 };
+    }
   }
 }
 

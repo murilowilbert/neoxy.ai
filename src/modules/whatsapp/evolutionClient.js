@@ -1,15 +1,22 @@
+const http = require('http');
+const https = require('https');
 const axios = require('axios');
-const { evolutionApi, logger } = require('../../config');
+const { evolutionApi, webhookSecret, logger } = require('../../config');
+
+const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
+const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
 
 class EvolutionClient {
   constructor() {
     this.client = axios.create({
-      baseURL: evolutionApi.baseUrl,
+      baseURL: String(evolutionApi.baseUrl || '').replace(/\/+$/, ''),
       headers: {
         apikey: evolutionApi.apiKey,
         'Content-Type': 'application/json'
       },
-      timeout: 12000
+      timeout: 12000,
+      httpAgent: keepAliveHttpAgent,
+      httpsAgent: keepAliveHttpsAgent
     });
   }
 
@@ -17,11 +24,26 @@ class EvolutionClient {
     return String(number || '').replace(/[^0-9]/g, '');
   }
 
+  getHttpClient(overrideCfg = null) {
+    if (!overrideCfg?.baseUrl && !overrideCfg?.apiKey) return this.client;
+    return axios.create({
+      baseURL: String(overrideCfg.baseUrl || evolutionApi.baseUrl).replace(/\/+$/, ''),
+      headers: {
+        apikey: overrideCfg.apiKey || evolutionApi.apiKey,
+        'Content-Type': 'application/json'
+      },
+      timeout: 12000,
+      httpAgent: keepAliveHttpAgent,
+      httpsAgent: keepAliveHttpsAgent
+    });
+  }
+
   /**
    * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey).
    */
-  async sendTextMessage(instanceName, number, text, quotedMessageKey = null) {
+  async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null) {
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const payload = {
         number: cleanNumber,
@@ -30,7 +52,7 @@ class EvolutionClient {
       if (quotedMessageKey && quotedMessageKey.id) {
         payload.quoted = { key: quotedMessageKey };
       }
-      const response = await this.client.post(`/message/sendText/${instanceName}`, payload);
+      const response = await httpClient.post(`/message/sendText/${instanceName}`, payload);
       return response.data;
     } catch (err) {
       logger.warn(
@@ -44,10 +66,11 @@ class EvolutionClient {
   /**
    * Envia reação com emoji (ex: 👍) diretamente na mensagem do cliente.
    */
-  async sendReaction(instanceName, messageKey, reaction = '👍') {
+  async sendReaction(instanceName, messageKey, reaction = '👍', overrideCfg = null) {
     if (!instanceName || !messageKey?.id) return null;
     try {
-      const response = await this.client.post(`/message/sendReaction/${instanceName}`, {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(`/message/sendReaction/${instanceName}`, {
         key: messageKey,
         reaction
       });
@@ -61,10 +84,11 @@ class EvolutionClient {
   /**
    * Marca mensagem como lida (dois riscos azuis) após atraso humano.
    */
-  async markAsRead(instanceName, remoteJid, messageId) {
+  async markAsRead(instanceName, remoteJid, messageId, overrideCfg = null) {
     if (!instanceName || !remoteJid || !messageId) return null;
     try {
-      const response = await this.client.post(`/chat/markMessageAsRead/${instanceName}`, {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(`/chat/markMessageAsRead/${instanceName}`, {
         readMessages: [{ remoteJid, id: messageId, fromMe: false }]
       });
       return response.data;
@@ -76,10 +100,11 @@ class EvolutionClient {
   /**
    * Envia indicador de presença ("digitando..." ou "gravando áudio...").
    */
-  async sendPresence(instanceName, number, presence = 'composing', delayMs = 1500) {
+  async sendPresence(instanceName, number, presence = 'composing', delayMs = 1500, overrideCfg = null) {
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
-      const response = await this.client.post(`/chat/sendPresence/${instanceName}`, {
+      const response = await httpClient.post(`/chat/sendPresence/${instanceName}`, {
         number: cleanNumber,
         presence,
         delay: delayMs
@@ -93,13 +118,14 @@ class EvolutionClient {
   /**
    * Envia Enquete Nativa do WhatsApp (funciona em todas as contas, ideal para triagem e CSAT).
    */
-  async sendPoll(instanceName, number, name, values = [], selectableCount = 1) {
+  async sendPoll(instanceName, number, name, values = [], selectableCount = 1, overrideCfg = null) {
     if (!instanceName || !number || !name || !Array.isArray(values) || values.length < 2) {
       return null;
     }
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
-      const response = await this.client.post(`/message/sendPoll/${instanceName}`, {
+      const response = await httpClient.post(`/message/sendPoll/${instanceName}`, {
         number: cleanNumber,
         name,
         selectableCount,
@@ -115,13 +141,14 @@ class EvolutionClient {
   /**
    * Envia Localização Nativa (Pin clicável no Mapa do WhatsApp).
    */
-  async sendLocation(instanceName, number, { name, address, latitude, longitude }) {
+  async sendLocation(instanceName, number, { name, address, latitude, longitude }, overrideCfg = null) {
     if (!instanceName || !number || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
       return null;
     }
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
-      const response = await this.client.post(`/message/sendLocation/${instanceName}`, {
+      const response = await httpClient.post(`/message/sendLocation/${instanceName}`, {
         number: cleanNumber,
         name: name || 'Nossa localização',
         address: address || '',
@@ -138,12 +165,13 @@ class EvolutionClient {
   /**
    * Envia Cartão de Contato oficial (vCard) da empresa.
    */
-  async sendContactCard(instanceName, number, { fullName, phoneNumber, organization }) {
+  async sendContactCard(instanceName, number, { fullName, phoneNumber, organization }, overrideCfg = null) {
     if (!instanceName || !number || !phoneNumber) return null;
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const cleanCardPhone = this.cleanPhone(phoneNumber);
-      const response = await this.client.post(`/message/sendContact/${instanceName}`, {
+      const response = await httpClient.post(`/message/sendContact/${instanceName}`, {
         number: cleanNumber,
         contact: [
           {
@@ -164,10 +192,11 @@ class EvolutionClient {
   /**
    * Baixa mídia (áudio, foto ou PDF) em base64 da Evolution API quando o webhook não enviar inline.
    */
-  async getMediaBase64(instanceName, messageKey) {
+  async getMediaBase64(instanceName, messageKey, overrideCfg = null) {
     if (!instanceName || !messageKey?.id) return null;
     try {
-      const response = await this.client.post(`/chat/getBase64FromMediaMessage/${instanceName}`, {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(`/chat/getBase64FromMediaMessage/${instanceName}`, {
         message: { key: messageKey },
         convertToMp4: false
       });
@@ -192,11 +221,12 @@ class EvolutionClient {
     return 'image';
   }
 
-  async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null) {
+  async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null, overrideCfg = null) {
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const resolvedType = this.detectMediaType(mediaUrl, mediatype);
-      const response = await this.client.post(`/message/sendMedia/${instanceName}`, {
+      const response = await httpClient.post(`/message/sendMedia/${instanceName}`, {
         number: cleanNumber,
         mediatype: resolvedType,
         media: mediaUrl,
@@ -209,28 +239,15 @@ class EvolutionClient {
     }
   }
 
-  async sendVideoMessage(instanceName, number, videoUrl, caption = '') {
-    return this.sendMediaMessage(instanceName, number, videoUrl, caption, 'video');
-  }
-
-  getHttpClient(overrideCfg = null) {
-    if (!overrideCfg?.baseUrl && !overrideCfg?.apiKey) return this.client;
-    return axios.create({
-      baseURL: String(overrideCfg.baseUrl || evolutionApi.baseUrl).replace(/\/+$/, ''),
-      headers: {
-        apikey: overrideCfg.apiKey || evolutionApi.apiKey,
-        'Content-Type': 'application/json'
-      },
-      timeout: 8000
-    });
+  async sendVideoMessage(instanceName, number, videoUrl, caption = '', overrideCfg = null) {
+    return this.sendMediaMessage(instanceName, number, videoUrl, caption, 'video', overrideCfg);
   }
 
   async createInstance(instanceName, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.post('/instance/create', {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post('/instance/create', {
         instanceName,
-        token: overrideCfg?.apiKey || evolutionApi.apiKey,
         qrcode: true,
         integration: 'WHATSAPP-BAILEYS'
       });
@@ -243,12 +260,12 @@ class EvolutionClient {
 
   async connectInstance(instanceName, options = {}, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
+      const httpClient = this.getHttpClient(overrideCfg);
       const params = {};
       if (options?.number) {
         params.number = this.cleanPhone(options.number);
       }
-      const response = await http.get(`/instance/connect/${instanceName}`, { params });
+      const response = await httpClient.get(`/instance/connect/${instanceName}`, { params });
       return response.data;
     } catch (err) {
       logger.warn({ err: err.message, instanceName }, 'Erro ao conectar instância na Evolution API');
@@ -259,24 +276,35 @@ class EvolutionClient {
   async getConnectionState(instanceName, overrideCfg = null) {
     const start = Date.now();
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.get(`/instance/connectionState/${instanceName}`);
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.get(`/instance/connectionState/${instanceName}`);
       const state =
         response.data?.instance?.state ||
         response.data?.state ||
         'close';
       return {
         reachable: true,
+        authError: false,
         latencyMs: Date.now() - start,
         state: String(state).toLowerCase(),
         raw: response.data
       };
     } catch (err) {
       const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        return {
+          reachable: false,
+          authError: true,
+          latencyMs: Date.now() - start,
+          state: 'auth_error',
+          error: `Falha de autenticação na Evolution API (HTTP ${status}). Verifique EVOLUTION_API_KEY.`
+        };
+      }
       // 404 significa que a Evolution API está ONLINE, mas a instância ainda não foi criada
       if (status === 404 || status === 400) {
         return {
           reachable: true,
+          authError: false,
           latencyMs: Date.now() - start,
           state: 'not_found',
           raw: null
@@ -284,6 +312,7 @@ class EvolutionClient {
       }
       return {
         reachable: false,
+        authError: false,
         latencyMs: null,
         state: 'offline',
         error: err.message
@@ -293,8 +322,8 @@ class EvolutionClient {
 
   async fetchInstanceInfo(instanceName, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.get('/instance/fetchInstances', {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.get('/instance/fetchInstances', {
         params: { instanceName }
       });
       const list = Array.isArray(response.data) ? response.data : [];
@@ -319,8 +348,8 @@ class EvolutionClient {
 
   async logoutInstance(instanceName, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.delete(`/instance/logout/${instanceName}`);
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.delete(`/instance/logout/${instanceName}`);
       return response.data;
     } catch (err) {
       logger.warn({ err: err.message, instanceName }, 'Logout Evolution API retornou aviso');
@@ -330,8 +359,8 @@ class EvolutionClient {
 
   async restartInstance(instanceName, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.put(`/instance/restart/${instanceName}`);
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.put(`/instance/restart/${instanceName}`);
       return response.data;
     } catch {
       return null;
@@ -340,8 +369,8 @@ class EvolutionClient {
 
   async deleteInstance(instanceName, overrideCfg = null) {
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.delete(`/instance/delete/${instanceName}`);
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.delete(`/instance/delete/${instanceName}`);
       return response.data;
     } catch {
       return null;
@@ -351,15 +380,32 @@ class EvolutionClient {
   async setWebhook(instanceName, webhookUrl, overrideCfg = null) {
     if (!instanceName || !webhookUrl) return null;
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.post(`/webhook/set/${instanceName}`, {
-        webhook: {
-          enabled: true,
-          url: webhookUrl,
-          webhookByEvents: false,
-          webhookBase64: true,
-          events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE', 'QRCODE_UPDATED']
+      const httpClient = this.getHttpClient(overrideCfg);
+      const secret = String(process.env.NEOXY_WEBHOOK_SECRET || webhookSecret || '').trim();
+      const useSecret = Boolean(secret && secret !== 'neoxy-super-secret');
+
+      let finalUrl = String(webhookUrl).trim();
+      const headers = {};
+      if (useSecret) {
+        headers['x-webhook-secret'] = secret;
+        if (!/[?&]secret=/.test(finalUrl)) {
+          finalUrl += (finalUrl.includes('?') ? '&' : '?') + `secret=${encodeURIComponent(secret)}`;
         }
+      }
+
+      const webhookPayload = {
+        enabled: true,
+        url: finalUrl,
+        webhookByEvents: false,
+        webhookBase64: true,
+        events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE', 'QRCODE_UPDATED']
+      };
+      if (useSecret) {
+        webhookPayload.headers = headers;
+      }
+
+      const response = await httpClient.post(`/webhook/set/${instanceName}`, {
+        webhook: webhookPayload
       });
       return response.data;
     } catch (err) {
@@ -371,8 +417,8 @@ class EvolutionClient {
   async setInstanceSettings(instanceName, settings = {}, overrideCfg = null) {
     if (!instanceName) return null;
     try {
-      const http = this.getHttpClient(overrideCfg);
-      const response = await http.post(`/settings/set/${instanceName}`, {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(`/settings/set/${instanceName}`, {
         rejectCall: Boolean(settings.rejectCalls),
         msgCall: settings.rejectCalls ? 'No momento não recebemos chamadas por aqui, envie uma mensagem de texto ou áudio.' : '',
         groupsIgnore: settings.ignoreGroups !== false,
@@ -388,11 +434,12 @@ class EvolutionClient {
     }
   }
 
-  async fetchProfilePictureUrl(instanceName, number) {
+  async fetchProfilePictureUrl(instanceName, number, overrideCfg = null) {
     if (!instanceName || !number) return null;
     try {
+      const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
-      const response = await this.client.post(`/chat/fetchProfilePictureUrl/${instanceName}`, {
+      const response = await httpClient.post(`/chat/fetchProfilePictureUrl/${instanceName}`, {
         number: cleanNumber
       });
       return response.data?.profilePictureUrl || response.data?.picture || null;
@@ -401,10 +448,11 @@ class EvolutionClient {
     }
   }
 
-  async fetchContacts(instanceName) {
+  async fetchContacts(instanceName, overrideCfg = null) {
     if (!instanceName) return [];
     try {
-      const response = await this.client.post(`/chat/findContacts/${instanceName}`, {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(`/chat/findContacts/${instanceName}`, {
         where: {}
       });
       const raw = Array.isArray(response.data) ? response.data : [];

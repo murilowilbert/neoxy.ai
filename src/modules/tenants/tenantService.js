@@ -13,17 +13,122 @@ const BUSINESS_TYPE_PRESETS = {
   HYBRID: ['stock', 'services', 'appointments', 'documents', 'crm']
 };
 
+// Capacidades modulares do WhatsApp & IA controladas pelo Super Admin por estabelecimento
+const DEFAULT_WHATSAPP_CAPABILITIES = {
+  whatsappEnabled: true,
+  audioUnderstanding: true,
+  pdfReading: true,
+  visionPhotos: true,
+  antiBan: true,
+  quotedReplies: true,
+  reactions: true,
+  locationPin: true,
+  polls: true,
+  postServiceReview: true,
+  sentimentAlert: true,
+  quickReplies: true,
+  catalogMediaSend: true
+};
+
+const WHATSAPP_CAPABILITY_PRESETS = {
+  guri_services: {
+    whatsappEnabled: true,
+    audioUnderstanding: true,
+    pdfReading: false,
+    visionPhotos: true,
+    antiBan: true,
+    quotedReplies: true,
+    reactions: true,
+    locationPin: true,
+    polls: true,
+    postServiceReview: true,
+    sentimentAlert: true,
+    quickReplies: true,
+    catalogMediaSend: true
+  },
+  retail: {
+    whatsappEnabled: true,
+    audioUnderstanding: true,
+    pdfReading: true,
+    visionPhotos: true,
+    antiBan: true,
+    quotedReplies: true,
+    reactions: true,
+    locationPin: true,
+    polls: true,
+    postServiceReview: true,
+    sentimentAlert: true,
+    quickReplies: true,
+    catalogMediaSend: true
+  },
+  clinic: {
+    whatsappEnabled: true,
+    audioUnderstanding: true,
+    pdfReading: true,
+    visionPhotos: true,
+    antiBan: true,
+    quotedReplies: true,
+    reactions: true,
+    locationPin: true,
+    polls: true,
+    postServiceReview: true,
+    sentimentAlert: true,
+    quickReplies: true,
+    catalogMediaSend: true
+  },
+  full: { ...DEFAULT_WHATSAPP_CAPABILITIES },
+  minimal: {
+    whatsappEnabled: true,
+    audioUnderstanding: false,
+    pdfReading: false,
+    visionPhotos: false,
+    antiBan: true,
+    quotedReplies: false,
+    reactions: false,
+    locationPin: false,
+    polls: false,
+    postServiceReview: false,
+    sentimentAlert: false,
+    quickReplies: true,
+    catalogMediaSend: false
+  }
+};
+
+/**
+ * Remove chaves numéricas espúrias ("0", "1", ...) causadas por spread acidental de string JSON no frontend legado.
+ */
+function sanitizeSettingsObject(rawObj) {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
+    return {};
+  }
+  const clean = {};
+  for (const [k, v] of Object.entries(rawObj)) {
+    if (/^\d+$/.test(k)) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
+
+function getTenantWhatsAppCapabilities(tenant) {
+  const raw = tenant?.parsedSettings?.whatsappCapabilities || {};
+  const result = {};
+  for (const key of Object.keys(DEFAULT_WHATSAPP_CAPABILITIES)) {
+    result[key] = raw[key] === undefined ? DEFAULT_WHATSAPP_CAPABILITIES[key] : Boolean(raw[key]);
+  }
+  return result;
+}
+
 function parseTenantSettings(tenant) {
   if (!tenant) return null;
   let settings = {};
   if (typeof tenant.settings === 'string') {
     try {
-      settings = JSON.parse(tenant.settings);
+      settings = sanitizeSettingsObject(JSON.parse(tenant.settings));
     } catch (e) {
       logger.error({ err: e, tenantId: tenant.id }, 'Falha ao parsear settings do tenant');
     }
-  } else if (typeof tenant.settings === 'object') {
-    settings = tenant.settings;
+  } else if (tenant.settings && typeof tenant.settings === 'object') {
+    settings = sanitizeSettingsObject(tenant.settings);
   }
 
   let enabledModules = [];
@@ -90,7 +195,11 @@ async function getTenantByWhatsAppInstance(instanceName) {
 
   const session = await prisma.tenantWhatsAppSession.findUnique({
     where: { instanceName },
-    include: { tenant: true }
+    include: {
+      tenant: {
+        include: { whatsappAccounts: true }
+      }
+    }
   });
 
   if (!session || !session.tenant) return null;
@@ -113,7 +222,12 @@ async function upsertTenant({
   active = true,
   settings
 }) {
-  const settingsStr = typeof settings === 'string' ? settings : JSON.stringify(settings || {});
+  const settingsObj = typeof settings === 'string'
+    ? (() => {
+        try { return sanitizeSettingsObject(JSON.parse(settings)); } catch { return {}; }
+      })()
+    : sanitizeSettingsObject(settings || {});
+  const settingsStr = JSON.stringify(settingsObj);
   const modulesArray = Array.isArray(enabledModules)
     ? enabledModules
     : (BUSINESS_TYPE_PRESETS[businessType] || ['stock']);
@@ -150,10 +264,17 @@ async function updateTenantSettings(slug, partialSettings, metaUpdates = {}) {
   const current = await getTenantBySlug(slug);
   if (!current) throw new Error('Estabelecimento não encontrado');
 
-  const mergedSettings = {
-    ...current.parsedSettings,
-    ...partialSettings
-  };
+  const cleanPartial =
+    typeof partialSettings === 'string'
+      ? (() => {
+          try { return sanitizeSettingsObject(JSON.parse(partialSettings)); } catch { return {}; }
+        })()
+      : sanitizeSettingsObject(partialSettings || {});
+
+  const mergedSettings = sanitizeSettingsObject({
+    ...sanitizeSettingsObject(current.parsedSettings),
+    ...cleanPartial
+  });
 
   const updateData = {
     settings: JSON.stringify(mergedSettings)
@@ -181,6 +302,35 @@ async function updateTenantSettings(slug, partialSettings, metaUpdates = {}) {
   return parseTenantSettings(updated);
 }
 
+async function updateTenantWhatsAppCapabilities(slug, payload = {}) {
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) {
+    throw new Error('Estabelecimento não encontrado.');
+  }
+
+  let nextCaps;
+  if (payload.preset && WHATSAPP_CAPABILITY_PRESETS[payload.preset]) {
+    nextCaps = { ...WHATSAPP_CAPABILITY_PRESETS[payload.preset] };
+  } else {
+    const current = getTenantWhatsAppCapabilities(tenant);
+    nextCaps = { ...current };
+    for (const key of Object.keys(DEFAULT_WHATSAPP_CAPABILITIES)) {
+      if (typeof payload[key] === 'boolean') {
+        nextCaps[key] = payload[key];
+      }
+    }
+  }
+
+  const updated = await updateTenantSettings(slug, {
+    whatsappCapabilities: nextCaps
+  });
+
+  return {
+    tenant: updated,
+    whatsappCapabilities: getTenantWhatsAppCapabilities(updated)
+  };
+}
+
 async function listTenants() {
   const tenants = await prisma.tenant.findMany({
     include: {
@@ -201,18 +351,36 @@ async function listTenants() {
 }
 
 function invalidateTenantCache(tenantIdOrSlug) {
-  tenantCache.delete(`slug:${tenantIdOrSlug}`);
-  tenantCache.delete(`id:${tenantIdOrSlug}`);
+  if (!tenantIdOrSlug) return;
+  const target = String(tenantIdOrSlug);
+  tenantCache.delete(`slug:${target}`);
+  tenantCache.delete(`id:${target}`);
+  tenantCache.delete(`instance:${target}`);
+
+  // Invalida também entradas por instância associadas a este tenantId/slug
+  for (const [key, entry] of tenantCache.entries()) {
+    if (
+      key.startsWith('instance:') &&
+      (entry?.data?.id === target || entry?.data?.slug === target)
+    ) {
+      tenantCache.delete(key);
+    }
+  }
 }
 
 module.exports = {
   BUSINESS_TYPE_PRESETS,
+  DEFAULT_WHATSAPP_CAPABILITIES,
+  WHATSAPP_CAPABILITY_PRESETS,
+  sanitizeSettingsObject,
+  getTenantWhatsAppCapabilities,
   parseTenantSettings,
   getTenantBySlug,
   getTenantById,
   getTenantByWhatsAppInstance,
   upsertTenant,
   updateTenantSettings,
+  updateTenantWhatsAppCapabilities,
   listTenants,
   invalidateTenantCache
 };

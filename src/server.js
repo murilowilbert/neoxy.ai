@@ -79,6 +79,18 @@ const publicLeadRateLimiter = createRateLimiter({
   message: 'Muitas solicitações enviadas em pouco tempo. Aguarde alguns minutos.'
 });
 
+const webhookRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 3000,
+  keyPrefix: 'wa-webhook',
+  message: 'Muitas requisições de webhook simultâneas.'
+});
+
+// Rota de Webhook Evolution API montada ANTES de /api/ rate limiter geral (nunca recebe 429 sob carga multi-tenant)
+app.post('/api/webhooks/whatsapp', webhookRateLimiter, (req, res) => {
+  webhookController.handleEvolutionWebhook(req, res);
+});
+
 app.use('/api/', apiRateLimiter);
 
 // =========================================================================
@@ -89,12 +101,9 @@ app.get('/health', (req, res) => {
     status: 'healthy',
     platform: 'Neoxy.ai SaaS Platform',
     version: '2.0.0',
+    redis: redisClient.isRedisReady() ? 'connected' : 'memory-fallback',
     timestamp: new Date().toISOString()
   });
-});
-
-app.post('/api/webhooks/whatsapp', (req, res) => {
-  webhookController.handleEvolutionWebhook(req, res);
 });
 
 // =========================================================================
@@ -183,15 +192,26 @@ app.post('/api/tenants', requireAuth, requireSuperAdmin, async (req, res) => {
 app.put('/api/tenants/:slug/settings', requireAuth, requireTenantAccess, async (req, res) => {
   try {
     const { settings, name, segment, businessType, enabledModules, active } = req.body;
-    // Anti-Escalação de Privilégio: somente SUPER_ADMIN pode alterar módulos ativos ou desativar o tenant
+    // Anti-Escalação de Privilégio: somente SUPER_ADMIN pode alterar módulos ativos, whatsappCapabilities ou desativar o tenant
     const metaUpdates = { name, segment, businessType };
+    const safeSettings =
+      settings && typeof settings === 'object' && !Array.isArray(settings)
+        ? { ...settings }
+        : settings || {};
+
     if (req.user.role === 'SUPER_ADMIN') {
       metaUpdates.enabledModules = enabledModules;
       metaUpdates.active = active;
+    } else if (safeSettings && typeof safeSettings === 'object') {
+      delete safeSettings.whatsappCapabilities;
+      delete safeSettings.adminCapabilities;
+      delete safeSettings.agendaFeatures;
+      delete safeSettings._pilotSeeded;
     }
+
     const updated = await tenantService.updateTenantSettings(
       req.params.slug,
-      settings || {},
+      safeSettings,
       metaUpdates
     );
     res.json({ success: true, tenant: updated });
@@ -217,8 +237,26 @@ app.patch('/api/admin/tenants/:slug/modules', requireAuth, requireSuperAdmin, as
   }
 });
 
+app.patch('/api/admin/tenants/:slug/whatsapp-capabilities', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const result = await tenantService.updateTenantWhatsAppCapabilities(
+      req.params.slug,
+      req.body || {}
+    );
+    res.json({
+      success: true,
+      whatsappCapabilities: result.whatsappCapabilities,
+      tenant: result.tenant
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // Carrossel de Banners da Tela de Login/Cadastro (Público para leitura, Super Admin para edição)
+
 const prismaClient = require('./database/prisma');
+const redisClient = require('./database/redis');
 
 app.get('/api/public/auth-slides', async (req, res) => {
   try {
@@ -942,7 +980,7 @@ app.post('/api/tenants/:slug/catalog/import', requireAuth, requireTenantAccess, 
 // Botão "Atualizar Preços" (Puxa de provedor PDV / ERP / Planilha externa configurada)
 app.post('/api/tenants/:slug/catalog/sync-prices', requireAuth, requireTenantAccess, requireModule('stock'), async (req, res) => {
   try {
-    const currentSettings = req.tenant.settings || {};
+    const currentSettings = req.tenant.parsedSettings || {};
     const savedPdv = currentSettings.pdvSync || {};
     const providerUrl = req.body.providerUrl !== undefined ? req.body.providerUrl : savedPdv.providerUrl;
     const apiKey = req.body.apiKey !== undefined ? req.body.apiKey : savedPdv.apiKey;
@@ -1310,22 +1348,70 @@ app.post('/api/tenants/:slug/test-chat', requireAuth, requireTenantAccess, chatS
 });
 
 // =========================================================================
-// 7B. UPLOAD DE MÍDIAS (FOTOS ATÉ 5MB / VÍDEOS ATÉ 15MB)
+// 7B. UPLOAD DE MÍDIAS (FOTOS ATÉ 5MB EM POSTGRESQL MediaAsset / VÍDEOS ATÉ 15MB)
 // =========================================================================
 const isVercelRuntime = Boolean(process.env.VERCEL);
-const uploadsDir = isVercelRuntime
-  ? path.join('/tmp', 'neoxy-uploads')
-  : path.join(__dirname, '..', 'public', 'uploads');
+const uploadsDir =
+  process.env.UPLOADS_DIR ||
+  (isVercelRuntime
+    ? path.join('/tmp', 'neoxy-uploads')
+    : path.join(__dirname, '..', 'uploads'));
+const legacyUploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
+
+function setSafeUploadHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+}
+
+// Serve arquivos do disco ou do banco PostgreSQL (MediaAsset) garantindo 100% de persistência em redeploys
+app.get('/uploads/:filename', async (req, res, next) => {
+  try {
+    const filename = String(req.params.filename || '').trim();
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      return res.status(400).json({ success: false, error: 'Nome de arquivo inválido.' });
+    }
+
+    setSafeUploadHeaders(res);
+
+    const primaryPath = path.join(uploadsDir, filename);
+    if (fs.existsSync(primaryPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.sendFile(primaryPath);
+    }
+
+    const legacyPath = path.join(legacyUploadsDir, filename);
+    if (fs.existsSync(legacyPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.sendFile(legacyPath);
+    }
+
+    const asset = await prismaClient.mediaAsset.findUnique({ where: { filename } });
+    if (asset && asset.data) {
+      const etag = `"${asset.id}"`;
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+      res.setHeader('Content-Type', asset.mimeType || 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('ETag', etag);
+      return res.send(Buffer.from(asset.data));
+    }
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+});
+
 app.use(
   '/uploads',
   express.static(uploadsDir, {
     setHeaders: (res) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      setSafeUploadHeaders(res);
     }
   })
 );
@@ -1359,13 +1445,34 @@ app.post('/api/tenants/:slug/media/upload', requireAuth, requireTenantAccess, as
     // Extensão sempre derivada do MIME validado (nunca de fileName controlado pelo cliente)
     const safeFileName = `${req.tenant.slug}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${validated.ext}`;
 
-    fs.writeFileSync(path.join(uploadsDir, safeFileName), buffer);
+    // Imagens são gravadas diretamente no banco PostgreSQL (MediaAsset) para sobreviver a redeploys sem volume
+    if (!isVideo) {
+      await prismaClient.mediaAsset.create({
+        data: {
+          tenantId: req.tenant.id,
+          filename: safeFileName,
+          mimeType: validated.mime,
+          sizeBytes: buffer.length,
+          data: buffer
+        }
+      });
+    }
+
+    try {
+      fs.writeFileSync(path.join(uploadsDir, safeFileName), buffer);
+    } catch {
+      // Cache em disco opcional para imagens já persistidas no banco
+      if (isVideo) {
+        throw new Error('Falha ao gravar arquivo de vídeo no servidor.');
+      }
+    }
 
     res.json({
       success: true,
       url: `/uploads/${safeFileName}`,
       mediaType: validated.mediaType,
-      sizeBytes: buffer.length
+      sizeBytes: buffer.length,
+      persistedInDatabase: !isVideo
     });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1468,10 +1575,37 @@ function startServer() {
 }
 
 if (require.main === module) {
+  let httpServer = null;
+  let shuttingDown = false;
+
+  const gracefulShutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'Sinal de desligamento recebido — drenando fila WhatsApp antes de encerrar...');
+    try {
+      if (httpServer) {
+        await new Promise((resolve) => httpServer.close(() => resolve()));
+      }
+      await messageQueueService.drainPendingQueues(12000);
+      await prismaClient.$disconnect().catch(() => {});
+      await redisClient.disconnect().catch(() => {});
+    } catch (err) {
+      logger.warn({ err: err?.message || err }, 'Aviso durante graceful shutdown');
+    } finally {
+      process.exit(0);
+    }
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
   ensureDatabaseReady()
     .then(() => {
       agendaService.startScheduler();
-      return startServer();
+      httpServer = startServer();
+      // Reconcilia sessões WhatsApp em background mantendo conexões vivas após redeploy
+      void whatsappSyncService.reconcileSessionsOnBoot().catch(() => {});
+      return httpServer;
     })
     .catch((err) => {
       logger.error({ err }, 'Falha ao inicializar banco de dados');

@@ -1,48 +1,27 @@
-# 🏢 Arquitetura Multi-Tenant — Neoxy.ai
+---
+title: Arquitetura Multi-Tenant & Persistência — Neoxy.ai
+tags: [arquitetura, multi-tenant, superadmin, persistencia, seguranca]
+updated: 2026-12-15
+---
 
-O Neoxy.ai foi projetado desde o primeiro dia para suportar múltiplos estabelecimentos comerciais com **isolamento absoluto de dados e comportamento elástico**.
+# 🏢 Arquitetura Multi-Tenant & Persistência — Neoxy.ai
 
-## 1. Modelo de Dados (`prisma/schema.prisma`)
-Cada loja é uma entidade `Tenant` no banco de dados. Todas as entidades filhas contêm obrigatoriamente `tenantId`:
-- `TenantWhatsAppSession`: Instância de conexão e número de WhatsApp da loja.
-- `ChatSession`: Estado da conversa com determinado cliente (`state: IDLE | AWAITING_TRIAGE_ANSWER | HUMAN_HANDOFF`).
-- `ChatMessage`: Mensagens trocadas no histórico, isoladas por `tenantId`.
-- `CatalogItem`: Estoque específico da loja (se armazenado no banco).
-- `MissedDemand`: Produtos que clientes pediram e a loja não tinha (para inteligência de reposição).
+O Neoxy.ai garante **isolamento absoluto por `tenantId`**, governança granular pelo **Console Super Admin** e **persistência completa entre redeploys** no Coolify (`useneo.tech`).
 
-## 2. A "Plasticidade" de Regras por Loja (`settings` JSON)
-Em vez de regras fixas no código, cada loja possui um campo `settings` que customiza seu ecossistema:
-```json
-{
-  "persona": {
-    "tone": "humano, vendedor experiente de balcão, prestativo",
-    "forbiddenWords": ["sistema", "robô", "planilha"],
-    "allowedDiscounts": false,
-    "discountHandoffMessage": "Sobre desconto à vista, vou pedir pro colega verificar!"
-  },
-  "businessHours": {
-    "timezone": "America/Sao_Paulo",
-    "schedule": {
-      "1": [{"start": "08:00", "end": "18:00"}],
-      "0": []
-    },
-    "exceptions": [
-      {"date": "2026-12-25", "type": "closed", "reason": "Natal"}
-    ]
-  },
-  "catalogSource": {
-    "type": "google_sheets_csv",
-    "url": "https://docs.google.com/...",
-    "mapping": {
-      "code": "Código",
-      "name": "Produto",
-      "price": "Preço de Venda"
-    }
-  }
-}
-```
+## 1. Modelo de Dados & Persistência Pós-Redeploy (`prisma/schema.prisma`)
+- **`Tenant`**: configuração isolada (`enabledModules`, `settings` JSON sanitizado contra chaves numéricas).
+- **`TenantWhatsAppSession`**: instância vinculada na Evolution API v2 (`neo-<slug>`). Como a Evolution roda em container dedicado com PostgreSQL + Redis, sessões conectadas permanecem ativas após redeploys da plataforma NEO.
+- **`MediaAsset`**: imagens enviadas via `/api/tenants/:slug/media/upload` são persistidas como `Bytes` diretamente no PostgreSQL e servidas em `/uploads/:filename` (com fallback em `/app/uploads`), garantindo que fotos de catálogo, serviços, avatares e LinkHub nunca se percam em redeploys efêmeros.
+- **`ChatSession` / `ChatMessage` / `CatalogItem` / `ServiceItem` / `Appointment` / `Client` / `LinkHubPage`**: todos indexados por `tenantId` no PostgreSQL externo.
+- **Bootstrap Idempotente (`src/database/bootstrap.js`):** usa a flag `_pilotSeeded` por tenant para nunca sobrescrever módulos desativados pelo Super Admin nem ressuscitar registros demo excluídos em redeploys futuros.
 
-## 3. Garantias de Isolamento
-1. A busca difusa no estoque roda em índices do Fuse.js separados por `tenantId`.
-2. As conversas e o histórico de mensagens são indexados por `(tenantId, customerPhone)`.
-3. Informações de preços, marcas e promoções de um cliente **nunca vazam** para outro estabelecimento.
+## 2. Governança Granular do Super Admin (`whatsappCapabilities`)
+Além de `enabledModules` e `agendaFeatures`, o Super Admin controla por empresa (`PATCH /api/admin/tenants/:slug/whatsapp-capabilities`) cada recurso do WhatsApp & IA:
+- `whatsappEnabled`, `audioUnderstanding`, `visionPhotos`, `pdfReading`, `antiBan`, `quotedReplies`, `reactions`, `locationPin`, `polls`, `postServiceReview`, `sentimentAlert`, `quickReplies`, `catalogMediaSend`.
+- Presets rápidos disponíveis: `guri_services` (foco inicial da Desentupidora Guri, sem leitura de PDF/contas até liberação), `retail`, `clinic`, `full`, `minimal`.
+- **Enforcement em 3 camadas (Anti-Escalação OWASP):** `PUT /api/tenants/:slug/settings` bloqueia alterações em `whatsappCapabilities` por usuários não-admin; `promptFactory.js` e `messageQueueService.js` aplicam `adminAllowed && tenantEnabled`; o painel `Ajustes da IA` exibe cadeado nos itens bloqueados.
+
+## 3. Cache & Invalidação em Tempo Real
+`tenantService.invalidateTenantCache()` limpa entradas por `slug:<slug>`, `id:<id>` e todas as chaves `instance:<instanceName>` associadas, garantindo que alterações em Kill Switch (`aiMasterEnabled`), Modo de Teste ou prompts tenham efeito imediato no webhook real.
+
+Ver também: [[Pipeline-Mensageria]] e [[Politica-Seguranca-OWASP]].

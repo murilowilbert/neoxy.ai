@@ -133,6 +133,41 @@ const OS_STAGES = [
 
 const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@clinica.com.br', '@empresa.com.br'];
 
+function getTenantSettingsObj(t: any): Record<string, any> {
+  if (!t) return {};
+  if (t.parsedSettings && typeof t.parsedSettings === 'object' && !Array.isArray(t.parsedSettings)) {
+    return t.parsedSettings;
+  }
+  if (typeof t.settings === 'string') {
+    try {
+      const parsed = JSON.parse(t.settings);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  if (t.settings && typeof t.settings === 'object' && !Array.isArray(t.settings)) {
+    return t.settings;
+  }
+  return {};
+}
+
+const ADMIN_WHATSAPP_CAPABILITY_ITEMS = [
+  { key: 'whatsappEnabled', label: 'WhatsApp IA Ativo', desc: 'Atendimento automático no chip' },
+  { key: 'audioUnderstanding', label: 'Áudio / Voz', desc: 'Transcrição e compreensão Gemini' },
+  { key: 'visionPhotos', label: 'Visão de Fotos', desc: 'Leitura de imagens enviadas' },
+  { key: 'pdfReading', label: 'Leitura PDF / PIX', desc: 'Boletos, NFs e comprovantes' },
+  { key: 'antiBan', label: 'Ritmo Anti-Ban', desc: 'Delays e throttle por minuto' },
+  { key: 'quotedReplies', label: 'Citação (Quote)', desc: 'Responde citando a mensagem' },
+  { key: 'reactions', label: 'Reações Emoji', desc: 'Joinha/coração automático' },
+  { key: 'locationPin', label: 'Pin Mapa & vCard', desc: 'Localização nativa e contato' },
+  { key: 'polls', label: 'Enquetes Nativas', desc: 'Triagem clicável no WhatsApp' },
+  { key: 'postServiceReview', label: 'Avaliação Pós-Venda', desc: 'Google Meu Negócio ou CSAT' },
+  { key: 'sentimentAlert', label: 'Alerta Sentimento', desc: 'Aviso vermelho p/ urgência' },
+  { key: 'quickReplies', label: 'Respostas Rápidas', desc: 'Gatilhos por palavras-chave' },
+  { key: 'catalogMediaSend', label: 'Mídia de Catálogo', desc: 'Envia fotos/vídeos {{COD}}' }
+] as const;
+
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   user,
   tenants,
@@ -167,6 +202,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   });
   const [contactPickerQuery, setContactPickerQuery] = useState('');
   const [savingAgendaAdminSlug, setSavingAgendaAdminSlug] = useState<string | null>(null);
+  const [savingWaCapsAdminSlug, setSavingWaCapsAdminSlug] = useState<string | null>(null);
   const [documents, setDocuments] = useState<any[]>([]);
   const [inboxSessions, setInboxSessions] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<TenantAnalytics | null>(null);
@@ -464,7 +500,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   useEffect(() => {
     if (selectedTenant) {
       loadTenantData(selectedTenant.slug);
-      const s = selectedTenant.settings || selectedTenant.parsedSettings || {};
+      const s = getTenantSettingsObj(selectedTenant);
       setAttendantName(s.persona?.attendantName || 'Atendente');
       setTone(s.persona?.tone || 'humanizado, prestativo e objetivo');
       setDeliveryPolicy(s.rules?.deliveryPolicy || '');
@@ -1377,7 +1413,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const currentSettings = selectedTenant.settings || {};
+      const currentSettings = getTenantSettingsObj(selectedTenant);
       const updatedSettings = {
         ...currentSettings,
         persona: {
@@ -1500,6 +1536,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       showToast(err.message || 'Erro ao atualizar funções da agenda.');
     } finally {
       setSavingAgendaAdminSlug(null);
+    }
+  }
+
+  async function handleUpdateAdminWhatsAppCaps(tenant: any, patch: Record<string, any>) {
+    setSavingWaCapsAdminSlug(tenant.slug);
+    try {
+      await apiFetch(`/api/admin/tenants/${tenant.slug}/whatsapp-capabilities`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch)
+      });
+      await onRefreshSession();
+      showToast(`Recursos do WhatsApp/IA atualizados para ${tenant.name}.`);
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao atualizar funções do WhatsApp.');
+    } finally {
+      setSavingWaCapsAdminSlug(null);
     }
   }
 
@@ -1636,7 +1688,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setBotFeatures(next);
     setSavingBotFeatures(true);
     try {
-      const currentSettings = selectedTenant.settings || selectedTenant.parsedSettings || {};
+      const currentSettings = getTenantSettingsObj(selectedTenant);
       const res = await apiFetch(`/api/tenants/${selectedTenant.slug}/settings`, {
         method: 'PUT',
         body: JSON.stringify({
@@ -5285,8 +5337,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         )}
 
         {/* SUB-ABA CONFIGURAÇÕES: AJUSTES DA IA (CONTROLES OPERACIONAIS, PERSONA, REGRAS E COMPORTAMENTO NO WHATSAPP) */}
-        {activeTab === 'ai_settings' && (
+        {activeTab === 'ai_settings' && (() => {
+          const adminCaps = getTenantSettingsObj(selectedTenant).whatsappCapabilities || {};
+          const whatsappAdminAllowed = adminCaps.whatsappEnabled !== false;
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up" data-testid="ai-settings-tab">
+            {!whatsappAdminAllowed && (
+              <div className="lg:col-span-12 p-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 flex items-center gap-3 text-xs text-amber-800 dark:text-amber-200">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  O atendimento automático por WhatsApp IA está temporariamente desativado pelo Administrador para esta conta. Solicite a liberação no Painel Admin.
+                </span>
+              </div>
+            )}
             {/* Coluna Esquerda (7 cols): Controles Operacionais (Kill Switch + Modo Teste) e Comportamento no WhatsApp */}
             <div className="lg:col-span-7 space-y-6">
               {/* Controles Operacionais da IA no WhatsApp (substitui o antigo card Chave API Gemini) */}
@@ -5632,6 +5695,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {[
                     {
                       key: 'audioUnderstandingEnabled' as const,
+                      capKey: 'audioUnderstanding',
                       demo: 'audioUnderstanding' as FeatureDemoId,
                       title: 'Compreensão de Áudio',
                       desc: 'Ouve e entende áudios (.ogg/.mp3) do WhatsApp via Gemini.',
@@ -5639,6 +5703,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'pdfReadingEnabled' as const,
+                      capKey: 'pdfReading',
                       demo: 'pdfReading' as FeatureDemoId,
                       title: 'Leitura de PDF & PIX',
                       desc: 'Lê boletos/comprovantes e registra em Documentos.',
@@ -5646,6 +5711,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'antiBanEnabled' as const,
+                      capKey: 'antiBan',
                       demo: 'antiBan' as FeatureDemoId,
                       title: 'Ritmo Humano Anti-Ban',
                       desc: 'Tempo proporcional de digitação, atraso de leitura e throttle.',
@@ -5653,6 +5719,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'quotedRepliesEnabled' as const,
+                      capKey: 'quotedReplies',
                       demo: 'quotedReplies' as FeatureDemoId,
                       title: 'Citação de Mensagens',
                       desc: 'Responde citando diretamente a mensagem enviada pelo cliente.',
@@ -5660,6 +5727,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'reactionsEnabled' as const,
+                      capKey: 'reactions',
                       demo: 'reactions' as FeatureDemoId,
                       title: 'Reações com Emoji',
                       desc: 'Reage com joinha ou coração ao receber comprovantes e confirmações.',
@@ -5667,6 +5735,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'locationPinEnabled' as const,
+                      capKey: 'locationPin',
                       demo: 'locationPin' as FeatureDemoId,
                       title: 'Pin no Mapa & vCard',
                       desc: 'Envia localização clicável e cartão de contato quando solicitado.',
@@ -5674,24 +5743,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'sentimentAlertEnabled' as const,
+                      capKey: 'sentimentAlert',
                       demo: 'sentimentAlert' as FeatureDemoId,
                       title: 'Alerta Vermelho de Sentimento',
                       desc: 'Detecta cliente irritado/urgente, pausa IA e alerta em vermelho.',
                       icon: AlertCircle
                     }
                   ].map((feat) => {
-                    const active = Boolean(botFeatures[feat.key]);
+                    const allowedByAdmin = adminCaps[feat.capKey] !== false;
+                    const active = allowedByAdmin && Boolean(botFeatures[feat.key]);
                     const Icon = feat.icon;
                     return (
                       <FeatureMotionTooltip key={feat.key} feature={feat.demo}>
-                        <div className="py-3.5 first:pt-1 last:pb-0 flex items-center justify-between gap-4">
+                        <div className={`py-3.5 first:pt-1 last:pb-0 flex items-center justify-between gap-4 ${!allowedByAdmin ? 'opacity-60' : ''}`}>
                           <div className="flex items-start gap-3 min-w-0">
                             <div className="w-8 h-8 rounded-lg bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-muted)] shrink-0 mt-0.5">
                               <Icon className="w-4 h-4" />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--nx-text)]">
-                                {feat.title}
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-[var(--nx-text)]">
+                                  {feat.title}
+                                </span>
+                                {!allowedByAdmin && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[9.5px] font-semibold text-[var(--nx-muted)]">
+                                    <Lock className="w-2.5 h-2.5" /> Desativado pelo Admin
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-[var(--nx-muted)] leading-relaxed mt-0.5">
                                 {feat.desc}
@@ -5703,8 +5781,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             role="checkbox"
                             aria-checked={active}
                             aria-label={feat.title}
-                            onClick={() => handleUpdateBotFeatures({ [feat.key]: !active })}
-                            className="nx-checkbox shrink-0"
+                            disabled={!allowedByAdmin}
+                            onClick={() => allowedByAdmin && handleUpdateBotFeatures({ [feat.key]: !active })}
+                            className="nx-checkbox shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                           </button>
@@ -5802,7 +5881,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
             </form>
           </div>
-        )}
+          );
+        })()}
 
         {/* ABA 10: CONSOLE SUPER ADMIN */}
         {activeTab === 'superadmin' && user.role === 'SUPER_ADMIN' && (
@@ -5826,6 +5906,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <th className="py-3 px-4">Serviços (services)</th>
                     <th className="py-3 px-4">Agenda (appointments)</th>
                     <th className="py-3 px-4">Contas (documents)</th>
+                    <th className="py-3 px-4">Links (web_links)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--nx-border)] text-xs">
@@ -5851,7 +5932,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[var(--nx-muted)]">{t.businessType}</td>
-                        {['stock', 'services', 'appointments', 'documents'].map((modKey) => {
+                        {['stock', 'services', 'appointments', 'documents', 'web_links'].map((modKey) => {
                           const active = mods.includes(modKey);
                           return (
                             <td key={modKey} className="py-3 px-4">
@@ -6030,6 +6111,105 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             </button>
                           ))}
                         </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Controle Granular de Funções do WhatsApp & IA por Empresa */}
+            <div className="pt-4 space-y-3" data-testid="superadmin-whatsapp-flags">
+              <div>
+                <h3 className="text-base font-bold text-[var(--nx-text)]">
+                  Funções Modulares do WhatsApp &amp; IA por Empresa
+                </h3>
+                <p className="text-xs text-[var(--nx-muted)]">
+                  Libere ou bloqueie individualmente cada capacidade do bot no WhatsApp para cada cliente (o que estiver OFF fica bloqueado no prompt, no servidor e nas configurações do cliente).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {tenants.map((t) => {
+                  const tSettings = getTenantSettingsObj(t);
+                  const wc = tSettings.whatsappCapabilities || {};
+                  const busyWa = savingWaCapsAdminSlug === t.slug;
+                  const activeCount = ADMIN_WHATSAPP_CAPABILITY_ITEMS.filter(
+                    (it) => wc[it.key] !== false
+                  ).length;
+
+                  return (
+                    <div
+                      key={`wa-caps-${t.id}`}
+                      className="nx-spotlight-card p-4 sm:p-5 space-y-3.5"
+                      data-testid={`superadmin-wa-card-${t.slug}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--nx-border)]">
+                        <div>
+                          <div className="text-sm font-bold text-[var(--nx-text)]">{t.name}</div>
+                          <div className="text-[11px] text-[var(--nx-muted)]">
+                            {activeCount} de {ADMIN_WHATSAPP_CAPABILITY_ITEMS.length} recursos WhatsApp liberados
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            { preset: 'guri_services', label: 'Desentupidora 24h' },
+                            { preset: 'retail', label: 'Varejo' },
+                            { preset: 'clinic', label: 'Clínica' },
+                            { preset: 'full', label: 'Completo' }
+                          ].map((p) => (
+                            <button
+                              key={p.preset}
+                              type="button"
+                              disabled={busyWa}
+                              onClick={() => handleUpdateAdminWhatsAppCaps(t, { preset: p.preset })}
+                              className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)] transition-colors"
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {ADMIN_WHATSAPP_CAPABILITY_ITEMS.map((item) => {
+                          const enabled = wc[item.key] !== false;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              disabled={busyWa}
+                              data-testid={`admin-wa-cap-${t.slug}-${item.key}`}
+                              onClick={() =>
+                                handleUpdateAdminWhatsAppCaps(t, { [item.key]: !enabled })
+                              }
+                              className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                                enabled
+                                  ? 'bg-[var(--nx-accent-bg)] border-[var(--nx-accent-border)]'
+                                  : 'bg-[var(--nx-bg)] border-[var(--nx-border)] opacity-75'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[var(--nx-text)] truncate">
+                                  {item.label}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--nx-muted)] truncate">
+                                  {item.desc}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                  enabled
+                                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-[var(--nx-surface-alt)] text-[var(--nx-subtle)]'
+                                }`}
+                              >
+                                {enabled ? 'ON' : 'OFF'}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   );

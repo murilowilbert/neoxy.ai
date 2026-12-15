@@ -2,6 +2,7 @@
  * Dynamic Prompt Factory para Neoxy.ai
  * Constrói o System Prompt e injeções contextuais dinamicamente para qualquer estabelecimento/tenant.
  */
+const tenantService = require('../tenants/tenantService');
 
 function calculateBusinessStatus(businessHoursConfig) {
   if (!businessHoursConfig) {
@@ -190,10 +191,15 @@ class PromptFactory {
 
     const enabledModules = tenant.parsedModules || ['stock'];
     const botFeatures = settings.botFeatures || {};
-    const locationEnabled = botFeatures.locationPinEnabled !== false;
-    const reactionsEnabled = botFeatures.reactionsEnabled !== false;
-    const pdfEnabled = botFeatures.pdfReadingEnabled !== false;
-    const sentimentEnabled = botFeatures.sentimentAlertEnabled !== false;
+    const adminCaps = tenantService.getTenantWhatsAppCapabilities(tenant);
+
+    const locationEnabled = adminCaps.locationPin && botFeatures.locationPinEnabled !== false;
+    const reactionsEnabled = adminCaps.reactions && botFeatures.reactionsEnabled !== false;
+    const pdfEnabled = adminCaps.pdfReading && botFeatures.pdfReadingEnabled !== false;
+    const sentimentEnabled = adminCaps.sentimentAlert && botFeatures.sentimentAlertEnabled !== false;
+    const pollsEnabled = adminCaps.polls;
+    const reviewEnabled = adminCaps.postServiceReview;
+    const catalogMediaEnabled = adminCaps.catalogMediaSend;
     const reviewMode = botFeatures.reviewMode || (storeInfo.googleReviewUrl ? 'google_review' : 'poll_csat');
 
     let nicheSection = '';
@@ -205,11 +211,11 @@ class PromptFactory {
       if (selfBookingAllowed) {
         nicheSection += `\n# AGENDAMENTOS E SERVIÇOS (AUTOAGENDAMENTO ATIVO)\n- Este estabelecimento permite que o próprio cliente agende horários diretamente pelo WhatsApp.\n- Consulte sempre a seção de disponibilidade real da conversa antes de oferecer ou confirmar um horário.\n- Só grave o agendamento com a tag [BOOK_APPOINTMENT:{...}] após o cliente confirmar expressamente o serviço, dia e horário.\n`;
       } else {
-        nicheSection += `\n# SERVIÇOS E AGENDA GERENCIADA PELA EQUIPE\n- A agenda deste estabelecimento é organizada internamente pela equipe (NÃO faça autoagendamento nem prometa horários fechados por conta própria).\n- Se o cliente quiser marcar um serviço ou visita, entenda o problema, endereço e preferência de período, avise que a equipe vai encaixar na agenda e enviar a confirmação por aqui, e acione [HANDOFF].\n`;
+        nicheSection += `\n# SERVIÇOS E AGENDA GERENCIADA PELA EQUIPE\n- A agenda deste estabelecimento é organizada internamente pela equipe (NÃO faça autoagendamento nem prometa horários fechados por conta própria).\n- Antes de acionar [HANDOFF], colete sempre em conversa natural: (1) qual o problema/serviço, (2) endereço/bairro completo e (3) preferência de horário/urgência.\n- NÃO emita [HANDOFF] na primeira mensagem se o cliente ainda não informou o endereço ou local do atendimento — responda a dúvida/preço com simpatia, pergunte o endereço primeiro e só acione [HANDOFF] após ter os dados completos para a equipe confirmar a rota.\n`;
       }
     }
 
-    if (enabledModules.includes('documents') || pdfEnabled) {
+    if (pdfEnabled) {
       nicheSection += `\n# LEITURA INTELIGENTE DE PDF, COMPROVANTES PIX E BOLETOS\n- Você lê PDFs, boletos, comprovantes PIX, notas fiscais e orçamentos enviados pelo cliente.\n- Quando o cliente enviar um documento ou comprovante, confirme o recebimento citando o valor, data/vencimento ou pagador identificados, e inclua no final a tag oculta: [DOC_EXTRACT:{"docType":"PIX","title":"Comprovante PIX","amount":0,"dueDate":"","summary":"Resumo breve"}]. Use docType entre PIX, BOLETO, NF, COMPROVANTE ou ORCAMENTO.${reactionsEnabled ? ' Adicione também [REACT:👍] para confirmar o recebimento.' : ''}\n`;
     }
 
@@ -233,8 +239,7 @@ class PromptFactory {
     const exceptionsBlock = formatUpcomingExceptions(businessHours);
 
     const whatsappToolsSection = `# RECURSOS NATIVOS DE WHATSAPP (TAGS OCULTAS NO FINAL DA MENSAGEM)
-${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Nativa: Quando o cliente perguntar "onde fica", "endereço", "como chegar" ou "localização", informe o endereço e adicione [SEND_LOCATION] no final para enviar o pin clicável no mapa do WhatsApp.\n` : ''}${locationEnabled && storeInfo.phone ? `- Cartão de Contato: Se o cliente pedir o contato ou telefone para salvar, adicione [SEND_VCARD] no final.\n` : ''}${reactionsEnabled ? `- Reações: Quando fizer sentido (recebimento de comprovante, elogio ou confirmação), pode adicionar [REACT:👍] ou [REACT:❤️] no final.\n` : ''}- Enquetes Nativas: Para oferecer escolha rápida de até 4 opções (ex: triagem de categoria ou preferência de turno), você pode usar [POLL:Pergunta curta|Opção 1|Opção 2|Opção 3].
-- Avaliação Pós-Atendimento: Quando o cliente encerrar satisfeito ou agradecer após uma compra/atendimento resolvido, você pode incluir [SEND_REVIEW] para disparar ${
+${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Nativa: Quando o cliente perguntar "onde fica", "endereço", "como chegar" ou "localização", informe o endereço e adicione [SEND_LOCATION] no final para enviar o pin clicável no mapa do WhatsApp.\n` : ''}${locationEnabled && storeInfo.phone ? `- Cartão de Contato: Se o cliente pedir o contato ou telefone para salvar, adicione [SEND_VCARD] no final.\n` : ''}${reactionsEnabled ? `- Reações: Quando fizer sentido (recebimento de comprovante, elogio ou confirmação), pode adicionar [REACT:👍] ou [REACT:❤️] no final.\n` : ''}${pollsEnabled ? `- Enquetes Nativas: Para oferecer escolha rápida de até 4 opções (ex: triagem de categoria ou preferência de turno), você pode usar [POLL:Pergunta curta|Opção 1|Opção 2|Opção 3].\n` : ''}${reviewEnabled ? `- Avaliação Pós-Atendimento: Quando o cliente encerrar satisfeito ou agradecer após uma compra/atendimento resolvido, você pode incluir [SEND_REVIEW] para disparar ${
       reviewMode === 'google_review'
         ? storeInfo.googleReviewUrl
           ? 'o link oficial de avaliação no Google Meu Negócio'
@@ -242,8 +247,7 @@ ${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Na
         : reviewMode === 'both'
         ? 'a avaliação no Google Meu Negócio + enquete rápida'
         : 'uma enquete rápida de satisfação no WhatsApp'
-    }.
-${sentimentEnabled ? `- Termômetro de Sentimento (OBRIGATÓRIO EM TODA RESPOSTA): Sempre termine com UMA tag invisível indicando o humor atual do cliente: [SENTIMENT:POSITIVE], [SENTIMENT:NEUTRAL], [SENTIMENT:FRUSTRATED] ou [SENTIMENT:URGENT]. Se o cliente estiver irritado, reclamando de atraso/defeito, pedindo cancelamento ou relatando urgência crítica, use [SENTIMENT:FRUSTRATED] ou [SENTIMENT:URGENT], responda com empatia imediata e adicione [HANDOFF] para alertar a equipe humana.\n` : ''}`;
+    }.\n` : ''}${sentimentEnabled ? `- Termômetro de Sentimento (OBRIGATÓRIO EM TODA RESPOSTA): Sempre termine com UMA tag invisível indicando o humor atual do cliente: [SENTIMENT:POSITIVE], [SENTIMENT:NEUTRAL], [SENTIMENT:FRUSTRATED] ou [SENTIMENT:URGENT]. Se o cliente estiver irritado, reclamando de atraso/defeito ou pedindo cancelamento, use [SENTIMENT:FRUSTRATED], responda com empatia imediata e adicione [HANDOFF]. Em emergências operacionais onde a equipe ainda precisa do endereço/dados do local, use [SENTIMENT:URGENT] e só adicione [HANDOFF] após coletar o endereço.\n` : ''}`;
 
     const AMENITY_LABELS = {
       ownParking: 'Possui estacionamento próprio',
@@ -325,7 +329,7 @@ ${nicheSection}
 - Se o cliente pedir uma categoria ampla (ex: "material hidráulico") e só houver 1 ou 2 itens relacionados na lista abaixo, ofereça SOMENTE aqueles itens exatos e pergunte se procura algo mais específico.
 - Se um item possuir preço promocional ativo no contexto, destaque a oferta com clareza (ex: de R$ 159,90 por *R$ 135,90*).
 - Se o cliente perguntar por um produto ou serviço que NÃO está listado no contexto abaixo: Diga de forma simpática que no momento não encontrou esse item no catálogo cadastrado e que vai verificar com a equipe, acione [HANDOFF] e adicione no final da mensagem a tag oculta [MISSED_DEMAND:Nome curto do item procurado].
-- FOTOS DO CATÁLOGO: Sempre que recomendar um produto do contexto que tenha o código, insira a tag {{COD:codigo_do_produto}} no final do parágrafo desse item para disparar a foto real.
+${catalogMediaEnabled ? '- FOTOS DO CATÁLOGO: Sempre que recomendar um produto do contexto que tenha o código, insira a tag {{COD:codigo_do_produto}} no final do parágrafo desse item para disparar a foto real.\n' : '- FOTOS DO CATÁLOGO: Não emita códigos {{COD:...}} nesta conversa.\n'}
 
 # MÁQUINA DE ESTADOS E TRIAGEM
 - Se o cliente fizer uma pergunta genérica (ex: "tem parafuso?", "tem horário?"): Faça UMA pergunta curta de afunilamento para entender a necessidade, sem inventar itens fora da lista.
@@ -394,16 +398,20 @@ ${whatsappToolsSection}
       promoSection = `### PROMOÇÕES ATIVAS HOJE:\n${promoLines.join('\n')}\n\n`;
     }
 
+    const botFeatures = settings.botFeatures || {};
+    const adminCaps = tenantService.getTenantWhatsAppCapabilities(tenant);
+    const pdfAllowed = adminCaps.pdfReading && botFeatures.pdfReadingEnabled !== false;
+
     let mediaSection = '';
-    if (hasImages) {
+    if (hasImages && adminCaps.visionPhotos) {
       mediaSection += `### IMAGEM ENVIADA PELO CLIENTE:\n` +
-        `O cliente enviou foto(s). Reconheça a peça, produto ou comprovante com simpatia. Se for comprovante PIX/boleto, extraia os dados em [DOC_EXTRACT:{...}]. Se a foto for ambígua, peça detalhes adicionais cordialmente.\n\n`;
+        `O cliente enviou foto(s). Reconheça a peça, produto ou comprovante com simpatia. ${pdfAllowed ? 'Se for comprovante PIX/boleto, extraia os dados em [DOC_EXTRACT:{...}]. ' : ''}Se a foto for ambígua, peça detalhes adicionais cordialmente.\n\n`;
     }
-    if (hasAudio) {
+    if (hasAudio && adminCaps.audioUnderstanding && botFeatures.audioUnderstandingEnabled !== false) {
       mediaSection += `### ÁUDIO / MENSAGEM DE VOZ ENVIADA PELO CLIENTE:\n` +
         `O cliente enviou um áudio. Ouça atentamente o conteúdo falado e responda de forma direta e natural sem mencionar "transcrição" ou "áudio processado por IA".\n\n`;
     }
-    if (hasDocuments) {
+    if (hasDocuments && pdfAllowed) {
       mediaSection += `### DOCUMENTO / PDF ENVIADO PELO CLIENTE:\n` +
         `O cliente anexou um documento (PDF, boleto, comprovante PIX ou orçamento). Leia os campos principais (valor, vencimento, favorecido/descrição), confirme ao cliente com clareza e emita obrigatoriamente [DOC_EXTRACT:{"docType":"...","title":"...","amount":0,"dueDate":"...","summary":"..."}] e [REACT:👍].\n\n`;
     }

@@ -1,36 +1,37 @@
+---
+title: Pipeline de Mensageria — Neoxy.ai
+tags: [arquitetura, whatsapp, evolution, redis, ia, pipeline]
+updated: 2026-12-15
+---
+
 # ⚡ Pipeline de Mensageria — Neoxy.ai
 
-O pipeline foi desenhado para resolver dois problemas clássicos de bots de WhatsApp:
-1. **Rajadas de Mensagens Rápidas**: Clientes mandam "Oi" -> "tudo bem?" -> "tem parafuso 8mm?".
-2. **Duplicação de Respostas e Custo Excessivo**: Se cada mensagem disparar um LLM, o bot enviará 3 respostas truncadas e gastará 3x mais tokens.
+O pipeline foi projetado para operar com **alta concorrência multi-tenant**, resiliência contra quedas/redeploys e humanização real no WhatsApp via **Evolution API v2 (Baileys)** + **Redis** + **Gemini 2.5 Flash**.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Cliente as Cliente (WhatsApp)
-    participant Gateway as Evolution API
-    participant Queue as Neoxy MessageQueue (Debounce 4.5s)
-    participant Core as Neoxy Core (Tenant & Stock)
-    participant Gemini as Google Gemini 2.5 Flash
+    participant Gateway as Evolution API v2
+    participant Webhook as WebhookController (isento de 429)
+    participant Queue as MessageQueue (Debounce 4.5s + Locks)
+    participant Gemini as Gemini 2.5 Flash (Semáforo)
 
-    Cliente->>Gateway: "Olá"
-    Gateway->>Queue: Webhook Event (Mensagem 1)
-    Queue->>Queue: Inicia janela de debounce (4.5s)
-    Cliente->>Gateway: "Tem chuveiro lorenzetti?"
-    Gateway->>Queue: Webhook Event (Mensagem 2)
-    Queue->>Queue: Reinicia janela de debounce (4.5s)
+    Cliente->>Gateway: "Olá" / Áudio / Foto / PDF (@lid ou @s.whatsapp.net)
+    Gateway->>Webhook: POST /api/webhooks/whatsapp (x-webhook-secret / ?secret=)
+    Webhook->>Webhook: Resolve @lid (remoteJidAlt) + Deduplica key.id no Redis (300s)
+    Webhook->>Queue: Enfileira com debounce 4.5s por tenantId:customerPhone
     Note over Queue: Janela encerra sem novas mensagens
-    Queue->>Core: Payload Consolidado: "Olá\nTem chuveiro lorenzetti?"
-    Core->>Core: Busca estoque via Fuse.js
-    Core->>Gemini: Prompt Montado (Regras + Estoque + Histórico)
-    Gemini-->>Core: Resposta Humanizada + Tags
-    Core->>Gateway: Dispara presença "digitando..."
-    Core->>Gateway: Envia bolha 1 (ex: "Bom dia! Tudo bem?")
-    Core->>Gateway: Envia bolha 2 (ex: "Temos sim! O Maxi Ducha está por R$95,00...")
+    Queue->>Queue: Checa Super Admin whatsappCapabilities + Kill Switch + Modo Teste + Bloqueio
+    Queue->>Gemini: System Prompt + Estoque/Serviços + Contexto Agenda
+    Gemini-->>Queue: Resposta Humanizada (Humanizer) + Tags Ocultas
+    Queue->>Gateway: Anti-Ban Redis (readReceipts/typingIndicator + jitters) -> Bolhas
     Gateway-->>Cliente: Mensagens entregues no WhatsApp
 ```
 
-### Componentes Chave:
-- **`messageQueueService.js`**: Gerencia o timer por chave `tenantId:customerPhone`.
-- **`processingLocks`**: Trava atômica que impede que uma nova mensagem seja processada enquanto o Gemini ainda está gerando a anterior.
-- **Divisão em Bolhas**: Quebra as respostas da IA por parágrafos duplos (`\n\n`) e envia com intervalo de ~600ms, simulando a digitação de uma pessoa real.
+### Garantias de Produção e Escalabilidade
+- **Isenção do Rate Limiter Geral:** `POST /api/webhooks/whatsapp` é montado antes do `apiRateLimiter` (300 req/min) com limite dedicado de **3.000 req/min**, evitando HTTP `429` quando múltiplos tenants recebem mensagens pelo mesmo IP da Evolution API.
+- **Deduplicação e `@lid`:** `webhookController.js` resolve contatos modernos `@lid` via `remoteJidAlt`/`senderPn` e deduplica `instance:key.id` no Redis (`acquireDedup`, TTL 300s).
+- **QR Code & Webhook Evolution v2:** `evolutionClient.js` usa HTTP keep-alive, `setWebhook` envia `x-webhook-secret` + `?secret=`, e `whatsappSyncService.js` faz retry curto em `connectInstance`, **bloqueando geração de QR fake sandbox em produção** e executando `reconcileSessionsOnBoot()` após redeploys sem desconectar sessões ativas.
+- **Triagem de Serviços sem Autoagendamento (ex: [[Desentupidora Guri]]):** Quando `businessType === 'SERVICES'` e `clientSelfBooking === false`, o prompt e `messageQueueService.js` coletam **problema + endereço + preferência de horário** antes de pausar com `[HANDOFF]`, mantendo o alerta `URGENT` na Inbox.
+- **Graceful Shutdown (`SIGTERM` / `SIGINT`):** `server.js` chama `messageQueueService.drainPendingQueues()` para drenar mensagens no buffer de 4,5s antes de encerrar em redeploys no Coolify.

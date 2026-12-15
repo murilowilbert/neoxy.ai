@@ -48,6 +48,8 @@ export interface WhatsAppSyncStatus {
   gateway: {
     mode: 'evolution' | 'sandbox';
     reachable: boolean;
+    authError?: boolean;
+    error?: string | null;
     latencyMs: number | null;
     baseUrl: string;
     hasCustomCredentials: boolean;
@@ -275,6 +277,28 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
     }, 1000);
     return () => clearInterval(timer);
   }, [countdown > 0]);
+
+  // Auto-renova o QR Code quando a contagem zera no modo Evolution real
+  const autoRefreshedExpiredRef = React.useRef(false);
+  useEffect(() => {
+    if (countdown > 0) {
+      autoRefreshedExpiredRef.current = false;
+      return;
+    }
+    if (
+      countdown === 0 &&
+      !autoRefreshedExpiredRef.current &&
+      status &&
+      !status.isConnected &&
+      pairMode === 'qr' &&
+      status.status === 'QRCODE' &&
+      status.gateway?.mode === 'evolution' &&
+      !actionLoading
+    ) {
+      autoRefreshedExpiredRef.current = true;
+      handleStartSync('qr');
+    }
+  }, [countdown, status?.isConnected, status?.status, status?.gateway?.mode, pairMode, actionLoading]);
 
   // Polling automático a cada 3s enquanto aguarda leitura do QR / Pareamento
   useEffect(() => {
@@ -794,14 +818,31 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
 
                 {pairMode === 'qr' ? (
                   <div className="flex flex-col items-center text-center space-y-4">
+                    {status?.gateway && !status.gateway.reachable && status.gateway.error && (
+                      <div className="w-full p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-left space-y-1.5 text-xs text-rose-700 dark:text-rose-300">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          {status.gateway.authError
+                            ? 'Falha de autenticação na Evolution API'
+                            : 'Evolution API inacessível neste momento'}
+                        </div>
+                        <p className="text-[11px] leading-relaxed opacity-90">
+                          {status.gateway.error}
+                        </p>
+                        <p className="text-[10.5px] opacity-80">
+                          Gateway configurado: <code className="font-mono">{status.gateway.baseUrl}</code>
+                        </p>
+                      </div>
+                    )}
                     {status?.qr?.base64 ? (
                       <>
-                        <div className="relative p-3.5 rounded-2xl bg-white border-2 border-[var(--nx-volt-border)] shadow-lg">
+                        <div className="relative p-4 rounded-2xl bg-white border-2 border-[var(--nx-volt-border)] shadow-lg">
                           <img
                             src={status.qr.base64}
                             alt="QR Code de sincronização WhatsApp NEO"
                             data-testid="whatsapp-qr-image"
-                            className="w-56 h-56 sm:w-60 sm:h-60 object-contain rounded-lg"
+                            style={{ imageRendering: 'pixelated' }}
+                            className="w-60 h-60 sm:w-64 sm:h-64 object-contain rounded-lg"
                           />
                         </div>
 

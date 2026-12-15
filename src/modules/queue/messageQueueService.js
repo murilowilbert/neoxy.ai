@@ -1,9 +1,11 @@
 const { logger } = require('../../config');
 const prisma = require('../../database/prisma');
+const tenantService = require('../tenants/tenantService');
 const stockService = require('../stock/stockService');
 const aiService = require('../ai/aiService');
 const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
+const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const antiBanService = require('../whatsapp/antiBanService');
 const crmExtensions = require('../business/crmExtensionsService');
 const agendaService = require('../business/agendaService');
@@ -18,19 +20,27 @@ class MessageQueueService {
   getBotFeatures(tenant) {
     const raw = tenant?.parsedSettings?.botFeatures || {};
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+    const adminCaps = tenantService.getTenantWhatsAppCapabilities(tenant);
     return {
+      whatsappEnabled: adminCaps.whatsappEnabled,
       aiMasterEnabled: raw.aiMasterEnabled !== false,
       testModeEnabled: raw.testModeEnabled === true,
       testModePhone: String(raw.testModePhone || '').replace(/\D/g, ''),
       testModeContactName: String(raw.testModeContactName || '').trim(),
-      audioUnderstandingEnabled: raw.audioUnderstandingEnabled !== false,
-      pdfReadingEnabled: raw.pdfReadingEnabled !== false,
-      antiBanEnabled: raw.antiBanEnabled !== false,
-      quotedRepliesEnabled: raw.quotedRepliesEnabled !== false,
-      reactionsEnabled: raw.reactionsEnabled !== false,
-      locationPinEnabled: raw.locationPinEnabled !== false,
-      sentimentAlertEnabled: raw.sentimentAlertEnabled !== false,
-      reviewMode: raw.reviewMode || (storeInfo.googleReviewUrl ? 'google_review' : 'poll_csat')
+      audioUnderstandingEnabled: adminCaps.audioUnderstanding && raw.audioUnderstandingEnabled !== false,
+      pdfReadingEnabled: adminCaps.pdfReading && raw.pdfReadingEnabled !== false,
+      visionPhotosEnabled: adminCaps.visionPhotos,
+      antiBanEnabled: adminCaps.antiBan && raw.antiBanEnabled !== false,
+      quotedRepliesEnabled: adminCaps.quotedReplies && raw.quotedRepliesEnabled !== false,
+      reactionsEnabled: adminCaps.reactions && raw.reactionsEnabled !== false,
+      locationPinEnabled: adminCaps.locationPin && raw.locationPinEnabled !== false,
+      pollsEnabled: adminCaps.polls,
+      postServiceReviewEnabled: adminCaps.postServiceReview,
+      sentimentAlertEnabled: adminCaps.sentimentAlert && raw.sentimentAlertEnabled !== false,
+      quickRepliesEnabled: adminCaps.quickReplies,
+      catalogMediaSendEnabled: adminCaps.catalogMediaSend,
+      reviewMode: raw.reviewMode || (storeInfo.googleReviewUrl ? 'google_review' : 'poll_csat'),
+      adminCaps
     };
   }
 
@@ -145,6 +155,7 @@ class MessageQueueService {
   async dispatchReviewRequest(tenant, customerPhone, instanceName = null, overrideMode = null) {
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
     const features = this.getBotFeatures(tenant);
+    const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
     const mode = overrideMode || features.reviewMode;
     const googleUrl = String(storeInfo.googleReviewUrl || '').trim();
     const sentParts = [];
@@ -154,7 +165,7 @@ class MessageQueueService {
         `Obrigado pelo contato com *${tenant.name}*! Sua opinião faz toda a diferença para continuarmos melhorando.\n\n` +
         `Se puder deixar sua avaliação no nosso perfil do Google, leva menos de 15 segundos:\n${googleUrl}`;
       if (instanceName) {
-        await evolutionClient.sendTextMessage(instanceName, customerPhone, reviewText);
+        await evolutionClient.sendTextMessage(instanceName, customerPhone, reviewText, null, overrideCfg);
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -170,7 +181,7 @@ class MessageQueueService {
       const pollTitle = `Como você avalia seu atendimento na ${tenant.name}?`;
       const pollValues = ['⭐⭐⭐⭐⭐ Excelente', '⭐⭐⭐⭐ Muito bom', '⭐⭐⭐ Regular', '⭐ Precisa melhorar'];
       if (instanceName) {
-        await evolutionClient.sendPoll(instanceName, customerPhone, pollTitle, pollValues, 1);
+        await evolutionClient.sendPoll(instanceName, customerPhone, pollTitle, pollValues, 1, overrideCfg);
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -194,6 +205,7 @@ class MessageQueueService {
    */
   async dispatchLocationPin(tenant, customerPhone, instanceName = null) {
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+    const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
     const lat = Number(storeInfo.latitude);
     const lng = Number(storeInfo.longitude);
     const hasCoords =
@@ -209,7 +221,7 @@ class MessageQueueService {
           address: storeInfo.address || storeInfo.city || '',
           latitude: lat,
           longitude: lng
-        });
+        }, overrideCfg);
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -229,7 +241,7 @@ class MessageQueueService {
 
     if (fallbackText) {
       if (instanceName) {
-        await evolutionClient.sendTextMessage(instanceName, customerPhone, fallbackText);
+        await evolutionClient.sendTextMessage(instanceName, customerPhone, fallbackText, null, overrideCfg);
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -258,6 +270,7 @@ class MessageQueueService {
   }) {
     const features = this.getBotFeatures(tenant);
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+    const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
     const sideEffects = {
       documentSaved: null,
       reactionSent: null,
@@ -305,11 +318,11 @@ class MessageQueueService {
     }
 
     // 3. Reação com emoji na mensagem do cliente
-    const emoji = aiResult.reactionEmoji || (aiResult.docExtract ? '👍' : null);
+    const emoji = aiResult.reactionEmoji || (aiResult.docExtract && features.pdfReadingEnabled ? '👍' : null);
     if (emoji && features.reactionsEnabled) {
       sideEffects.reactionSent = emoji;
       if (instanceName && lastMessageKey?.id) {
-        await evolutionClient.sendReaction(instanceName, lastMessageKey, emoji);
+        await evolutionClient.sendReaction(instanceName, lastMessageKey, emoji, overrideCfg);
       }
     }
 
@@ -326,27 +339,28 @@ class MessageQueueService {
           fullName: tenant.name,
           phoneNumber: storeInfo.phone,
           organization: tenant.name
-        });
+        }, overrideCfg);
       }
       sideEffects.vcardSent = true;
     }
 
     // 6. Enquete Nativa do WhatsApp
-    if (aiResult.poll && aiResult.poll.name && Array.isArray(aiResult.poll.values) && aiResult.poll.values.length >= 2) {
+    if (features.pollsEnabled && aiResult.poll && aiResult.poll.name && Array.isArray(aiResult.poll.values) && aiResult.poll.values.length >= 2) {
       if (instanceName) {
         await evolutionClient.sendPoll(
           instanceName,
           customerPhone,
           aiResult.poll.name,
           aiResult.poll.values,
-          1
+          1,
+          overrideCfg
         );
       }
       sideEffects.pollSent = true;
     }
 
     // 7. Avaliação Pós-Atendimento (Google Meu Negócio ou Enquete CSAT)
-    if (aiResult.sendReview) {
+    if (aiResult.sendReview && features.postServiceReviewEnabled) {
       await this.dispatchReviewRequest(tenant, customerPhone, instanceName);
       sideEffects.reviewSent = true;
     }
@@ -365,12 +379,19 @@ class MessageQueueService {
         })
         .catch(() => {});
 
+      const agendaFeatures = agendaService.getAgendaFeatures(tenant);
+      const isTeamManagedServices =
+        tenant.businessType === 'SERVICES' && !agendaFeatures.clientSelfBooking;
+
       if (
         features.sentimentAlertEnabled &&
-        (aiResult.sentiment === 'URGENT' || aiResult.sentiment === 'FRUSTRATED')
+        (aiResult.sentiment === 'FRUSTRATED' ||
+          (aiResult.sentiment === 'URGENT' && !isTeamManagedServices))
       ) {
         sideEffects.sentimentAlertTriggered = true;
         aiResult.isHandoff = true;
+      } else if (features.sentimentAlertEnabled && aiResult.sentiment === 'URGENT') {
+        sideEffects.sentimentAlertTriggered = true;
       }
     }
 
@@ -418,6 +439,9 @@ class MessageQueueService {
     } = item;
 
     const features = this.getBotFeatures(tenant);
+    const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
+    const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
+    const activeImages = features.visionPhotosEnabled ? mediaItems : [];
     const activeAudios = features.audioUnderstandingEnabled ? audioItems : [];
     const activeDocs = features.pdfReadingEnabled ? documentItems : [];
     const consolidatedText = messages.join('\n').trim();
@@ -428,7 +452,7 @@ class MessageQueueService {
         ? `[Documento enviado: ${activeDocs[0]?.fileName || 'arquivo.pdf'}]`
         : activeAudios.length > 0
         ? '[Áudio enviado pelo cliente]'
-        : mediaItems.length > 0
+        : activeImages.length > 0
         ? '[Foto enviada pelo cliente]'
         : '[Mídia]');
 
@@ -437,7 +461,7 @@ class MessageQueueService {
         ? 'document'
         : activeAudios.length > 0
         ? 'audio'
-        : mediaItems.length > 0
+        : activeImages.length > 0
         ? 'image'
         : null;
 
@@ -462,6 +486,19 @@ class MessageQueueService {
             agendaCommand: agendaCmdResult
           };
         }
+      }
+
+      // 0.30 Módulo WhatsApp desativado pelo Super Admin para esta empresa
+      if (!features.whatsappEnabled) {
+        logger.info({ tenantId: tenant.id, customerPhone }, 'WhatsApp IA desativado pelo Super Admin para este estabelecimento.');
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: mediaSummaryLabel,
+          mediaType
+        });
+        return { text: '', isNoResponse: true, disabledByAdmin: true };
       }
 
       // 0.35 Chave Mestre Liga/Desliga da IA (Kill Switch)
@@ -527,14 +564,17 @@ class MessageQueueService {
         return;
       }
 
-      // 1.5 Anti-Ban: Atraso humano de leitura + dois riscos azuis
-      if (instanceName && lastMessageKey?.id && features.antiBanEnabled) {
-        const readDelay = antiBanService.computeReadDelayMs(tenant);
-        await antiBanService.sleep(readDelay);
+      // 1.5 Anti-Ban: Atraso humano de leitura + dois riscos azuis (respeitando preferência readReceipts)
+      if (instanceName && lastMessageKey?.id && syncPrefs.readReceipts !== false) {
+        if (features.antiBanEnabled) {
+          const readDelay = antiBanService.computeReadDelayMs(tenant);
+          await antiBanService.sleep(readDelay);
+        }
         await evolutionClient.markAsRead(
           instanceName,
           lastMessageKey.remoteJid || `${customerPhone}@s.whatsapp.net`,
-          lastMessageKey.id
+          lastMessageKey.id,
+          overrideCfg
         );
       }
 
@@ -570,7 +610,7 @@ class MessageQueueService {
       }
 
       // 3.5 Verifica Gatilhos Automáticos de Respostas Rápidas (Quick Replies)
-      if (consolidatedText && mediaItems.length === 0 && activeAudios.length === 0 && activeDocs.length === 0) {
+      if (features.quickRepliesEnabled && consolidatedText && activeImages.length === 0 && activeAudios.length === 0 && activeDocs.length === 0) {
         const autoReply = await crmExtensions.matchAutoQuickReply(
           tenant,
           consolidatedText,
@@ -580,13 +620,16 @@ class MessageQueueService {
           if (instanceName) {
             await antiBanService.enforceRateLimit(tenant);
             const typingMs = antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant);
-            await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs);
+            if (syncPrefs.typingIndicator !== false) {
+              await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs, overrideCfg);
+            }
             await antiBanService.sleep(typingMs);
             await evolutionClient.sendTextMessage(
               instanceName,
               customerPhone,
               autoReply.renderedText,
-              features.quotedRepliesEnabled ? lastMessageKey : null
+              features.quotedRepliesEnabled ? lastMessageKey : null,
+              overrideCfg
             );
           }
           if (autoReply.triggerHandoff) {
@@ -614,7 +657,7 @@ class MessageQueueService {
       if (consolidatedText) {
         stockContext = await stockService.searchProduct(tenant, consolidatedText);
         await this.trackMatchedDemands(tenant.id, stockContext);
-      } else if (mediaItems.length > 0 || activeAudios.length > 0) {
+      } else if (activeImages.length > 0 || activeAudios.length > 0) {
         stockContext = await stockService.searchProduct(tenant, 'a');
       }
       const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
@@ -626,7 +669,7 @@ class MessageQueueService {
           ? 'Analise este documento/comprovante PDF enviado pelo cliente, identifique tipo, valor e vencimento, confirme o recebimento e emita [DOC_EXTRACT].'
           : activeAudios.length > 0
           ? 'Ouça o áudio enviado pelo cliente e responda naturalmente à sua solicitação.'
-          : mediaItems.length > 0
+          : activeImages.length > 0
           ? 'Identifique o produto, problema ou comprovante mostrado nesta foto e verifique como podemos ajudar.'
           : '');
 
@@ -636,7 +679,7 @@ class MessageQueueService {
         customerText: fallbackPromptText,
         chatHistory: history,
         stockContext,
-        imageParts: mediaItems,
+        imageParts: activeImages,
         audioParts: activeAudios,
         documentParts: activeDocs,
         activePromotions,
@@ -656,13 +699,16 @@ class MessageQueueService {
           const bubble = bubbles[idx].trim();
           await antiBanService.enforceRateLimit(tenant);
           const typingMs = antiBanService.computeTypingDelayMs(bubble, tenant);
-          await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs);
+          if (syncPrefs.typingIndicator !== false) {
+            await evolutionClient.sendPresence(instanceName, customerPhone, 'composing', typingMs, overrideCfg);
+          }
           await antiBanService.sleep(typingMs);
           await evolutionClient.sendTextMessage(
             instanceName,
             customerPhone,
             bubble,
-            idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null
+            idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null,
+            overrideCfg
           );
           if (idx < bubbles.length - 1) {
             await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
@@ -671,11 +717,20 @@ class MessageQueueService {
       }
 
       // 7.1 Envia fotos/vídeos reais do catálogo quando a IA referenciar {{COD:...}}
-      const resolvedMedia = await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes);
+      const resolvedMedia = features.catalogMediaSendEnabled
+        ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes)
+        : [];
       if (resolvedMedia.length > 0 && instanceName) {
         for (const m of resolvedMedia) {
           await antiBanService.enforceRateLimit(tenant);
-          await evolutionClient.sendMediaMessage(instanceName, customerPhone, m.url, m.caption, m.mediaType);
+          await evolutionClient.sendMediaMessage(
+            instanceName,
+            customerPhone,
+            m.url,
+            m.caption,
+            m.mediaType,
+            overrideCfg
+          );
           await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
         }
       }
@@ -797,7 +852,9 @@ class MessageQueueService {
     const features = this.getBotFeatures(tenant);
 
     const rawImages = media ? (Array.isArray(media) ? media : [media]) : [];
-    const mediaItems = rawImages.map((m) => this.normalizeMediaPart(m, 'image/jpeg')).filter(Boolean);
+    const mediaItems = features.visionPhotosEnabled
+      ? rawImages.map((m) => this.normalizeMediaPart(m, 'image/jpeg')).filter(Boolean)
+      : [];
 
     const rawAudios = audio ? (Array.isArray(audio) ? audio : [audio]) : [];
     const audioItems = features.audioUnderstandingEnabled
@@ -855,6 +912,31 @@ class MessageQueueService {
           sampleMatchedStock: []
         };
       }
+    }
+
+    // Módulo WhatsApp desativado pelo Super Admin
+    if (!features.whatsappEnabled) {
+      await chatSessionService.appendMessage({
+        tenantId: tenant.id,
+        customerPhone,
+        role: 'user',
+        content: userLabel,
+        mediaType
+      });
+      return {
+        text: '',
+        replyText: '[Atendimento automático no WhatsApp desativado pelo Administrador para este estabelecimento.]',
+        isNoResponse: true,
+        isHandoff: false,
+        disabledByAdmin: true,
+        photoCodes: [],
+        resolvedMedia: [],
+        imageAnalyzed: false,
+        audioAnalyzed: false,
+        documentAnalyzed: false,
+        matchedStockCount: 0,
+        sampleMatchedStock: []
+      };
     }
 
     // Chave Mestre Liga/Desliga da IA (Kill Switch)
@@ -1002,7 +1084,7 @@ class MessageQueueService {
     }
 
     // Verifica gatilhos automáticos de respostas rápidas
-    if (text && mediaItems.length === 0 && audioItems.length === 0 && documentItems.length === 0) {
+    if (features.quickRepliesEnabled && text && mediaItems.length === 0 && audioItems.length === 0 && documentItems.length === 0) {
       const autoReply = await crmExtensions.matchAutoQuickReply(tenant, text, '');
       if (autoReply) {
         await chatSessionService.appendMessage({
@@ -1067,7 +1149,9 @@ class MessageQueueService {
       availabilityContext
     });
 
-    const resolvedMedia = await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes);
+    const resolvedMedia = features.catalogMediaSendEnabled
+      ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes)
+      : [];
 
     const sideEffects = await this.executeAiSideEffects({
       tenant,
@@ -1117,6 +1201,34 @@ class MessageQueueService {
       matchedStockCount: stockContext.length,
       sampleMatchedStock: stockContext.slice(0, 3)
     };
+  }
+
+  /**
+   * Drena buffers de debounce e aguarda travas ativas antes de desligar o servidor (Graceful Shutdown).
+   */
+  async drainPendingQueues(timeoutMs = 12000) {
+    const pendingKeys = Array.from(this.buffer.keys());
+    const flushPromises = [];
+    for (const key of pendingKeys) {
+      const item = this.buffer.get(key);
+      if (item?.timer) {
+        clearTimeout(item.timer);
+        item.timer = null;
+      }
+      flushPromises.push(this.processQueueItem(key).catch(() => {}));
+    }
+
+    if (flushPromises.length > 0) {
+      await Promise.race([
+        Promise.allSettled(flushPromises),
+        new Promise((r) => setTimeout(r, timeoutMs))
+      ]);
+    }
+
+    const start = Date.now();
+    while (this.processingLocks.size > 0 && Date.now() - start < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }
 }
 

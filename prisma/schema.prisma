@@ -65,6 +65,7 @@ model Tenant {
   demandTrackers   DemandTracker[]
   linkHubPage      LinkHubPage?
   linkHubEvents    LinkHubEvent[]
+  mediaAssets      MediaAsset[]
 }
 
 model TenantWhatsAppSession {
@@ -467,4 +468,17 @@ model LinkHubEvent {
   @@index([tenantId, createdAt])
   @@index([pageId, eventType, createdAt])
   @@index([pageId, blockId])
+}
+
+model MediaAsset {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  filename  String   @unique
+  mimeType  String
+  sizeBytes Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
 }

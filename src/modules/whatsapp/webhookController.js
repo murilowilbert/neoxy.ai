@@ -2,6 +2,7 @@ const tenantService = require('../tenants/tenantService');
 const messageQueueService = require('../queue/messageQueueService');
 const evolutionClient = require('./evolutionClient');
 const whatsappSyncService = require('./whatsappSyncService');
+const redis = require('../../database/redis');
 const { logger } = require('../../config');
 const { timingSafeEqualStr } = require('../../middleware/security');
 
@@ -9,6 +10,27 @@ function stripDataUrl(raw) {
   if (!raw) return null;
   const str = String(raw);
   return str.includes(',') ? str.split(',')[1] : str;
+}
+
+function cleanJidToDigits(jid) {
+  return String(jid || '')
+    .replace(/@(s\.whatsapp\.net|lid|c\.us|g\.us)$/i, '')
+    .replace(/[^0-9]/g, '');
+}
+
+/**
+ * Resolve telefone real tolerando contatos modernos @lid do WhatsApp (remoteJidAlt / senderPn).
+ */
+function resolveCustomerPhone(key = {}, data = {}) {
+  const remoteJid = String(key.remoteJid || '');
+  const altJid = String(key.remoteJidAlt || key.senderPn || data?.senderPn || data?.sender || '');
+
+  if (/@lid$/i.test(remoteJid) && altJid) {
+    const altDigits = cleanJidToDigits(altJid);
+    if (altDigits.length >= 10) return altDigits;
+  }
+
+  return cleanJidToDigits(remoteJid);
 }
 
 class WebhookController {
@@ -76,13 +98,14 @@ class WebhookController {
 
     // Processa novas mensagens recebidas
     if (evtUpper === 'MESSAGES_UPSERT' || evtUpper === 'MESSAGES.UPSERT') {
-      const messageData = data?.message || data;
+      const messageData = data?.message?.key ? data.message : data;
       if (!messageData) return;
 
       const key = messageData.key || {};
       const fromMe = key.fromMe;
       const remoteJid = key.remoteJid || '';
       const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
+      const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
 
       // Ignora mensagens enviadas pelo próprio bot, status e grupos (quando ignoreGroups ativo)
       if (
@@ -93,9 +116,16 @@ class WebhookController {
         return;
       }
 
-      const customerPhone = remoteJid
-        .replace(/@(s\.whatsapp\.net|lid|c\.us|g\.us)$/i, '')
-        .replace(/[^0-9]/g, '');
+      // Deduplicação idempotente por messageKey.id (evita respostas duplicadas em reconexões Baileys)
+      if (key.id) {
+        const isFirst = await redis.acquireDedup(`wa:dedup:${instance}:${key.id}`, 300);
+        if (!isFirst) {
+          logger.debug({ instance, messageId: key.id }, 'Webhook duplicado ignorado via dedup Redis');
+          return;
+        }
+      }
+
+      const customerPhone = resolveCustomerPhone(key, data);
       if (!customerPhone) return;
 
       const pushName = messageData.pushName || data?.pushName || null;
@@ -126,7 +156,7 @@ class WebhookController {
         let mimeType = messageContent.imageMessage.mimetype || 'image/jpeg';
 
         if (!rawBase64 && key.id) {
-          const fetched = await evolutionClient.getMediaBase64(instance, key);
+          const fetched = await evolutionClient.getMediaBase64(instance, key, overrideCfg);
           if (fetched?.base64) {
             rawBase64 = fetched.base64;
             if (fetched.mimeType) mimeType = fetched.mimeType;
@@ -149,7 +179,7 @@ class WebhookController {
         let mimeType = (messageContent.audioMessage.mimetype || 'audio/ogg').split(';')[0].trim();
 
         if (!rawBase64 && key.id) {
-          const fetched = await evolutionClient.getMediaBase64(instance, key);
+          const fetched = await evolutionClient.getMediaBase64(instance, key, overrideCfg);
           if (fetched?.base64) {
             rawBase64 = fetched.base64;
             if (fetched.mimeType) mimeType = String(fetched.mimeType).split(';')[0].trim();
@@ -173,7 +203,7 @@ class WebhookController {
         const fileName = messageContent.documentMessage.fileName || 'documento.pdf';
 
         if (!rawBase64 && key.id) {
-          const fetched = await evolutionClient.getMediaBase64(instance, key);
+          const fetched = await evolutionClient.getMediaBase64(instance, key, overrideCfg);
           if (fetched?.base64) {
             rawBase64 = fetched.base64;
             if (fetched.mimeType) mimeType = String(fetched.mimeType).split(';')[0].trim();
@@ -207,3 +237,4 @@ class WebhookController {
 }
 
 module.exports = new WebhookController();
+module.exports.resolveCustomerPhone = resolveCustomerPhone;
