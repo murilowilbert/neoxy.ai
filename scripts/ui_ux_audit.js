@@ -35,6 +35,7 @@ const TARGET_FILES = [
   'web/src/components/dashboard/WhatsAppInboxTab.tsx',
   'web/src/components/dashboard/WhatsAppContactsTab.tsx',
   'web/src/components/dashboard/AgendaViewTab.tsx',
+  'web/src/components/dashboard/BillingTab.tsx',
   'web/src/components/dashboard/ClientsTab.tsx',
   'web/src/components/dashboard/WebLinksTab.tsx',
   'web/src/components/dashboard/linkhub/PhoneMockupFrame.tsx',
@@ -80,9 +81,9 @@ const RULES = [
   },
   {
     id: 'P2-NATIVE-DATETIME-PICKER',
-    desc: 'Input nativo datetime-local / time do navegador (use CustomDatePicker + CustomTimePicker NEO)',
+    desc: 'Input nativo date / datetime-local / time do navegador (use CustomDatePicker + CustomTimePicker NEO)',
     skipComments: true,
-    pattern: /type\s*=\s*["'](datetime-local|time)["']/g
+    pattern: /type\s*=\s*["'](datetime-local|time|date)["']/g
   },
   {
     id: 'P2-LEGACY-MEDPET-COPY',

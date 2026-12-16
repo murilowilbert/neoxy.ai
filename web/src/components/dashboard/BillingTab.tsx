@@ -29,6 +29,9 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
+import { CustomDatePicker } from '../CustomDatePicker';
+import { CustomSelect } from '../CustomSelect';
+import { NumberField } from '../NumberField';
 import { ClientItem } from './ClientsTab';
 import { WhatsAppContactItem } from './WhatsAppContactsTab';
 import {
@@ -2206,47 +2209,43 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Valor + Vencimento + Status */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div className="nx-field !mb-0">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        placeholder=" "
-                        value={form.amount}
-                        data-testid="billing-amount-input"
-                        onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
-                      />
-                      <label>Valor (R$)</label>
-                    </div>
+                  {/* Valor + Vencimento + Status (Componentes Oficiais NEO 46px) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch">
+                    <NumberField
+                      label="Valor (R$)"
+                      value={form.amount}
+                      onChange={(val) => setForm((p) => ({ ...p, amount: val }))}
+                      step={1}
+                      min={0}
+                      className="!mb-0"
+                    />
 
-                    <div className="nx-field !mb-0">
-                      <input
-                        type="date"
-                        placeholder=" "
+                    <div
+                      data-testid="billing-duedate-picker"
+                      className="relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all"
+                    >
+                      <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
+                        Vencimento
+                      </span>
+                      <CustomDatePicker
+                        variant="embedded"
                         value={form.dueDate}
-                        data-testid="billing-duedate-input"
-                        onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
+                        onChange={(nextDate) => setForm((p) => ({ ...p, dueDate: nextDate }))}
+                        placeholder="Escolher data"
+                        ariaLabel="Data de vencimento"
                       />
-                      <label>Vencimento</label>
                     </div>
 
-                    <div className="nx-field !mb-0">
-                      <select
-                        value={form.status}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, status: e.target.value as BillingStatusKey }))
-                        }
-                      >
-                        {BILLING_STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.key} value={opt.key}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <label>Status</label>
-                    </div>
+                    <CustomSelect
+                      label="Status"
+                      className="!mb-0"
+                      value={form.status}
+                      onChange={(val) => setForm((p) => ({ ...p, status: val as BillingStatusKey }))}
+                      options={BILLING_STATUS_OPTIONS.map((opt) => ({
+                        value: opt.key,
+                        label: opt.label
+                      }))}
+                    />
                   </div>
 
                   <div className="nx-field !mb-0">
@@ -2260,17 +2259,39 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     <label>Título / Descrição (ex: NF-e 1245 · Mensalidade)</label>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 pt-1">
-                    <label className="inline-flex items-center gap-2 text-xs text-[var(--nx-muted)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={form.paused}
-                        onChange={(e) => setForm((p) => ({ ...p, paused: e.target.checked }))}
-                        className="rounded border-[var(--nx-border-strong)]"
-                      />
-                      <BellOff className="w-3.5 h-3.5 text-amber-500" />
-                      <span>Pausar aviso automático no vencimento</span>
-                    </label>
+                  {/* Checkbox NEO customizado para Pausa Automática */}
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={form.paused}
+                      data-testid="billing-pause-checkbox"
+                      onClick={() => setForm((p) => ({ ...p, paused: !p.paused }))}
+                      className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all active:scale-[0.99] ${
+                        form.paused
+                          ? 'border-[var(--nx-border-strong)] bg-[var(--nx-bg)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-surface)] hover:border-[var(--nx-border-strong)]'
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center shrink-0 transition-colors ${
+                          form.paused
+                            ? 'bg-[#0A0A0B] border-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:border-[#D4FF00] dark:text-[#0A0A0B]'
+                            : 'bg-[var(--nx-surface)] border-[var(--nx-border-strong)] text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" strokeWidth={2.75} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-text)]">
+                          <BellOff className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span>Pausar aviso automático no vencimento</span>
+                        </div>
+                        <div className="text-[11px] text-[var(--nx-muted)] mt-0.5">
+                          Quando ativado, o sistema não envia o lembrete automático às 09h pelo WhatsApp.
+                        </div>
+                      </div>
+                    </button>
                   </div>
 
                   <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[var(--nx-border)]">
