@@ -525,7 +525,7 @@ async function syncContactsFromWhatsApp(tenant) {
         create: {
           tenantId,
           phone: c.phone,
-          name: c.name || c.pushName || null,
+          name: c.name || null,
           pushName: c.pushName || null,
           avatarUrl,
           source: 'evolution_sync'
@@ -595,19 +595,21 @@ async function isPhoneAiBlocked(tenantId, phoneRaw) {
   return Boolean(contact);
 }
 
-async function touchContact(tenantId, phoneRaw, name = null) {
+async function touchContact(tenantId, phoneRaw, pushName = null) {
   const phone = normalizePhone(phoneRaw);
   if (!phone) return null;
+  const cleanPushName = pushName ? String(pushName).trim() : null;
+  // Atualiza somente pushName ao receber mensagem para nunca sobrescrever o nome salvo na agenda (name)
   return prisma.whatsAppContact.upsert({
     where: { tenantId_phone: { tenantId, phone } },
     update: {
       lastMessageAt: new Date(),
-      ...(name ? { name } : {})
+      ...(cleanPushName ? { pushName: cleanPushName } : {})
     },
     create: {
       tenantId,
       phone,
-      name: name || null,
+      pushName: cleanPushName,
       source: 'whatsapp',
       lastMessageAt: new Date()
     }

@@ -9,6 +9,7 @@ import {
   Users,
   Repeat,
   FileText,
+  Receipt,
   Settings,
   LayoutGrid,
   X,
@@ -207,8 +208,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
     { tab: 'clients', label: 'Clientes', icon: Building2 },
     ...(hasWebLinks ? [{ tab: 'web_links', label: 'Web · Links', icon: Globe }] : []),
     ...(hasStock || hasServices ? [{ tab: 'promotions', label: 'Promoções', icon: Tag }] : []),
-    ...(hasAppointments ? [{ tab: 'appointments', label: 'Agenda & OS', icon: Calendar }] : []),
-    ...(hasDocuments ? [{ tab: 'documents', label: 'Documentos', icon: FileText }] : [])
+    ...(hasAppointments ? [{ tab: 'appointments', label: 'Agenda', icon: Calendar }] : []),
+    ...(hasDocuments ? [{ tab: 'documents', label: 'Cobranças', icon: Receipt }] : [])
   ];
 
   const configTiles: SheetTile[] = [

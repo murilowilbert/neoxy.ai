@@ -9,6 +9,7 @@ const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const antiBanService = require('../whatsapp/antiBanService');
 const crmExtensions = require('../business/crmExtensionsService');
 const agendaService = require('../business/agendaService');
+const billingService = require('../business/billingService');
 
 class MessageQueueService {
   constructor() {
@@ -658,6 +659,30 @@ class MessageQueueService {
         }
       }
 
+      // 3.35 Intercepta consulta do cliente sobre cobranças/boletos em aberto (contato ou CPF/CNPJ)
+      if (consolidatedText && activeImages.length === 0 && activeDocs.length === 0) {
+        const billingInquiry = await billingService.tryHandleCustomerBillingInquiry({
+          tenant,
+          customerPhone,
+          pushName,
+          text: consolidatedText,
+          session,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg
+        });
+        if (billingInquiry?.handled) {
+          return {
+            text: billingInquiry.text,
+            isHandoff: false,
+            isNoResponse: false,
+            photoCodes: [],
+            billingInquiry
+          };
+        }
+      }
+
       // 3.5 Verifica Gatilhos Automáticos de Respostas Rápidas (Quick Replies)
       if (features.quickRepliesEnabled && consolidatedText && activeImages.length === 0 && activeAudios.length === 0 && activeDocs.length === 0) {
         const autoReply = await crmExtensions.matchAutoQuickReply(
@@ -1197,6 +1222,34 @@ class MessageQueueService {
           sentiment: 'NEUTRAL',
           imageAnalyzed: false,
           audioAnalyzed: audioItems.length > 0,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
+
+    // Intercepta consulta do cliente sobre cobranças/boletos em aberto (por contato ou CPF/CNPJ)
+    if (text && mediaItems.length === 0 && documentItems.length === 0) {
+      const billingInquiry = await billingService.tryHandleCustomerBillingInquiry({
+        tenant,
+        customerPhone,
+        text,
+        session,
+        instanceName: null
+      });
+      if (billingInquiry?.handled) {
+        return {
+          text: billingInquiry.text,
+          replyText: billingInquiry.text,
+          isNoResponse: false,
+          isHandoff: false,
+          billingInquiry,
+          photoCodes: [],
+          resolvedMedia: [],
+          sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: false,
           documentAnalyzed: false,
           matchedStockCount: 0,
           sampleMatchedStock: []

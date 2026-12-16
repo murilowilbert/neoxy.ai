@@ -146,8 +146,8 @@ async function fetchSafeAvatarDataUri(avatarUrl) {
 }
 
 /**
- * Gera um cartão PNG horizontal NEO Carbono/Volt para confirmar visualmente
- * o contato encontrado no WhatsApp antes de salvar na agenda.
+ * Gera um cartão PNG horizontal NEO Carbono/Volt (full-bleed, sem bordas arredondadas externas
+ * nem transparência PNG) para confirmar visualmente o contato encontrado no WhatsApp.
  */
 async function renderContactPreviewCard({
   name = 'Contato WhatsApp',
@@ -155,94 +155,87 @@ async function renderContactPreviewCard({
   avatarUrl = null,
   sourceLabel = 'CONTATO ENCONTRADO NO WHATSAPP'
 }) {
-  const width = 800;
-  const height = 420;
-  const outputWidth = 1600;
-  const outputHeight = 840;
-  const displayName = truncateText(name || 'Contato WhatsApp', 24);
+  const width = 680;
+  const height = 300;
+  const outputWidth = 1360;
+  const outputHeight = 600;
+  const displayName = truncateText(name || 'Contato WhatsApp', 23);
   const formattedPhone = formatPhoneBr(phone);
-  const badgeText = truncateText(sourceLabel || 'CONTATO ENCONTRADO NO WHATSAPP', 34).toUpperCase();
+  const badgeText = truncateText(sourceLabel || 'CONTATO ENCONTRADO NO WHATSAPP', 32).toUpperCase();
   const initials = escapeXml(getInitials(displayName));
 
   const nameFontSize =
-    displayName.length > 20 ? 32 : displayName.length > 15 ? 37 : 42;
+    displayName.length > 20 ? 28 : displayName.length > 15 ? 32 : 36;
 
   const [avatarDataUri, logos] = await Promise.all([
     fetchSafeAvatarDataUri(avatarUrl),
     Promise.resolve(loadBrandLogoDataUris())
   ]);
 
-  const badgeWidth = Math.min(430, Math.max(220, badgeText.length * 8.4 + 44));
+  const badgeWidth = Math.min(390, Math.max(200, badgeText.length * 7.8 + 40));
 
   const avatarMarkup = avatarDataUri
-    ? `<image href="${avatarDataUri}" x="60" y="124" width="172" height="172" preserveAspectRatio="xMidYMid slice" clip-path="url(#avatarClip)" image-rendering="optimizeQuality" />`
-    : `<circle cx="146" cy="210" r="86" fill="#101116" />
-       <text x="146" y="230" text-anchor="middle" font-family="IBM Plex Sans" font-weight="700" font-size="60" fill="#D4FF00">${initials}</text>`;
+    ? `<image href="${avatarDataUri}" x="50" y="82" width="136" height="136" preserveAspectRatio="xMidYMid slice" clip-path="url(#avatarClip)" image-rendering="optimizeQuality" />`
+    : `<circle cx="118" cy="150" r="68" fill="#101116" />
+       <text x="118" y="166" text-anchor="middle" font-family="IBM Plex Sans" font-weight="700" font-size="48" fill="#D4FF00">${initials}</text>`;
 
   const logoMarkup = logos.cube && logos.wordmark
     ? `<g filter="url(#neoWhite)" opacity="0.96">
-         <image href="${logos.cube}" x="634" y="40" width="30" height="30" preserveAspectRatio="xMidYMid meet" image-rendering="optimizeQuality" />
-         <image href="${logos.wordmark}" x="672" y="45" width="84" height="20" preserveAspectRatio="xMidYMid meet" image-rendering="optimizeQuality" />
+         <image href="${logos.cube}" x="540" y="24" width="24" height="24" preserveAspectRatio="xMidYMid meet" image-rendering="optimizeQuality" />
+         <image href="${logos.wordmark}" x="570" y="28" width="72" height="16" preserveAspectRatio="xMidYMid meet" image-rendering="optimizeQuality" />
        </g>`
-    : `<text x="756" y="62" text-anchor="end" font-family="IBM Plex Sans" font-weight="700" font-size="24" letter-spacing="3" fill="#F6F6F4">NEO</text>`;
+    : `<text x="646" y="42" text-anchor="end" font-family="IBM Plex Sans" font-weight="700" font-size="20" letter-spacing="3" fill="#F6F6F4">NEO</text>`;
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${width} ${height}" shape-rendering="geometricPrecision">
   <defs>
     <radialGradient id="voltGlowTop" cx="88%" cy="15%" r="55%">
-      <stop offset="0%" stop-color="#D4FF00" stop-opacity="0.07" />
+      <stop offset="0%" stop-color="#D4FF00" stop-opacity="0.08" />
       <stop offset="55%" stop-color="#D4FF00" stop-opacity="0.015" />
-      <stop offset="100%" stop-color="#050506" stop-opacity="0" />
+      <stop offset="100%" stop-color="#060608" stop-opacity="0" />
     </radialGradient>
     <radialGradient id="voltGlowAvatar" cx="18%" cy="50%" r="36%">
-      <stop offset="0%" stop-color="#D4FF00" stop-opacity="0.05" />
-      <stop offset="100%" stop-color="#050506" stop-opacity="0" />
+      <stop offset="0%" stop-color="#D4FF00" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#060608" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="cardSurface" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0B0C0E" />
-      <stop offset="100%" stop-color="#060608" />
+      <stop offset="0%" stop-color="#0C0D10" />
+      <stop offset="100%" stop-color="#050507" />
     </linearGradient>
-    <clipPath id="cardClip">
-      <rect x="14" y="14" width="772" height="392" rx="28" />
-    </clipPath>
     <clipPath id="avatarClip">
-      <circle cx="146" cy="210" r="86" />
+      <circle cx="118" cy="150" r="68" />
     </clipPath>
     <filter id="neoWhite">
       <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0" />
     </filter>
   </defs>
 
-  <rect width="${width}" height="${height}" fill="#050506" />
-  <rect x="14" y="14" width="772" height="392" rx="28" fill="url(#cardSurface)" stroke="#1B1C22" stroke-width="1.5" />
-
-  <g clip-path="url(#cardClip)">
-    <rect x="14" y="14" width="772" height="392" fill="url(#voltGlowTop)" />
-    <rect x="14" y="14" width="772" height="392" fill="url(#voltGlowAvatar)" />
-    <rect x="14" y="14" width="7" height="392" fill="#D4FF00" />
-  </g>
+  <rect x="0" y="0" width="${width}" height="${height}" fill="url(#cardSurface)" />
+  <rect x="0" y="0" width="${width}" height="${height}" fill="url(#voltGlowTop)" />
+  <rect x="0" y="0" width="${width}" height="${height}" fill="url(#voltGlowAvatar)" />
+  <rect x="0" y="0" width="6" height="${height}" fill="#D4FF00" />
 
   ${logoMarkup}
 
-  <circle cx="146" cy="210" r="93" fill="none" stroke="#D4FF00" stroke-width="2.5" stroke-opacity="0.88" />
-  <circle cx="146" cy="210" r="88.5" fill="none" stroke="#050506" stroke-width="4" />
+  <circle cx="118" cy="150" r="74" fill="none" stroke="#D4FF00" stroke-width="2.2" stroke-opacity="0.9" />
+  <circle cx="118" cy="150" r="70" fill="none" stroke="#060608" stroke-width="3.5" />
   ${avatarMarkup}
 
-  <rect x="272" y="104" width="${badgeWidth}" height="30" rx="15" fill="#D4FF00" fill-opacity="0.11" stroke="#D4FF00" stroke-opacity="0.34" stroke-width="1" />
-  <circle cx="290" cy="119" r="4" fill="#D4FF00" />
-  <text x="302" y="123.5" font-family="IBM Plex Sans" font-weight="600" font-size="11.5" letter-spacing="0.9" fill="#D4FF00">${escapeXml(badgeText)}</text>
+  <rect x="224" y="64" width="${badgeWidth}" height="26" rx="13" fill="#D4FF00" fill-opacity="0.12" stroke="#D4FF00" stroke-opacity="0.34" stroke-width="1" />
+  <circle cx="240" cy="77" r="3.5" fill="#D4FF00" />
+  <text x="251" y="81" font-family="IBM Plex Sans" font-weight="600" font-size="10.5" letter-spacing="0.8" fill="#D4FF00">${escapeXml(badgeText)}</text>
 
-  <text x="272" y="192" font-family="IBM Plex Sans" font-weight="700" font-size="${nameFontSize}" fill="#F6F6F4">${escapeXml(displayName)}</text>
+  <text x="224" y="138" font-family="IBM Plex Sans" font-weight="700" font-size="${nameFontSize}" fill="#F6F6F4">${escapeXml(displayName)}</text>
 
-  <g transform="translate(272, 218)">
-    <rect x="0" y="2" width="26" height="26" rx="8" fill="#D4FF00" fill-opacity="0.14" />
-    <path d="M9.5 8.5c.3-.5.8-.6 1.2-.3l1.3 1c.4.3.5.8.2 1.2l-.6.9c.5.9 1.3 1.7 2.2 2.2l.9-.6c.4-.3.9-.2 1.2.2l1 1.3c.3.4.2.9-.3 1.2l-1 .6c-.7.4-1.6.4-2.4 0-1.9-.9-3.6-2.6-4.5-4.5-.4-.8-.4-1.7 0-2.4l.8-.8z" fill="#D4FF00" />
-    <text x="38" y="24" font-family="IBM Plex Sans" font-weight="600" font-size="26" fill="#D4FF00">${escapeXml(formattedPhone)}</text>
+  <g transform="translate(224, 158)">
+    <rect x="0" y="2" width="24" height="24" rx="7" fill="#D4FF00" fill-opacity="0.14" />
+    <path d="M8.7 8c.3-.4.7-.5 1.1-.2l1.2.9c.3.3.4.7.2 1.1l-.5.8c.4.8 1.1 1.5 1.9 1.9l.8-.5c.4-.2.8-.1 1.1.2l.9 1.2c.3.4.2.8-.2 1.1l-.9.5c-.6.3-1.4.3-2.1 0-1.7-.8-3.1-2.2-3.9-3.9-.3-.7-.3-1.5 0-2.1l.4-.8z" fill="#D4FF00" />
+    <text x="34" y="21" font-family="IBM Plex Sans" font-weight="600" font-size="22" fill="#D4FF00">${escapeXml(formattedPhone)}</text>
   </g>
 
-  <line x1="272" y1="292" x2="754" y2="292" stroke="#1A1B21" stroke-width="1" />
-  <text x="272" y="320" font-family="IBM Plex Sans" font-weight="400" font-size="14" fill="#9A9CA6">Não é esse contato? Peça por áudio ou texto</text>
-  <text x="272" y="340" font-family="IBM Plex Sans" font-weight="400" font-size="14" fill="#9A9CA6">para deixar em branco.</text>
+  <line x1="224" y1="216" x2="646" y2="216" stroke="#1C1D24" stroke-width="1" />
+  <text x="224" y="242" font-family="IBM Plex Sans" font-weight="400" font-size="12.5" fill="#9A9CA6">Não é esse contato? Peça por áudio ou texto</text>
+  <text x="224" y="260" font-family="IBM Plex Sans" font-weight="400" font-size="12.5" fill="#9A9CA6">para deixar em branco.</text>
 </svg>`;
 
   const resvg = new Resvg(svg, {

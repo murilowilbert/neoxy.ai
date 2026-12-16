@@ -6,6 +6,7 @@ import {
   Scissors,
   Calendar,
   FileText,
+  Receipt,
   MessageSquare,
   Settings,
   Lock,
@@ -82,7 +83,8 @@ import {
 } from '../components/dashboard/WhatsAppSyncTab';
 import { DemandInsightsTab } from '../components/dashboard/DemandInsightsTab';
 import { AgendaViewTab, AgendaFeaturesConfig } from '../components/dashboard/AgendaViewTab';
-import { ClientsTab, ClientItem } from '../components/dashboard/ClientsTab';
+import { ClientsTab, ClientItem, ClientOpenRequest } from '../components/dashboard/ClientsTab';
+import { BillingTab } from '../components/dashboard/BillingTab';
 import { WebLinksTab } from '../components/dashboard/WebLinksTab';
 import { FeatureMotionTooltip, FeatureDemoId } from '../components/FeatureMotionTooltip';
 import { NumberField, CompactNumberInput } from '../components/NumberField';
@@ -396,15 +398,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncResult, setSyncResult] = useState<any | null>(null);
 
-  const [docModalOpen, setDocModalOpen] = useState(false);
-  const [newDoc, setNewDoc] = useState({
-    title: '',
-    docType: 'BOLETO',
-    customerName: '',
-    customerPhone: '',
-    amount: '',
-    dueDate: ''
-  });
+  const [clientOpenRequest, setClientOpenRequest] = useState<ClientOpenRequest | null>(null);
 
   // Configurações do Estabelecimento & IA
   const [attendantName, setAttendantName] = useState('');
@@ -1499,36 +1493,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       showToast(`Erro ao sincronizar preços: ${err.message}`);
     } finally {
       setSyncLoading(false);
-    }
-  }
-
-  async function handleAddDocument(e: React.FormEvent) {
-    e.preventDefault();
-    try {
-      await apiFetch(`/api/tenants/${selectedTenant.slug}/documents`, {
-        method: 'POST',
-        body: JSON.stringify(newDoc)
-      });
-      setNewDoc({ title: '', docType: 'BOLETO', customerName: '', customerPhone: '', amount: '', dueDate: '' });
-      setDocModalOpen(false);
-      showToast('Documento protocolado com sucesso.');
-      loadTenantData(selectedTenant.slug);
-    } catch (err: any) {
-      showToast(err.message);
-    }
-  }
-
-  async function handleToggleDocStatus(doc: any) {
-    const nextStatus = doc.status === 'PENDING' ? 'PAID_OR_PROCESSED' : 'PENDING';
-    try {
-      await apiFetch(`/api/tenants/${selectedTenant.slug}/documents`, {
-        method: 'POST',
-        body: JSON.stringify({ ...doc, status: nextStatus })
-      });
-      showToast(`Status alterado para ${nextStatus === 'PENDING' ? 'Pendente' : 'Processado'}.`);
-      loadTenantData(selectedTenant.slug);
-    } catch (err: any) {
-      showToast(err.message);
     }
   }
 
@@ -3160,19 +3124,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
 
-            {/* Módulos Operacionais (Agenda e Documentos — sem Retornos) */}
+            {/* Módulos Operacionais (Agenda e Cobranças) */}
             {[
               {
                 key: 'appointments',
-                label: 'Agenda & OS',
+                label: 'Agenda',
                 icon: Calendar,
                 count: appointments.length,
                 show: enabledModules.includes('appointments')
               },
               {
                 key: 'documents',
-                label: 'Documentos',
-                icon: FileText,
+                label: 'Cobranças',
+                icon: Receipt,
                 count: documents.length,
                 show: enabledModules.includes('documents')
               }
@@ -4434,6 +4398,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             tenantSlug={selectedTenant.slug}
             clients={clients}
             contacts={contacts}
+            documents={documents}
+            externalOpenRequest={clientOpenRequest}
+            onConsumeExternalOpen={() => setClientOpenRequest(null)}
             onRefresh={() => loadTenantData(selectedTenant.slug)}
             onNotify={(msg) => showToast(msg)}
           />
@@ -5080,130 +5047,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {/* ABA 7: RECEBIMENTO DE CONTAS & DOCUMENTOS */}
-        {activeTab === 'documents' && (
-          <div className="space-y-6 animate-fade-up">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">
-                  Recebimento de Contas, Boletos & Guias
-                </h2>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  Triagem de documentos financeiros enviados pelos clientes via WhatsApp.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDocModalOpen(true)}
-                className="nx-btn-primary h-11 sm:h-auto w-full sm:w-auto px-4 py-2 text-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Protocolar Documento
-              </button>
-            </div>
-
-            {/* Cards nativos no mobile (< md) para Documentos / Boletos */}
-            <div className="md:hidden space-y-2.5" data-testid="documents-mobile-list">
-              {documents.map((doc) => (
-                <div key={`mob-doc-${doc.id}`} className="nx-card-interactive p-4 !rounded-2xl space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[var(--nx-text)] truncate">{doc.title}</div>
-                      <div className="text-xs text-[var(--nx-muted)] mt-0.5 truncate">
-                        {doc.docType} · {doc.customerName}
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
-                        doc.status === 'PENDING'
-                          ? 'bg-[var(--nx-amber-bg)] text-[var(--nx-amber)]'
-                          : 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]'
-                      }`}
-                    >
-                      {doc.status === 'PENDING' ? 'Pendente' : 'Processado'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs tabular-data">
-                    <span className="font-bold text-[var(--nx-text)]">
-                      {doc.amount ? `R$ ${Number(doc.amount).toFixed(2)}` : 'Sem valor'}
-                    </span>
-                    <span className="text-[var(--nx-muted)]">Venc.: {doc.dueDate || '-'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDocStatus(doc)}
-                      className="flex-1 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)] active:scale-[0.98]"
-                    >
-                      Alternar status
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ type: 'document', item: doc })}
-                      aria-label={`Excluir ${doc.title}`}
-                      className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center shrink-0 active:scale-95"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden md:block nx-spotlight-card overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left border-collapse">
-                <thead>
-                  <tr className="bg-[var(--nx-surface-alt)] border-b border-[var(--nx-border)] text-xs font-semibold text-[var(--nx-muted)]">
-                    <th className="py-3 px-4">Documento</th>
-                    <th className="py-3 px-4">Tipo</th>
-                    <th className="py-3 px-4">Cliente</th>
-                    <th className="py-3 px-4">Valor</th>
-                    <th className="py-3 px-4">Vencimento</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Ação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--nx-border)] text-xs">
-                  {documents.map((doc) => (
-                    <tr key={doc.id} className="hover:bg-[var(--nx-bg)]">
-                      <td className="py-3 px-4 font-semibold text-[var(--nx-text)]">{doc.title}</td>
-                      <td className="py-3 px-4 text-[var(--nx-muted)]">{doc.docType}</td>
-                      <td className="py-3 px-4 text-[var(--nx-muted)]">{doc.customerName}</td>
-                      <td className="py-3 px-4 font-semibold text-[var(--nx-text)] tabular-data">
-                        {doc.amount ? `R$ ${Number(doc.amount).toFixed(2)}` : '-'}
-                      </td>
-                      <td className="py-3 px-4 tabular-data">{doc.dueDate || '-'}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                            doc.status === 'PENDING'
-                              ? 'bg-[var(--nx-amber-bg)] text-[var(--nx-amber)]'
-                              : 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)]'
-                          }`}
-                        >
-                          {doc.status === 'PENDING' ? 'Pendente' : 'Processado'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-2">
-                        <button
-                          onClick={() => handleToggleDocStatus(doc)}
-                          className="px-2.5 py-1 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-[11px] font-medium text-[var(--nx-text)]"
-                        >
-                          Alternar status
-                        </button>
-                        <button
-                          onClick={() => setDeleteTarget({ type: 'document', item: doc })}
-                          className="text-[var(--nx-subtle)] hover:text-[var(--nx-error)]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* ABA 7: COBRANÇAS (NOTAS FISCAIS, BOLETOS & AVISOS DE VENCIMENTO) */}
+        {activeTab === 'documents' && selectedTenant && (
+          <BillingTab
+            tenantSlug={selectedTenant.slug}
+            documents={documents}
+            clients={clients}
+            whatsappContacts={contacts}
+            onRefresh={() => loadTenantData(selectedTenant.slug)}
+            onRefreshClients={() => loadTenantData(selectedTenant.slug)}
+            onNotify={(msg) => showToast(msg)}
+            onOpenClient={(req) => {
+              setClientOpenRequest({ ...req, nonce: Date.now() });
+              setActiveTab('clients');
+            }}
+          />
         )}
 
         {/* ABA 8: INBOX AO VIVO ESTILO WHATSAPP WEB & PAUSA PARA HUMANO */}
@@ -5421,9 +5279,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     },
                     {
                       key: 'documents',
-                      title: 'Recebimento de Contas, Boletos & Guias',
-                      desc: 'Libera Documentos para triagem automática de guias, notas fiscais e comprovantes.',
-                      icon: FileText
+                      title: 'Cobranças, Notas Fiscais & Boletos',
+                      desc: 'Libera Cobranças para extração automática de NF/Boleto, exportação PDF e avisos no vencimento.',
+                      icon: Receipt
                     },
                     {
                       key: 'web_links',
@@ -5846,7 +5704,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       capKey: 'pdfReading',
                       demo: 'pdfReading' as FeatureDemoId,
                       title: 'Leitura de PDF & PIX',
-                      desc: 'Lê boletos/comprovantes e registra em Documentos.',
+                      desc: 'Lê boletos/comprovantes e registra em Cobranças.',
                       icon: FileText
                     },
                     {
@@ -7956,83 +7814,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <code>{`{"items":[{"sku":"SKU-01","nome":"Produto","preco":99.90,"estoque":10}]}`}</code>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* MODAL 6: NOVO DOCUMENTO / BOLETO                                    */}
-      {/* =================================================================== */}
-      {docModalOpen && (
-        <div
-          className="nx-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDocModalOpen(false);
-          }}
-        >
-          <div className="nx-modal-main p-6 max-w-md" role="dialog" aria-modal="true">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-[var(--nx-text)]">Protocolar Conta / Guia</h2>
-              <button
-                type="button"
-                onClick={() => setDocModalOpen(false)}
-                className="p-1.5 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleAddDocument} className="space-y-1">
-              <div className="nx-field">
-                <input
-                  type="text"
-                  placeholder=" "
-                  required
-                  value={newDoc.title}
-                  onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })}
-                />
-                <label>Título do documento</label>
-              </div>
-              <div className="nx-field">
-                <input
-                  type="text"
-                  placeholder=" "
-                  required
-                  value={newDoc.customerName}
-                  onChange={(e) => setNewDoc({ ...newDoc, customerName: e.target.value })}
-                />
-                <label>Nome do cliente</label>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <NumberField
-                  label="Valor (R$)"
-                  value={newDoc.amount}
-                  onChange={(val) => setNewDoc({ ...newDoc, amount: val })}
-                  step={1}
-                  min={0}
-                />
-                <div className="nx-field">
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={newDoc.dueDate}
-                    onChange={(e) => setNewDoc({ ...newDoc, dueDate: e.target.value })}
-                  />
-                  <label>Vencimento (DD/MM/AAAA)</label>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setDocModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-md"
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="nx-btn-primary px-4 py-2 text-xs">
-                  Registrar documento
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

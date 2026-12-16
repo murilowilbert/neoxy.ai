@@ -246,12 +246,38 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
   return { localAddress: cleanFull, city: '' };
 }
 
+function levenshteinDistance(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j += 1) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function tokenSimilarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen < 4) return 0;
+  const dist = levenshteinDistance(a, b);
+  return Math.max(0, 1 - dist / maxLen);
+}
+
 function scoreNameMatch(queryNorm, candidateStr) {
   const cNorm = normalizeText(candidateStr);
   if (!cNorm || !queryNorm || cNorm.length < 3 || queryNorm.length < 3) return 0;
   if (cNorm === queryNorm) return 100;
 
   const queryTokens = queryNorm.split(/\s+/).filter((t) => t.length >= 2);
+  const candidateTokens = cNorm.split(/\s+/).filter((t) => t.length >= 2);
   if (queryTokens.length === 0) return 0;
 
   const matched = queryTokens.filter((tok) => cNorm.includes(tok));
@@ -259,6 +285,28 @@ function scoreNameMatch(queryNorm, candidateStr) {
     if (queryTokens.length >= 2 || queryTokens[0].length >= 4) {
       return 75 + Math.min(15, queryTokens.length * 4);
     }
+  }
+
+  // Similaridade fuzzy entre tokens (tolera variações de transcrição de áudio, ex: "Líllian" vs "Lilian")
+  let fuzzyTotal = 0;
+  let fuzzyHits = 0;
+  for (const qt of queryTokens) {
+    if (qt.length < 4) {
+      if (candidateTokens.includes(qt)) fuzzyHits += 1;
+      continue;
+    }
+    let bestSim = 0;
+    for (const ct of candidateTokens) {
+      const sim = ct.includes(qt) || qt.includes(ct) ? 0.92 : tokenSimilarity(qt, ct);
+      if (sim > bestSim) bestSim = sim;
+    }
+    if (bestSim >= 0.76) {
+      fuzzyHits += 1;
+      fuzzyTotal += bestSim;
+    }
+  }
+  if (fuzzyHits === queryTokens.length && (queryTokens.length >= 2 || fuzzyTotal / Math.max(1, queryTokens.length) >= 0.8)) {
+    return Math.round(64 + Math.min(20, (fuzzyTotal / Math.max(1, queryTokens.length)) * 18));
   }
 
   // Prefixo só conta com fronteira de palavra completa (evita confundir nomes parecidos sem sobrenome igual)
@@ -348,7 +396,7 @@ async function resolveContactForAgendaDraft(
     logger.debug({ err: err?.message, tenantId }, 'Falha silenciosa ao buscar cliente em Client');
   }
 
-  // Nível 2: Contatos do WhatsApp (`WhatsAppContact`)
+  // Nível 2: Contatos do WhatsApp (`WhatsAppContact` — busca tanto no nome salvo `name` quanto no nome público `pushName`)
   try {
     const contacts = await prisma.whatsAppContact.findMany({
       where: { tenantId },
@@ -357,18 +405,40 @@ async function resolveContactForAgendaDraft(
         phone: true,
         name: true,
         pushName: true,
-        avatarUrl: true
+        avatarUrl: true,
+        pinned: true,
+        updatedAt: true
       }
     });
 
     let bestContact = null;
-    let bestScore = 0;
+    let bestScore = -1;
+    let bestSavedScore = -1;
+
     for (const ct of contacts) {
       const phoneDigits = normalizeDigits(ct.phone);
       if (phoneDigits.length < 8) continue;
-      const score = Math.max(scoreNameMatch(queryNorm, ct.name), scoreNameMatch(queryNorm, ct.pushName));
-      if (score > bestScore) {
+      const savedScore = scoreNameMatch(queryNorm, ct.name);
+      const pushScore = scoreNameMatch(queryNorm, ct.pushName);
+      const combinedScore =
+        ct.name && ct.pushName && ct.name !== ct.pushName
+          ? scoreNameMatch(queryNorm, `${ct.name} ${ct.pushName}`)
+          : 0;
+      const score = Math.max(savedScore, pushScore, combinedScore);
+      if (score < 60) continue;
+
+      const isBetter =
+        score > bestScore ||
+        (score === bestScore && savedScore > bestSavedScore) ||
+        (score === bestScore && savedScore === bestSavedScore && Boolean(ct.pinned) && !bestContact?.pinned) ||
+        (score === bestScore &&
+          savedScore === bestSavedScore &&
+          Boolean(ct.pinned) === Boolean(bestContact?.pinned) &&
+          new Date(ct.updatedAt || 0).getTime() > new Date(bestContact?.updatedAt || 0).getTime());
+
+      if (isBetter) {
         bestScore = score;
+        bestSavedScore = savedScore;
         bestContact = ct;
       }
     }

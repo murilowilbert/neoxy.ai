@@ -82,10 +82,10 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   isLive = false
 }) => {
   const [search, setSearch] = useState('');
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  // Todas as conversas iniciam minimizadas por padrão (somente sessões em `expandedIds` ficam abertas)
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Auto-scroll suave até a última mensagem sempre que novas mensagens chegam ao vivo
   const messageFingerprint = useMemo(
     () => sessions.map((s) => `${s.id}:${Array.isArray(s.messages) ? s.messages.length : 0}`).join('|'),
     [sessions]
@@ -93,20 +93,20 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   useEffect(() => {
     for (const s of sessions) {
-      if (collapsedIds[s.id]) continue;
+      if (!expandedIds[s.id]) continue;
       const el = scrollRefs.current[s.id];
       if (el) {
         el.scrollTop = el.scrollHeight;
       }
     }
-  }, [messageFingerprint, collapsedIds]);
+  }, [messageFingerprint, expandedIds]);
 
   // Ao abrir via "Ver conversa" em Oportunidades, expande automaticamente aquela conversa
   useEffect(() => {
     if (!highlightedPhone) return;
     const match = sessions.find((s) => s.customerPhone === highlightedPhone);
     if (match) {
-      setCollapsedIds((prev) => ({ ...prev, [match.id]: false }));
+      setExpandedIds((prev) => ({ ...prev, [match.id]: true }));
     }
   }, [highlightedPhone, sessions]);
 
@@ -130,25 +130,37 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
       });
   }, [sessions, search, highlightedPhone]);
 
+  const expandedSessions = useMemo(
+    () => sortedAndFiltered.filter((s) => Boolean(expandedIds[s.id])),
+    [sortedAndFiltered, expandedIds]
+  );
+
+  const minimizedSessions = useMemo(
+    () => sortedAndFiltered.filter((s) => !expandedIds[s.id]),
+    [sortedAndFiltered, expandedIds]
+  );
+
   const allCollapsed =
-    sortedAndFiltered.length > 0 &&
-    sortedAndFiltered.every((s) => Boolean(collapsedIds[s.id]));
+    sortedAndFiltered.length > 0 && expandedSessions.length === 0;
 
   function toggleOne(id: string) {
-    setCollapsedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
   function toggleAll() {
-    const nextVal = !allCollapsed;
+    if (expandedSessions.length > 0) {
+      setExpandedIds({});
+      return;
+    }
     const map: Record<string, boolean> = {};
     for (const s of sortedAndFiltered) {
-      map[s.id] = nextVal;
+      map[s.id] = true;
     }
-    setCollapsedIds(map);
+    setExpandedIds(map);
   }
 
   return (
-    <div className="space-y-4 animate-fade-up">
+    <div className="space-y-4 animate-fade-up" data-testid="whatsapp-inbox-tab">
       {/* Barra superior da Inbox */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -167,7 +179,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
             )}
           </div>
           <p className="text-xs text-[var(--nx-muted)]">
-            Acompanhe atendimentos no padrão visual do WhatsApp, minimize conversas ou assuma manualmente.
+            Todas iniciam minimizadas. Abra uma conversa para acompanhar em formato de celular ou assumir o atendimento.
           </p>
         </div>
 
@@ -226,186 +238,161 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
           Nenhuma conversa encontrada. Use o simulador na aba Resumo ou aguarde mensagens no WhatsApp.
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {sortedAndFiltered.map((session) => {
-            const isPaused = session.state === 'HUMAN_HANDOFF';
-            const isSentimentRed =
-              session.sentiment === 'URGENT' || session.sentiment === 'FRUSTRATED';
-            const isHighlighted = Boolean(
-              highlightedPhone && session.customerPhone === highlightedPhone
-            );
-            const isCollapsed = Boolean(collapsedIds[session.id]);
-            const displayName =
-              session.customerName || session.pushName || `Cliente +${session.customerPhone}`;
-            const msgs: any[] = Array.isArray(session.messages) ? session.messages : [];
-            const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        <div className="space-y-5">
+          {/* CONVERSAS ABERTAS EM FORMATO VERTICAL DE CELULAR */}
+          {expandedSessions.length > 0 && (
+            <div
+              className="flex flex-wrap gap-5 items-start"
+              data-testid="inbox-phone-grid"
+            >
+              {expandedSessions.map((session) => {
+                const isPaused = session.state === 'HUMAN_HANDOFF';
+                const isSentimentRed =
+                  session.sentiment === 'URGENT' || session.sentiment === 'FRUSTRATED';
+                const isHighlighted = Boolean(
+                  highlightedPhone && session.customerPhone === highlightedPhone
+                );
+                const displayName =
+                  session.customerName || session.pushName || `Cliente +${session.customerPhone}`;
+                const msgs: any[] = Array.isArray(session.messages) ? session.messages : [];
 
-            return (
-              <div
-                key={session.id}
-                className={`rounded-xl border overflow-hidden transition-shadow ${
-                  isSentimentRed
-                    ? 'border-[var(--nx-error)] ring-2 ring-[var(--nx-error)]/25'
-                    : isHighlighted
-                    ? 'border-[var(--nx-primary)] ring-2 ring-[var(--nx-primary-ring)]'
-                    : 'border-[var(--nx-border-strong)] shadow-sm'
-                }`}
-              >
-                {/* Cabeçalho Estilo WhatsApp Web (clicável para minimizar/expandir) */}
-                <div className="nx-wa-header px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleOne(session.id)}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left group"
-                    title={isCollapsed ? 'Expandir conversa' : 'Minimizar conversa'}
+                return (
+                  <div
+                    key={session.id}
+                    data-testid="inbox-phone-card"
+                    className={`w-full sm:w-[375px] max-w-full rounded-[28px] border-2 overflow-hidden flex flex-col bg-[var(--nx-surface)] transition-shadow ${
+                      isSentimentRed
+                        ? 'border-[var(--nx-error)] ring-2 ring-[var(--nx-error)]/25 shadow-lg'
+                        : isHighlighted
+                        ? 'border-[var(--nx-primary)] ring-2 ring-[var(--nx-primary-ring)] shadow-lg'
+                        : 'border-[var(--nx-border-strong)] shadow-md'
+                    }`}
                   >
-                    {/* Foto de Perfil do Contato do WhatsApp */}
-                    <div className="relative w-10 h-10 rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
-                      {session.avatarUrl ? (
-                        <img
-                          src={session.avatarUrl}
-                          alt={displayName}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-xs font-bold text-[#008069] dark:text-[#25D366]">
-                          {getInitials(displayName, session.customerPhone)}
-                        </span>
-                      )}
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full absolute bottom-0 right-0 ring-2 ring-white dark:ring-[#202C33] ${
-                          isSentimentRed
-                            ? 'bg-red-500'
-                            : isPaused
-                            ? 'bg-amber-500'
-                            : 'bg-[#25D366]'
-                        }`}
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-[var(--nx-text)] truncate">
-                          {displayName}
-                        </span>
-                        <span className="text-[11px] text-[var(--nx-muted)] tabular-data">
-                          +{session.customerPhone}
-                        </span>
-                        {isSentimentRed && (
-                          <span
-                            className="px-2 py-0.5 rounded bg-[var(--nx-error)] text-white text-[10px] font-bold"
-                            title={session.sentimentReason || undefined}
-                          >
-                            {session.sentiment === 'URGENT'
-                              ? 'Alerta Urgente'
-                              : 'Cliente Insatisfeito'}
-                          </span>
-                        )}
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-                            isPaused
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-[#25D366]/15 text-[#008069] dark:text-[#25D366]'
-                          }`}
+                    {/* Top Notch + Cabeçalho estilo Celular WhatsApp */}
+                    <div className="nx-wa-header px-3.5 pt-2.5 pb-2.5 border-b border-black/10 dark:border-white/10 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleOne(session.id)}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          title="Minimizar conversa"
                         >
-                          {isPaused ? 'Atendimento Humano' : 'IA Ativa'}
-                        </span>
+                          <div className="relative w-9 h-9 rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
+                            {session.avatarUrl ? (
+                              <img
+                                src={session.avatarUrl}
+                                alt={displayName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-[11px] font-bold text-[#008069] dark:text-[#25D366]">
+                                {getInitials(displayName, session.customerPhone)}
+                              </span>
+                            )}
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full absolute bottom-0 right-0 ring-2 ring-white dark:ring-[#202C33] ${
+                                isSentimentRed
+                                  ? 'bg-red-500'
+                                  : isPaused
+                                  ? 'bg-amber-500'
+                                  : 'bg-[#25D366]'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[13px] font-bold text-[var(--nx-text)] truncate">
+                                {displayName}
+                              </span>
+                              {isSentimentRed && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded bg-[var(--nx-error)] text-white text-[9px] font-bold shrink-0"
+                                  title={session.sentimentReason || undefined}
+                                >
+                                  {session.sentiment === 'URGENT' ? 'Urgente' : 'Alerta'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--nx-muted)] tabular-data truncate">
+                              <span>+{session.customerPhone}</span>
+                              <span>·</span>
+                              <span
+                                className={
+                                  isPaused
+                                    ? 'text-amber-600 dark:text-amber-300 font-semibold'
+                                    : 'text-[#008069] dark:text-[#25D366] font-semibold'
+                                }
+                              >
+                                {isPaused ? 'Humano' : 'IA Ativa'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleOne(session.id)}
+                          className="w-8 h-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center shrink-0 transition-colors"
+                          title="Minimizar conversa"
+                        >
+                          <ChevronUp className="w-4 h-4" />
+                        </button>
                       </div>
 
-                      {isCollapsed && lastMsg && (
-                        <div className="text-xs text-[var(--nx-muted)] truncate mt-0.5 max-w-2xl">
-                          <span className="font-medium">
-                            {lastMsg.role === 'user'
-                              ? 'Cliente: '
-                              : lastMsg.role === 'human_agent'
-                              ? 'Você: '
-                              : 'IA: '}
-                          </span>
-                          {lastMsg.content}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-
-                  {/* Ações Rápidas + Botão Minimizar/Expandir */}
-                  <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:shrink-0">
-                    {!isCollapsed && (
-                      <>
+                      {/* Ações compactas do aparelho */}
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onSendLocation(session.customerPhone)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-xs font-medium text-[var(--nx-text)] transition-colors"
-                          title="Enviar Pin de Localização clicável no mapa"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-[11px] font-medium text-[var(--nx-text)] transition-colors"
+                          title="Enviar Pin de Localização"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-[#25D366]" />
-                          Enviar Pin
+                          <MapPin className="w-3 h-3 text-[#008069] dark:text-[#25D366]" />
+                          Pin
                         </button>
                         <button
                           type="button"
                           onClick={() => onSendReview(session.customerPhone)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-xs font-medium text-[var(--nx-text)] transition-colors"
-                          title="Enviar link de avaliação Google Meu Negócio / Enquete"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-[11px] font-medium text-[var(--nx-text)] transition-colors"
+                          title="Enviar link de avaliação"
                         >
-                          <ThumbsUp className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          Pedir Avaliação
+                          <ThumbsUp className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                          Avaliar
                         </button>
-                      </>
-                    )}
+                        <button
+                          type="button"
+                          onClick={() => onToggleHandoff(session.customerPhone, !isPaused)}
+                          className={`ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                            isPaused
+                              ? 'bg-[#00A884] hover:bg-[#008F6F] text-white'
+                              : 'bg-[var(--nx-primary)] hover:bg-[var(--nx-primary-hover)] text-[var(--nx-primary-fg)]'
+                          }`}
+                        >
+                          {isPaused ? (
+                            <>
+                              <PlayCircle className="w-3 h-3" />
+                              Devolver IA
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3 h-3" />
+                              Assumir
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onToggleHandoff(session.customerPhone, !isPaused)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                        isPaused
-                          ? 'bg-[#00A884] hover:bg-[#008F6F] text-white'
-                          : 'bg-[var(--nx-primary)] hover:bg-[var(--nx-primary-hover)] text-[var(--nx-primary-fg)]'
-                      }`}
-                    >
-                      {isPaused ? (
-                        <>
-                          <PlayCircle className="w-3.5 h-3.5" />
-                          Devolver para IA
-                        </>
-                      ) : (
-                        <>
-                          <PauseCircle className="w-3.5 h-3.5" />
-                          Assumir conversa
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleOne(session.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
-                      title={isCollapsed ? 'Expandir conversa' : 'Minimizar conversa'}
-                    >
-                      {isCollapsed ? (
-                        <>
-                          <ChevronDown className="w-4 h-4" />
-                          <span className="hidden sm:inline">Abrir</span>
-                        </>
-                      ) : (
-                        <>
-                          <ChevronUp className="w-4 h-4" />
-                          <span className="hidden sm:inline">Minimizar</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Corpo da Conversa (oculto quando minimizado) */}
-                {!isCollapsed && (
-                  <>
+                    {/* Área Vertical de Mensagens (proporção de celular) */}
                     <div
                       ref={(el) => {
                         scrollRefs.current[session.id] = el;
                       }}
-                      className="nx-wa-canvas px-4 py-4 space-y-2.5 max-h-80 overflow-y-auto"
+                      className="nx-wa-canvas px-3 py-3 space-y-2 h-[400px] overflow-y-auto"
                     >
                       {msgs.length === 0 ? (
-                        <div className="text-center text-xs nx-wa-meta py-6">
+                        <div className="text-center text-xs nx-wa-meta py-10">
                           Nenhuma mensagem nesta conversa ainda.
                         </div>
                       ) : (
@@ -423,10 +410,10 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                               key={m.id}
                               className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}
                             >
-                              <div className={`${bubbleClass} px-3.5 py-2 max-w-[82%] text-[13px] leading-relaxed`}>
-                                <div className="flex items-center justify-between gap-3 mb-0.5">
+                              <div className={`${bubbleClass} px-3 py-1.5 max-w-[86%] text-[12.5px] leading-snug`}>
+                                <div className="flex items-center justify-between gap-2 mb-0.5">
                                   <span
-                                    className={`text-[10.5px] font-bold ${
+                                    className={`text-[10px] font-bold ${
                                       isUser
                                         ? 'text-[#008069] dark:text-[#25D366]'
                                         : isHuman
@@ -446,7 +433,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                                   {renderWhatsAppText(m.content)}
                                 </div>
 
-                                <div className="mt-1 flex items-center justify-end gap-1 text-[10px] nx-wa-meta tabular-data">
+                                <div className="mt-1 flex items-center justify-end gap-1 text-[9.5px] nx-wa-meta tabular-data">
                                   <span>{formatWaTime(m.createdAt)}</span>
                                   {!isUser && (
                                     <span
@@ -464,16 +451,16 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                       )}
                     </div>
 
-                    {/* Barra de Resposta Estilo WhatsApp + Atalhos Rápidos */}
-                    <div className="nx-wa-composer px-4 py-3 space-y-2">
+                    {/* Composer compacto do celular */}
+                    <div className="nx-wa-composer px-3 py-2.5 space-y-2 border-t border-black/10 dark:border-white/10">
                       {quickReplies.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
                           {quickReplies.slice(0, 6).map((qr) => (
                             <button
                               key={qr.id}
                               type="button"
                               onClick={() => onChangeDraft(session.customerPhone, qr.content)}
-                              className="px-2.5 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[#00A884] tabular-data text-[10.5px] text-[var(--nx-text)] transition-colors"
+                              className="px-2 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[#00A884] tabular-data text-[10px] text-[var(--nx-text)] shrink-0 transition-colors"
                               title={qr.title}
                             >
                               {qr.shortcut}
@@ -482,7 +469,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         </div>
                       )}
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <input
                           type="text"
                           value={inboxReplyDrafts[session.customerPhone] || ''}
@@ -493,25 +480,166 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                               onSendReply(session.customerPhone);
                             }
                           }}
-                          placeholder="Digite uma mensagem ou clique em um /atalho acima..."
-                          className="flex-1 px-4 py-2 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[#00A884]"
+                          placeholder="Mensagem..."
+                          className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[#00A884]"
                         />
                         <button
                           type="button"
                           disabled={sendingInboxPhone === session.customerPhone}
                           onClick={() => onSendReply(session.customerPhone)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00A884] hover:bg-[#008F6F] text-white text-xs font-semibold shrink-0 transition-colors disabled:opacity-60"
+                          aria-label="Enviar mensagem"
+                          className="w-9 h-9 rounded-full bg-[#00A884] hover:bg-[#008F6F] text-white flex items-center justify-center shrink-0 transition-colors disabled:opacity-60"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          Enviar
                         </button>
                       </div>
                     </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* CONVERSAS MINIMIZADAS (LISTA COMPACTA) */}
+          {minimizedSessions.length > 0 && (
+            <div className="space-y-2.5" data-testid="inbox-minimized-list">
+              {minimizedSessions.map((session) => {
+                const isPaused = session.state === 'HUMAN_HANDOFF';
+                const isSentimentRed =
+                  session.sentiment === 'URGENT' || session.sentiment === 'FRUSTRATED';
+                const isHighlighted = Boolean(
+                  highlightedPhone && session.customerPhone === highlightedPhone
+                );
+                const displayName =
+                  session.customerName || session.pushName || `Cliente +${session.customerPhone}`;
+                const msgs: any[] = Array.isArray(session.messages) ? session.messages : [];
+                const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+
+                return (
+                  <div
+                    key={session.id}
+                    data-testid="inbox-minimized-row"
+                    className={`rounded-xl border overflow-hidden transition-shadow ${
+                      isSentimentRed
+                        ? 'border-[var(--nx-error)] ring-1 ring-[var(--nx-error)]/25'
+                        : isHighlighted
+                        ? 'border-[var(--nx-primary)] ring-1 ring-[var(--nx-primary-ring)]'
+                        : 'border-[var(--nx-border-strong)] shadow-sm'
+                    }`}
+                  >
+                    <div className="nx-wa-header px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleOne(session.id)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left group"
+                        title="Abrir conversa"
+                      >
+                        <div className="relative w-10 h-10 rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
+                          {session.avatarUrl ? (
+                            <img
+                              src={session.avatarUrl}
+                              alt={displayName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-xs font-bold text-[#008069] dark:text-[#25D366]">
+                              {getInitials(displayName, session.customerPhone)}
+                            </span>
+                          )}
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full absolute bottom-0 right-0 ring-2 ring-white dark:ring-[#202C33] ${
+                              isSentimentRed
+                                ? 'bg-red-500'
+                                : isPaused
+                                ? 'bg-amber-500'
+                                : 'bg-[#25D366]'
+                            }`}
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-[var(--nx-text)] truncate">
+                              {displayName}
+                            </span>
+                            <span className="text-[11px] text-[var(--nx-muted)] tabular-data">
+                              +{session.customerPhone}
+                            </span>
+                            {isSentimentRed && (
+                              <span
+                                className="px-2 py-0.5 rounded bg-[var(--nx-error)] text-white text-[10px] font-bold"
+                                title={session.sentimentReason || undefined}
+                              >
+                                {session.sentiment === 'URGENT'
+                                  ? 'Alerta Urgente'
+                                  : 'Cliente Insatisfeito'}
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                isPaused
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : 'bg-[#25D366]/15 text-[#008069] dark:text-[#25D366]'
+                              }`}
+                            >
+                              {isPaused ? 'Atendimento Humano' : 'IA Ativa'}
+                            </span>
+                          </div>
+
+                          {lastMsg && (
+                            <div className="text-xs text-[var(--nx-muted)] truncate mt-0.5 max-w-2xl">
+                              <span className="font-medium">
+                                {lastMsg.role === 'user'
+                                  ? 'Cliente: '
+                                  : lastMsg.role === 'human_agent'
+                                  ? 'Você: '
+                                  : 'IA: '}
+                              </span>
+                              {lastMsg.content}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleHandoff(session.customerPhone, !isPaused)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                            isPaused
+                              ? 'bg-[#00A884] hover:bg-[#008F6F] text-white'
+                              : 'bg-[var(--nx-primary)] hover:bg-[var(--nx-primary-hover)] text-[var(--nx-primary-fg)]'
+                          }`}
+                        >
+                          {isPaused ? (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              Devolver para IA
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              Assumir conversa
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleOne(session.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+                          title="Abrir conversa"
+                        >
+                          <ChevronDown className="w-4 h-4" />
+                          <span className="hidden sm:inline">Abrir</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

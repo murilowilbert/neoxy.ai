@@ -543,10 +543,13 @@ class EvolutionClient {
         .map((c) => {
           const jid = String(c.remoteJid || c.id || '');
           const phone = jid.replace('@s.whatsapp.net', '').replace(/[^0-9]/g, '');
+          // Preserva separadamente o nome salvo na agenda (name) e o nome de perfil do usuário (pushName)
+          const savedName = c.name || c.savedName || c.verifiedName || null;
+          const profilePushName = c.pushName || c.notify || null;
           return {
             phone,
-            pushName: c.pushName || c.name || null,
-            name: c.name || c.pushName || null,
+            pushName: profilePushName,
+            name: savedName,
             avatarUrl: c.profilePicUrl || c.profilePictureUrl || c.imgUrl || null
           };
         })

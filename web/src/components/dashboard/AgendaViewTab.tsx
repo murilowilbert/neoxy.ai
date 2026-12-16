@@ -3,6 +3,8 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock,
   MapPin,
   Plus,
@@ -208,6 +210,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
   );
   const [selectedDayKey, setSelectedDayKey] = useState<string>(todayKey);
   const [calendarScope, setCalendarScope] = useState<'day' | 'upcoming'>('upcoming');
+  const [mobileCalendarExpanded, setMobileCalendarExpanded] = useState(false);
 
   const [sendingConfId, setSendingConfId] = useState<string | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
@@ -693,66 +696,213 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
       {/* VISÃO 1: CALENDÁRIO + TIMELINE DO DIA */}
       {viewMode === 'calendar' && (
         <div className="space-y-4">
-          {/* Mobile (< md): Faixa horizontal de dias deslizável */}
+          {/* Mobile (< md): Faixa horizontal de dias + botão Expandir para Calendário Mensal */}
           <div className="md:hidden space-y-2.5">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold text-[var(--nx-text)]">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-bold text-[var(--nx-text)] truncate">
                 {calendarScope === 'upcoming'
-                  ? `Todos os compromissos (${filteredAppointments.length})`
+                  ? `Compromissos (${filteredAppointments.length})`
                   : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
-                }
-                className="text-xs font-semibold text-[var(--nx-primary)]"
-              >
-                {calendarScope === 'upcoming' ? 'Filtrar por dia' : 'Ver todos'}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileCalendarExpanded((v) => !v)}
+                  data-testid="mobile-agenda-expand-btn"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[11px] font-semibold text-[var(--nx-text)] active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  <CalendarDays className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                  <span>{mobileCalendarExpanded ? 'Compactar' : 'Expandir mês'}</span>
+                  {mobileCalendarExpanded ? (
+                    <ChevronUp className="w-3 h-3 text-[var(--nx-muted)]" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 text-[var(--nx-muted)]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
+                  }
+                  className="text-xs font-semibold text-[var(--nx-primary)] whitespace-nowrap"
+                >
+                  {calendarScope === 'upcoming' ? 'Por dia' : 'Ver todos'}
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
-              {mobileDayStrip.map((d) => {
-                const dayAppts = byDayMap.get(d.key) || [];
-                const isSelected = calendarScope === 'day' && selectedDayKey === d.key;
-                const isToday = d.key === todayKey;
-                return (
-                  <button
-                    key={d.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDayKey(d.key);
-                      setCalendarScope('day');
-                    }}
-                    className={`min-w-[56px] min-h-[66px] px-2 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 shrink-0 transition-all active:scale-95 ${
-                      isSelected
-                        ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                        : isToday
-                        ? 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-primary)]'
-                        : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]'
-                    }`}
-                  >
-                    <span className="text-[10px] font-semibold uppercase opacity-75">
-                      {d.weekday}
-                    </span>
-                    <span className="text-base font-bold tabular-data leading-none">
-                      {d.dayNum}
-                    </span>
-                    <div className="flex items-center gap-0.5 h-2">
-                      {dayAppts.slice(0, 3).map((a) => (
-                        <span
-                          key={a.id}
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            getConfirmationMeta(a.confirmationStatus).dotClass
-                          }`}
-                        />
-                      ))}
+            {mobileCalendarExpanded ? (
+              <div
+                className="nx-spotlight-card p-3.5 !rounded-2xl space-y-3"
+                data-testid="mobile-agenda-month-grid"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-[var(--nx-text)]">
+                    {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
+                        setSelectedDayKey(todayKey);
+                        setCalendarScope('day');
+                      }}
+                      className="px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] active:scale-95"
+                    >
+                      Hoje
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMonthCursor(
+                          new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1)
+                        )
+                      }
+                      className="w-8 h-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                      aria-label="Mês anterior"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMonthCursor(
+                          new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1)
+                        )
+                      }
+                      className="w-8 h-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                      aria-label="Próximo mês"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-y-2 gap-x-1 text-center">
+                  {WEEKDAY_SHORT.map((wd) => (
+                    <div
+                      key={`mob-wd-${wd}`}
+                      className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--nx-subtle)] py-0.5"
+                    >
+                      {wd}
                     </div>
-                  </button>
-                );
-              })}
-            </div>
+                  ))}
+
+                  {monthCells.map((cell) => {
+                    const dayAppts = byDayMap.get(cell.key) || [];
+                    const isSelected = calendarScope === 'day' && selectedDayKey === cell.key;
+                    const isToday = cell.key === todayKey;
+                    const hasConfirmed = dayAppts.some(
+                      (a) => String(a.confirmationStatus || '').toUpperCase() === 'CONFIRMED'
+                    );
+                    const hasAwaiting = dayAppts.some(
+                      (a) => String(a.confirmationStatus || '').toUpperCase() === 'AWAITING_REPLY'
+                    );
+                    const hasDeclined = dayAppts.some(
+                      (a) => String(a.confirmationStatus || '').toUpperCase() === 'DECLINED'
+                    );
+
+                    const circleTone = isSelected
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] ring-2 ring-[var(--nx-primary)] font-bold shadow-sm'
+                      : dayAppts.length > 0 && cell.inMonth
+                      ? hasDeclined
+                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold'
+                        : hasAwaiting
+                        ? 'bg-amber-400/25 text-amber-800 dark:text-amber-300 font-bold'
+                        : hasConfirmed
+                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold'
+                        : 'bg-sky-500/18 text-sky-700 dark:text-sky-300 font-bold'
+                      : cell.inMonth
+                      ? isToday
+                        ? 'bg-[var(--nx-primary-soft)] text-[var(--nx-text)] border border-[var(--nx-primary)] font-bold'
+                        : 'bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                      : 'bg-transparent text-[var(--nx-subtle)] opacity-35';
+
+                    return (
+                      <button
+                        key={`mob-cell-${cell.key}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDayKey(cell.key);
+                          setCalendarScope('day');
+                          if (!cell.inMonth) {
+                            setMonthCursor(new Date(cell.date.getFullYear(), cell.date.getMonth(), 1));
+                          }
+                        }}
+                        className="flex flex-col items-center justify-center py-0.5 active:scale-95 transition-transform"
+                      >
+                        <span
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs tabular-data transition-colors relative ${circleTone}`}
+                        >
+                          {cell.date.getDate()}
+                          {dayAppts.length > 0 && !isSelected && (
+                            <span className="absolute -bottom-0.5 w-1.5 h-1.5 rounded-full bg-current opacity-85" />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 border-t border-[var(--nx-border)] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--nx-muted)]">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/70" /> Confirmado
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" /> Aguardando
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-sky-500/60" /> Pendente
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500/75" /> Cancelado
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+                {mobileDayStrip.map((d) => {
+                  const dayAppts = byDayMap.get(d.key) || [];
+                  const isSelected = calendarScope === 'day' && selectedDayKey === d.key;
+                  const isToday = d.key === todayKey;
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDayKey(d.key);
+                        setCalendarScope('day');
+                      }}
+                      className={`min-w-[56px] min-h-[66px] px-2 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 shrink-0 transition-all active:scale-95 ${
+                        isSelected
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                          : isToday
+                          ? 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-primary)]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                      }`}
+                    >
+                      <span className="text-[10px] font-semibold uppercase opacity-75">
+                        {d.weekday}
+                      </span>
+                      <span className="text-base font-bold tabular-data leading-none">
+                        {d.dayNum}
+                      </span>
+                      <div className="flex items-center gap-0.5 h-2">
+                        {dayAppts.slice(0, 3).map((a) => (
+                          <span
+                            key={a.id}
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              getConfirmationMeta(a.confirmationStatus).dotClass
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Grid Desktop (Calendário mensal à esquerda + Lista do dia à direita) */}

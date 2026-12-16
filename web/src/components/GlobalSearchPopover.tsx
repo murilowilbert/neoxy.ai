@@ -247,10 +247,10 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
     if (hasDocuments) {
       list.push({
         id: 'feat-documents',
-        title: 'Documentos, Boletos & PIX',
-        subtitle: 'Comprovantes, boletos e PDFs lidos automaticamente pela IA',
+        title: 'Cobranças, Notas Fiscais & Boletos',
+        subtitle: 'Emissão de cobranças com extração de NF/Boleto, avisos de vencimento e PDFs',
         group: 'Funções & Páginas',
-        keywords: 'documentos boletos pix comprovantes notas fiscais pdf financeiro',
+        keywords: 'cobrancas documentos boletos pix comprovantes notas fiscais xml pdf financeiro',
         tab: 'documents',
         icon: FileText
       });

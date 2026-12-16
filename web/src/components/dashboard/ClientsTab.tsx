@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BellOff,
   Building2,
   Check,
+  Download,
   Edit3,
+  FileText,
+  History,
   Loader2,
   Mail,
   MapPin,
   Phone,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
   Trash2,
@@ -16,7 +21,15 @@ import {
   User,
   X
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { apiDownloadBlob, apiFetch } from '../../lib/api';
+import { CustomSelect } from '../CustomSelect';
+import {
+  BillingItem,
+  formatDateBr,
+  formatMoneyBrl,
+  getBillingStatusMeta,
+  resolveBillingEffectiveStatus
+} from './BillingTab';
 import { WhatsAppContactItem } from './WhatsAppContactsTab';
 import {
   WhatsAppBrandIcon,
@@ -44,10 +57,22 @@ export interface ClientItem {
   createdAt?: string;
 }
 
+export interface ClientOpenRequest {
+  clientId?: string | null;
+  customerName?: string | null;
+  customerDocument?: string | null;
+  customerPhone?: string | null;
+  initialTab?: 'data' | 'history';
+  nonce: number;
+}
+
 interface ClientsTabProps {
   tenantSlug: string;
   clients: ClientItem[];
   contacts: WhatsAppContactItem[];
+  documents?: BillingItem[];
+  externalOpenRequest?: ClientOpenRequest | null;
+  onConsumeExternalOpen?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -261,12 +286,19 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   tenantSlug,
   clients,
   contacts,
+  documents = [],
+  externalOpenRequest = null,
+  onConsumeExternalOpen,
   onRefresh,
   onNotify
 }) => {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientItem | null>(null);
+  const [modalSubTab, setModalSubTab] = useState<'data' | 'history'>('data');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historySort, setHistorySort] = useState<'recent' | 'oldest' | 'amount_desc' | 'amount_asc' | 'due_asc'>('recent');
+  const [historyMonth, setHistoryMonth] = useState<string>('all');
   const [waPanelOpen, setWaPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -350,6 +382,9 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
   function openCreate() {
     setEditingClient(null);
+    setModalSubTab('data');
+    setHistorySearch('');
+    setHistoryMonth('all');
     lastFetchedCepRef.current = '';
     setCepStatus('');
     setCepLoading(false);
@@ -376,8 +411,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     setModalOpen(true);
   }
 
-  function openEdit(c: ClientItem) {
+  function openEdit(c: ClientItem, tab: 'data' | 'history' = 'data') {
     setEditingClient(c);
+    setModalSubTab(tab);
+    setHistorySearch('');
+    setHistoryMonth('all');
     const parsedAddr = parseClientAddress(c.address);
     lastFetchedCepRef.current = parsedAddr.cep.replace(/\D/g, '');
     setCepStatus('');
@@ -403,6 +441,128 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     });
     setWaPanelOpen(false);
     setModalOpen(true);
+  }
+
+  // Responde a cliques no nome do cliente vindos da aba Cobranças
+  useEffect(() => {
+    if (!externalOpenRequest) return;
+    const req = externalOpenRequest;
+    const targetDoc = String(req.customerDocument || '').replace(/\D/g, '');
+    const targetPhone = String(req.customerPhone || '').replace(/\D/g, '').slice(-8);
+    const targetName = String(req.customerName || '').trim().toLowerCase();
+
+    const matched =
+      (req.clientId && resolvedClients.find((c) => c.id === req.clientId)) ||
+      (targetDoc.length >= 11 &&
+        resolvedClients.find((c) => String(c.document || '').replace(/\D/g, '') === targetDoc)) ||
+      (targetName &&
+        resolvedClients.find((c) => String(c.tradeName || '').trim().toLowerCase() === targetName)) ||
+      (targetPhone.length >= 8 &&
+        resolvedClients.find((c) =>
+          String(c.linkedContactPhone || c.phone || '').replace(/\D/g, '').endsWith(targetPhone)
+        )) ||
+      null;
+
+    if (matched) {
+      openEdit(matched, req.initialTab || 'data');
+    } else {
+      openCreate();
+      setForm((prev) => ({
+        ...prev,
+        tradeName: req.customerName || '',
+        document: req.customerDocument || '',
+        phone: req.customerPhone || ''
+      }));
+    }
+    onConsumeExternalOpen?.();
+  }, [externalOpenRequest?.nonce]);
+
+  // Cobranças pertencentes ao cliente aberto no modal (para o chip "Histórico")
+  const clientBillingsAll = useMemo(() => {
+    if (!editingClient) return [];
+    const cId = editingClient.id;
+    const cDoc = String(editingClient.document || '').replace(/\D/g, '');
+    const cPhone = String(editingClient.linkedContactPhone || editingClient.phone || '')
+      .replace(/\D/g, '')
+      .slice(-8);
+    const cName = String(editingClient.tradeName || '').trim().toLowerCase();
+
+    return documents.filter((d) => {
+      if (d.clientId && d.clientId === cId) return true;
+      const dDoc = String(d.customerDocument || '').replace(/\D/g, '');
+      if (cDoc.length >= 11 && dDoc === cDoc) return true;
+      const dPhone = String(d.customerPhone || '').replace(/\D/g, '').slice(-8);
+      if (cPhone.length >= 8 && dPhone === cPhone) return true;
+      if (cName && String(d.customerName || '').trim().toLowerCase() === cName) return true;
+      return false;
+    });
+  }, [editingClient, documents]);
+
+  const historyMonthsAvailable = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of clientBillingsAll) {
+      const m = (b.dueDate || b.createdAt || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+    }
+    return Array.from(set).sort().reverse();
+  }, [clientBillingsAll]);
+
+  const filteredClientBillings = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    const list = clientBillingsAll.filter((b) => {
+      if (historyMonth !== 'all') {
+        const m = (b.dueDate || b.createdAt || '').slice(0, 7);
+        if (m !== historyMonth) return false;
+      }
+      if (!q) return true;
+      return (
+        String(b.title || '').toLowerCase().includes(q) ||
+        String(b.dueDate || '').toLowerCase().includes(q) ||
+        formatDateBr(b.dueDate).toLowerCase().includes(q) ||
+        String(b.amount ?? '').includes(q)
+      );
+    });
+
+    const sorted = [...list];
+    if (historySort === 'oldest') {
+      sorted.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    } else if (historySort === 'amount_desc') {
+      sorted.sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+    } else if (historySort === 'amount_asc') {
+      sorted.sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
+    } else if (historySort === 'due_asc') {
+      sorted.sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
+    } else {
+      sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+    return sorted;
+  }, [clientBillingsAll, historySearch, historyMonth, historySort]);
+
+  const clientHistoryTotals = useMemo(() => {
+    let total = 0;
+    let paid = 0;
+    let open = 0;
+    for (const b of filteredClientBillings) {
+      const v = Number(b.amount) || 0;
+      total += v;
+      const st = resolveBillingEffectiveStatus(b);
+      if (st === 'PAID') paid += v;
+      else if (st !== 'DRAFT') open += v;
+    }
+    return { total, paid, open };
+  }, [filteredClientBillings]);
+
+  async function handleDownloadHistoryFile(docId: string, kind: 'nf' | 'boleto', fallback: string) {
+    try {
+      const name = await apiDownloadBlob(
+        `/api/tenants/${tenantSlug}/documents/${docId}/download/${kind}`,
+        { method: 'GET' },
+        fallback
+      );
+      onNotify(`Download concluído: ${name}`);
+    } catch (err: any) {
+      onNotify(err.message || 'Erro ao baixar arquivo.');
+    }
   }
 
   async function lookupCep(digits: string) {
@@ -743,9 +903,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-[var(--nx-text)] truncate max-w-[155px]">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(client, 'data')}
+                              className="font-bold text-[var(--nx-text)] hover:underline truncate max-w-[155px] text-left"
+                            >
                               {client.tradeName}
-                            </span>
+                            </button>
                             {client.isWhatsAppLinked && (
                               <span
                                 title="Contato vinculado ao WhatsApp"
@@ -824,7 +988,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
           >
             <div className="nx-modal-box" role="dialog" aria-modal="true" aria-label="Cadastro de cliente">
               <div className="nx-modal-main nx-modal-main--wide p-5 sm:p-6">
-                <div className="flex items-center justify-between mb-5">
+                <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight flex items-center gap-2">
                       {isCompanyMode ? (
@@ -832,7 +996,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       ) : (
                         <User className="w-4 h-4 text-[var(--nx-primary)]" />
                       )}
-                      {editingClient ? 'Editar Cliente' : 'Novo Cliente'}
+                      {editingClient ? editingClient.tradeName : 'Novo Cliente'}
                     </h2>
                     {modalIsLinked && (
                       <span
@@ -854,6 +1018,200 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </button>
                 </div>
 
+                {/* Chips no topo: Dados | Histórico */}
+                {editingClient && (
+                  <div className="flex items-center gap-2 mb-5 pb-3 border-b border-[var(--nx-border)]">
+                    <button
+                      type="button"
+                      data-testid="client-chip-data"
+                      onClick={() => setModalSubTab('data')}
+                      className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold border transition-all ${
+                        modalSubTab === 'data'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      <User className="w-3.5 h-3.5" />
+                      <span>Dados</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="client-chip-history"
+                      onClick={() => setModalSubTab('history')}
+                      className={`inline-flex items-center gap-2 h-9 px-4 rounded-full text-xs font-semibold border transition-all ${
+                        modalSubTab === 'history'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Histórico</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
+                          modalSubTab === 'history'
+                            ? 'bg-white/15 text-current dark:bg-black/15'
+                            : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                        }`}
+                      >
+                        {clientBillingsAll.length}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {modalSubTab === 'history' && editingClient ? (
+                  <div className="space-y-4" data-testid="client-history-panel">
+                    {/* Barra de Pesquisa, Filtro e Mês do Histórico */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={historySearch}
+                          onChange={(e) => setHistorySearch(e.target.value)}
+                          placeholder="Buscar cobrança, valor ou data..."
+                          className="nx-search-input w-full !h-10 !text-xs"
+                        />
+                      </div>
+
+                      <CustomSelect
+                        variant="compact"
+                        value={historySort}
+                        onChange={(val) => setHistorySort(val as any)}
+                        buttonClassName="!h-10 !rounded-xl"
+                        options={[
+                          { value: 'recent', label: 'Mais recentes' },
+                          { value: 'due_asc', label: 'Vencimento próximo' },
+                          { value: 'amount_desc', label: 'Maior valor' },
+                          { value: 'amount_asc', label: 'Menor valor' },
+                          { value: 'oldest', label: 'Mais antigos' }
+                        ]}
+                      />
+
+                      <CustomSelect
+                        variant="compact"
+                        value={historyMonth}
+                        onChange={(val) => setHistoryMonth(val)}
+                        buttonClassName="!h-10 !rounded-xl tabular-data"
+                        options={[
+                          { value: 'all', label: 'Todos os meses' },
+                          ...historyMonthsAvailable.map((ym) => {
+                            const [y, m] = ym.split('-');
+                            return { value: ym, label: `${m}/${y}` };
+                          })
+                        ]}
+                      />
+                    </div>
+
+                    {/* Resumo Financeiro do Cliente */}
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Total</div>
+                        <div className="text-sm font-bold text-[var(--nx-text)] tabular-data mt-0.5">
+                          {formatMoneyBrl(clientHistoryTotals.total)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                        <div className="text-[10px] font-semibold uppercase text-emerald-600 dark:text-emerald-400">Pagos</div>
+                        <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-data mt-0.5">
+                          {formatMoneyBrl(clientHistoryTotals.paid)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                        <div className="text-[10px] font-semibold uppercase text-amber-600 dark:text-amber-400">Em aberto</div>
+                        <div className="text-sm font-bold text-amber-700 dark:text-amber-300 tabular-data mt-0.5">
+                          {formatMoneyBrl(clientHistoryTotals.open)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Lista de Cobranças do Cliente */}
+                    {filteredClientBillings.length === 0 ? (
+                      <div className="p-8 rounded-2xl border border-dashed border-[var(--nx-border-strong)] text-center text-xs text-[var(--nx-subtle)]">
+                        Nenhuma cobrança registrada para este cliente no filtro atual.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                        {filteredClientBillings.map((b) => {
+                          const st = resolveBillingEffectiveStatus(b);
+                          const stMeta = getBillingStatusMeta(st);
+                          return (
+                            <div
+                              key={`cli-hist-${b.id}`}
+                              className="p-3.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-[var(--nx-text)] tabular-data">
+                                    {formatMoneyBrl(b.amount)}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold ${stMeta.pillClass}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
+                                    {stMeta.label}
+                                  </span>
+                                  {b.paused && (
+                                    <span
+                                      title="Cobrança automática pausada"
+                                      className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-semibold"
+                                    >
+                                      <BellOff className="w-3 h-3" />
+                                      Pausada
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-[var(--nx-muted)] mt-1 flex items-center gap-2 flex-wrap">
+                                  <span className="font-medium text-[var(--nx-text)]">{b.title}</span>
+                                  <span>·</span>
+                                  <span className="tabular-data">Venc.: {formatDateBr(b.dueDate)}</span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {b.nfFileUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleDownloadHistoryFile(
+                                        b.id,
+                                        'nf',
+                                        b.nfFileName || 'Nota Fiscal.pdf'
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center gap-1"
+                                  >
+                                    <FileText className="w-3 h-3 text-[var(--nx-primary)]" />
+                                    NF
+                                    <Download className="w-3 h-3 opacity-60" />
+                                  </button>
+                                )}
+                                {b.boletoFileUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleDownloadHistoryFile(
+                                        b.id,
+                                        'boleto',
+                                        b.boletoFileName || 'Boleto.pdf'
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center gap-1"
+                                  >
+                                    <Receipt className="w-3 h-3 text-emerald-500" />
+                                    Boleto
+                                    <Download className="w-3 h-3 opacity-60" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
                 <form onSubmit={handleSave} className="space-y-4">
                   {/* Foto de perfil (sincronizada automaticamente pelo WhatsApp ou upload manual) */}
                   <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)]">
@@ -1183,6 +1541,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </button>
                   </div>
                 </form>
+                )}
               </div>
 
               <WhatsAppContactsSidePanel

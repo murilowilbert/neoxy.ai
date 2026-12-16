@@ -13,13 +13,14 @@ const prisma = require('../src/database/prisma');
 const { ensureDatabaseReady } = require('../src/database/bootstrap');
 const tenantService = require('../src/modules/tenants/tenantService');
 const agendaService = require('../src/modules/business/agendaService');
+const contactCardRenderer = require('../src/modules/whatsapp/contactCardRenderer');
 const crmExtensions = require('../src/modules/business/crmExtensionsService');
 const messageQueueService = require('../src/modules/queue/messageQueueService');
 const aiService = require('../src/modules/ai/aiService');
 
 const createdApptIds = [];
 const createdNotifIds = [];
-const testPhones = ['5551977770001', '5551977770002', '5551977770003', '5551977770004', '5551977770005'];
+const testPhones = ['5551977770001', '5551977770002', '5551977770003', '5551977770004', '5551977770005', '5551977770006', '5551977770007'];
 
 function pass(label) {
   console.log(`  ✅ ${label}`);
@@ -312,6 +313,53 @@ async function main() {
     }
     assert.strictEqual(idorBlocked, true, 'Outro tenant NÃO pode alterar confirmação de agendamento alheio');
     pass('6. Isolamento Multi-Tenant (Anti-IDOR) validado nas mutações da Agenda');
+
+    // 7. Busca de contatos (nome salvo `name` + nome público `pushName` + fuzzy + cartão full-bleed)
+    await prisma.whatsAppContact.upsert({
+      where: { tenantId_phone: { tenantId: guri.id, phone: testPhones[5] } },
+      update: { name: 'Lilian Agenda Salva', pushName: 'Lili Perfil Publico', pinned: true },
+      create: {
+        tenantId: guri.id,
+        phone: testPhones[5],
+        name: 'Lilian Agenda Salva',
+        pushName: 'Lili Perfil Publico',
+        pinned: true,
+        source: 'test'
+      }
+    });
+    await prisma.whatsAppContact.upsert({
+      where: { tenantId_phone: { tenantId: guri.id, phone: testPhones[6] } },
+      update: { name: null, pushName: 'Jéssica Oliveira Perfil' },
+      create: {
+        tenantId: guri.id,
+        phone: testPhones[6],
+        name: null,
+        pushName: 'Jéssica Oliveira Perfil',
+        source: 'test'
+      }
+    });
+
+    // touchContact com novo pushName não pode apagar `name` salvo na agenda
+    await crmExtensions.touchContact(guri.id, testPhones[5], 'Novo PushName Qualquer');
+    const afterTouch = await prisma.whatsAppContact.findUnique({
+      where: { tenantId_phone: { tenantId: guri.id, phone: testPhones[5] } }
+    });
+    assert.strictEqual(afterTouch.name, 'Lilian Agenda Salva', 'touchContact não deve sobrescrever o nome salvo na agenda');
+
+    const bySaved = await agendaService.resolveContactForAgendaDraft(guri.id, 'Lilian Agenda');
+    assert.strictEqual(bySaved.phone, testPhones[5], 'Deve encontrar pelo nome salvo na agenda');
+
+    const byPushFuzzy = await agendaService.resolveContactForAgendaDraft(guri.id, 'Gessica Oliveira');
+    assert.strictEqual(byPushFuzzy.phone, testPhones[6], 'Deve encontrar pelo pushName público com tolerância fuzzy');
+
+    const card = await contactCardRenderer.renderContactPreviewCard({
+      name: 'Lilian Agenda Salva',
+      phone: testPhones[5]
+    });
+    assert.strictEqual(card.width, 1360, 'Largura do cartão full-bleed deve ser 1360');
+    assert.strictEqual(card.height, 600, 'Altura do cartão full-bleed deve ser 600');
+    assert(card.buffer && card.buffer.subarray(1, 4).toString('ascii') === 'PNG', 'Cartão deve retornar PNG válido');
+    pass('7. Busca em nome salvo + pushName com tolerância fuzzy + preservação de nome + cartão full-bleed 1360x600');
 
     const afterNotifCount = await prisma.systemNotification.count({
       where: { targetTenantId: guri.id }

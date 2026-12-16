@@ -2,6 +2,7 @@ const prisma = require('../../database/prisma');
 const XLSX = require('xlsx');
 const axios = require('axios');
 const crmExtensions = require('./crmExtensionsService');
+const billingService = require('./billingService');
 const realtimeBus = require('../realtime/realtimeBus');
 const { assertSafePublicUrl, validateSafeExternalUrl } = require('../../middleware/security');
 
@@ -967,63 +968,18 @@ async function deleteAppointment(tenantId, appointmentId) {
 }
 
 /**
- * Documents / Bills Submission CRUD (Escritórios / Contabilidade / Financeiro)
+ * Documents / Bills Submission CRUD (Cobranças: NF, Boletos & Guias)
  */
-async function listDocuments(tenantId) {
-  return prisma.documentSubmission.findMany({
-    where: { tenantId },
-    orderBy: { createdAt: 'desc' }
-  });
+async function listDocuments(tenantId, filters = {}) {
+  return billingService.listBillings(tenantId, filters);
 }
 
 async function createOrUpdateDocument(tenantId, data) {
-  if (data.id) {
-    const owned = await prisma.documentSubmission.findFirst({
-      where: { id: String(data.id), tenantId },
-      select: { id: true }
-    });
-    if (!owned) {
-      throw new Error('Documento não encontrado ou sem permissão para este estabelecimento.');
-    }
-    const updated = await prisma.documentSubmission.update({
-      where: { id: owned.id },
-      data: {
-        title: data.title,
-        docType: data.docType || 'BOLETO',
-        customerName: data.customerName,
-        customerPhone: data.customerPhone,
-        amount: data.amount !== undefined ? Number(data.amount) : null,
-        dueDate: data.dueDate || null,
-        status: data.status || 'PENDING',
-        aiSummary: data.aiSummary || null
-      }
-    });
-    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
-    return updated;
-  }
-  const created = await prisma.documentSubmission.create({
-    data: {
-      tenantId,
-      title: data.title,
-      docType: data.docType || 'BOLETO',
-      customerName: data.customerName,
-      customerPhone: data.customerPhone,
-      amount: data.amount !== undefined ? Number(data.amount) : null,
-      dueDate: data.dueDate || null,
-      status: data.status || 'PENDING',
-      aiSummary: data.aiSummary || null
-    }
-  });
-  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
-  return created;
+  return billingService.createOrUpdateBilling(tenantId, data);
 }
 
 async function deleteDocument(tenantId, documentId) {
-  const res = await prisma.documentSubmission.deleteMany({
-    where: { id: documentId, tenantId }
-  });
-  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
-  return res;
+  return billingService.deleteBilling(tenantId, documentId);
 }
 
 /**

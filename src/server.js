@@ -15,6 +15,7 @@ const {
   requireModule
 } = require('./modules/auth/authMiddleware');
 const businessModuleService = require('./modules/business/businessModuleService');
+const billingService = require('./modules/business/billingService');
 const crmExtensionsService = require('./modules/business/crmExtensionsService');
 const agendaService = require('./modules/business/agendaService');
 const linkHubService = require('./modules/business/linkHubService');
@@ -1344,10 +1345,27 @@ app.delete('/api/tenants/:slug/appointments/:appointmentId', requireAuth, requir
   }
 });
 
-// D. Módulo de Recebimento de Contas & Documentos (documents)
+// D. Módulo de Cobranças (Notas Fiscais, Boletos & Vencimentos — documents)
+function setDownloadDisposition(res, filename) {
+  const asciiFallback = String(filename || 'arquivo.bin')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9 ._-]/g, '-')
+    .trim() || 'arquivo.bin';
+  const encoded = encodeURIComponent(String(filename || 'arquivo.bin'));
+  res.setHeader('Content-Disposition', `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
 app.get('/api/tenants/:slug/documents', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
   try {
-    const documents = await businessModuleService.listDocuments(req.tenant.id);
+    const documents = await billingService.listBillings(req.tenant.id, {
+      clientId: req.query.clientId,
+      month: req.query.month,
+      status: req.query.status,
+      search: req.query.search,
+      sort: req.query.sort
+    });
     res.json({ success: true, documents });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1356,8 +1374,107 @@ app.get('/api/tenants/:slug/documents', requireAuth, requireTenantAccess, requir
 
 app.post('/api/tenants/:slug/documents', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
   try {
-    const document = await businessModuleService.createOrUpdateDocument(req.tenant.id, req.body);
+    const document = await billingService.createOrUpdateBilling(req.tenant.id, req.body);
     res.json({ success: true, document });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/upload-extract', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const result = await billingService.uploadAndExtractDocument(req.tenant, req.body || {});
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/documents/bulk', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const result = await billingService.bulkBillingAction(req.tenant.id, req.body || {});
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/download-zip', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const zip = await billingService.buildDownloadZip(req.tenant.id, req.body || {});
+    res.setHeader('Content-Type', 'application/zip');
+    setDownloadDisposition(res, zip.fileName);
+    res.send(zip.buffer);
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/export-pdf', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const pdf = await billingService.exportBillingsPdf(req.tenant, req.body || {});
+    res.setHeader('Content-Type', 'application/pdf');
+    setDownloadDisposition(res, pdf.fileName);
+    res.send(pdf.buffer);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/bulk-remind', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    if (ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'Selecione ao menos uma cobrança para enviar.' });
+    }
+    const results = [];
+    for (const id of ids) {
+      try {
+        const r = await billingService.dispatchBillingReminder(req.tenant, id, { isAutomatic: false });
+        results.push({ id, ok: true, phone: r.phone });
+      } catch (err) {
+        results.push({ id, ok: false, error: err.message });
+      }
+    }
+    const sentCount = results.filter((r) => r.ok).length;
+    res.json({
+      success: sentCount > 0,
+      sentCount,
+      total: results.length,
+      results,
+      error: sentCount === 0 ? results[0]?.error || 'Nenhuma cobrança pôde ser enviada.' : undefined
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/documents/:documentId', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const document = await billingService.patchBilling(req.tenant.id, req.params.documentId, req.body || {});
+    res.json({ success: true, document });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/documents/:documentId/download/:kind', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const file = await billingService.downloadSingleFile(req.tenant.id, req.params.documentId, req.params.kind);
+    res.setHeader('Content-Type', file.mimeType || 'application/pdf');
+    setDownloadDisposition(res, file.fileName);
+    res.send(file.buffer);
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/:documentId/remind', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const result = await billingService.dispatchBillingReminder(req.tenant, req.params.documentId, {
+      isAutomatic: false
+    });
+    res.json({ success: true, ...result });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -1365,7 +1482,10 @@ app.post('/api/tenants/:slug/documents', requireAuth, requireTenantAccess, requi
 
 app.delete('/api/tenants/:slug/documents/:documentId', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
   try {
-    await businessModuleService.deleteDocument(req.tenant.id, req.params.documentId);
+    const deleted = await billingService.deleteBilling(req.tenant.id, req.params.documentId);
+    if (!deleted || deleted.count === 0) {
+      return res.status(404).json({ success: false, error: 'Cobrança não encontrada neste estabelecimento.' });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1660,6 +1780,7 @@ if (require.main === module) {
   ensureDatabaseReady()
     .then(() => {
       agendaService.startScheduler();
+      billingService.startDueDateScheduler();
       httpServer = startServer();
       // Reconcilia sessões WhatsApp em background mantendo conexões vivas após redeploy
       void whatsappSyncService.reconcileSessionsOnBoot().catch(() => {});
