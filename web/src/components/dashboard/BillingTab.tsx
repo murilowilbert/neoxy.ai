@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpDown,
   Bell,
   BellOff,
+  Building2,
   Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleDollarSign,
   Copy,
   Download,
   Edit3,
@@ -98,6 +100,7 @@ interface BillingTabProps {
 }
 
 export type BillingStatusKey =
+  | 'OPEN'
   | 'PENDING'
   | 'OVERDUE'
   | 'PAYMENT_REPORTED'
@@ -129,12 +132,21 @@ const MONTH_LABELS = [
   'Dezembro'
 ];
 
+const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@icloud.com', '@empresa.com.br'];
+
 export const BILLING_STATUS_OPTIONS: Array<{
   key: BillingStatusKey;
   label: string;
   pillClass: string;
   dotClass: string;
 }> = [
+  {
+    key: 'OPEN',
+    label: 'Em aberto',
+    pillClass:
+      'bg-violet-100/90 text-violet-800 border-violet-200 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-500/35',
+    dotClass: 'bg-violet-500'
+  },
   {
     key: 'PENDING',
     label: 'Vencendo',
@@ -191,15 +203,20 @@ function getTodayIsoBrt(): string {
 }
 
 export function resolveBillingEffectiveStatus(doc: BillingItem, todayIso = getTodayIsoBrt()): BillingStatusKey {
-  const st = String(doc.effectiveStatus || doc.status || 'PENDING').toUpperCase();
+  const st = String(doc.effectiveStatus || doc.status || 'OPEN').toUpperCase();
   if (st === 'REVIEWED' || st === 'PAID') return 'PAID';
   if (st === 'PAYMENT_REPORTED') return 'PAYMENT_REPORTED';
   if (st === 'DRAFT') return 'DRAFT';
   if (st === 'OVERDUE') return 'OVERDUE';
-  if (st === 'PENDING' && doc.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(doc.dueDate) && doc.dueDate < todayIso) {
-    return 'OVERDUE';
+  if ((st === 'OPEN' || st === 'PENDING') && doc.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(doc.dueDate)) {
+    const [dy, dm, dd] = doc.dueDate.split('-').map(Number);
+    const [ty, tm, td] = todayIso.split('-').map(Number);
+    const diffDays = Math.round((Date.UTC(dy, dm - 1, dd) - Date.UTC(ty, tm - 1, td)) / 86400000);
+    if (diffDays < 0) return 'OVERDUE';
+    if (diffDays <= 3) return 'PENDING';
+    return 'OPEN';
   }
-  return 'PENDING';
+  return st === 'PENDING' ? 'PENDING' : 'OPEN';
 }
 
 export function getBillingStatusMeta(statusKey: BillingStatusKey) {
@@ -228,6 +245,21 @@ function normalizeStr(v?: string | null): string {
 
 function normalizeDigits(v?: string | null): string {
   return String(v || '').replace(/\D/g, '');
+}
+
+function formatCpfCnpj(raw: string): string {
+  const d = normalizeDigits(raw).slice(0, 14);
+  if (d.length <= 11) {
+    return d
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+  }
+  return d
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
 }
 
 function clampMenuPos(x: number, y: number, w = 230, h = 280) {
@@ -269,7 +301,7 @@ const EMPTY_FORM: BillingFormState = {
   customerEmail: '',
   amount: '',
   dueDate: '',
-  status: 'PENDING',
+  status: 'OPEN',
   paused: false,
   notes: '',
   nfFileUrl: '',
@@ -347,6 +379,16 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [extractingFile, setExtractingFile] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [waPanelOpen, setWaPanelOpen] = useState(false);
+  const [clientPanelOpen, setClientPanelOpen] = useState(false);
+  const [clientPanelQuery, setClientPanelQuery] = useState('');
+  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
+  const emailFieldRef = useRef<HTMLDivElement | null>(null);
+  const [emailDropdownRect, setEmailDropdownRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUpward: boolean;
+  } | null>(null);
   const [suggestedClientPrompt, setSuggestedClientPrompt] = useState<{
     document: string;
     tradeName: string;
@@ -423,6 +465,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const statusCounts = useMemo(() => {
     const counts = {
       ALL: monthAndSearchDocs.length,
+      OPEN: 0,
       PENDING: 0,
       OVERDUE: 0,
       PAYMENT_REPORTED: 0,
@@ -435,6 +478,94 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     }
     return counts;
   }, [monthAndSearchDocs, todayIso]);
+
+  const statusFilterTabs: Array<{ key: StatusTabFilter; label: string; count: number }> = useMemo(
+    () => [
+      { key: 'ALL', label: 'Todos', count: statusCounts.ALL },
+      { key: 'OPEN', label: 'Em aberto', count: statusCounts.OPEN },
+      { key: 'PENDING', label: 'Vencendo', count: statusCounts.PENDING },
+      { key: 'OVERDUE', label: 'Atrasados', count: statusCounts.OVERDUE },
+      { key: 'PAYMENT_REPORTED', label: 'Informou pagamento', count: statusCounts.PAYMENT_REPORTED },
+      { key: 'PAID', label: 'Pagos', count: statusCounts.PAID }
+    ],
+    [statusCounts]
+  );
+
+  const emailRaw = form.customerEmail || '';
+  const emailAtIndex = emailRaw.indexOf('@');
+  const emailHasAt = emailAtIndex >= 0;
+  const emailLocalPart = emailHasAt ? emailRaw.slice(0, emailAtIndex) : emailRaw;
+  const emailTypedDomain = emailHasAt ? emailRaw.slice(emailAtIndex) : '';
+  const emailSuggestions = useMemo(() => {
+    if (
+      emailLocalPart.trim().length <= 1 ||
+      EMAIL_DOMAINS.some((d) => emailRaw.toLowerCase().endsWith(d))
+    ) {
+      return [];
+    }
+    return EMAIL_DOMAINS.filter((d) => !emailHasAt || d.startsWith(emailTypedDomain.toLowerCase())).map(
+      (d) => emailLocalPart.trim() + d
+    );
+  }, [emailRaw, emailLocalPart, emailHasAt, emailTypedDomain]);
+
+  const isEmailDropdownVisible = modalOpen && showEmailSuggestions && emailSuggestions.length > 0;
+
+  useLayoutEffect(() => {
+    if (!isEmailDropdownVisible) {
+      setEmailDropdownRect(null);
+      return;
+    }
+    const updatePos = () => {
+      const el = emailFieldRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const estimatedHeight = Math.min(emailSuggestions.length * 40 + 12, 220);
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const openUpward = spaceBelow < estimatedHeight && rect.top > estimatedHeight + 16;
+      setEmailDropdownRect({
+        top: openUpward ? rect.top - 6 : rect.bottom + 6,
+        left: rect.left,
+        width: rect.width,
+        openUpward
+      });
+    };
+    updatePos();
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [isEmailDropdownVisible, emailSuggestions.length]);
+
+  const filteredModalClients = useMemo(() => {
+    const q = normalizeStr(clientPanelQuery);
+    const qDigits = normalizeDigits(clientPanelQuery);
+    if (!q) return clients;
+    return clients.filter((c) => {
+      const hay = normalizeStr(
+        [c.tradeName, c.legalName, c.representativeName, c.email, c.address].filter(Boolean).join(' ')
+      );
+      if (hay.includes(q)) return true;
+      if (qDigits && (normalizeDigits(c.document).includes(qDigits) || normalizeDigits(c.phone).includes(qDigits))) {
+        return true;
+      }
+      return false;
+    });
+  }, [clients, clientPanelQuery]);
+
+  function applyClientToForm(client: ClientItem, notifyLabel?: string) {
+    setForm((prev) => ({
+      ...prev,
+      clientId: client.id,
+      customerName: client.tradeName || client.legalName || prev.customerName,
+      customerDocument: client.document ? formatCpfCnpj(client.document) : prev.customerDocument,
+      customerPhone: client.linkedContactPhone || client.phone || prev.customerPhone,
+      customerEmail: client.email || prev.customerEmail
+    }));
+    setSuggestedClientPrompt(null);
+    if (notifyLabel) onNotify(notifyLabel);
+  }
 
   const filteredAndSorted = useMemo(() => {
     const list = monthAndSearchDocs.filter((d) => {
@@ -491,6 +622,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     });
     setSuggestedClientPrompt(null);
     setWaPanelOpen(false);
+    setClientPanelOpen(false);
+    setClientPanelQuery('');
+    setShowEmailSuggestions(false);
     setModalOpen(true);
   }
 
@@ -500,7 +634,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       clientId: doc.clientId || '',
       title: doc.title || '',
       customerName: doc.customerName || '',
-      customerDocument: doc.customerDocument || '',
+      customerDocument: doc.customerDocument ? formatCpfCnpj(doc.customerDocument) : '',
       customerPhone: doc.customerPhone || '',
       customerEmail: doc.customerEmail || '',
       amount: doc.amount !== undefined && doc.amount !== null ? String(doc.amount) : '',
@@ -517,6 +651,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     });
     setSuggestedClientPrompt(null);
     setWaPanelOpen(false);
+    setClientPanelOpen(false);
+    setClientPanelQuery('');
+    setShowEmailSuggestions(false);
     setModalOpen(true);
   }
 
@@ -897,20 +1034,20 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     <div className="space-y-5 animate-fade-up" data-testid="billing-tab">
       {/* BARRA SUPERIOR: TÍTULO + AÇÕES GLOBAIS */}
       <div className="nx-spotlight-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
-          <div className="min-w-0">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="min-w-0 xl:max-w-md">
             <div className="flex items-center gap-2">
-              <Receipt className="w-5 h-5 text-[var(--nx-primary)] shrink-0" />
+              <CircleDollarSign className="w-5 h-5 text-[var(--nx-primary)] shrink-0" />
               <h2 className="text-lg font-bold text-[var(--nx-text)]">Cobranças</h2>
             </div>
-            <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-              Suba Notas Fiscais e Boletos (PDF ou XML). O sistema extrai os dados e envia um aviso informativo no dia do vencimento às 09h.
+            <p className="text-xs text-[var(--nx-muted)] mt-0.5 leading-relaxed">
+              Suba Notas Fiscais e Boletos (PDF ou XML). O sistema extrai os dados e envia aviso automático no vencimento às 09h.
             </p>
           </div>
 
-          {/* Ações Globais: Pesquisar · + · Filtrar · Mês · Exportar */}
-          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
-            <div className="relative basis-full sm:basis-auto sm:flex-none sm:w-64">
+          {/* Barra Global Compacta (linha única no desktop, CTA primário ancorado à direita) */}
+          <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
+            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-52">
               <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -923,15 +1060,23 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               />
             </div>
 
+            {/* Mês */}
             <button
+              ref={monthBtnRef}
               type="button"
-              onClick={openCreateModal}
-              data-testid="billing-add-btn"
-              title="Nova cobrança ou subir Nota Fiscal / Boleto"
-              className="nx-btn-primary h-11 sm:h-10 px-3.5 text-xs shrink-0"
+              data-testid="billing-month-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = monthBtnRef.current?.getBoundingClientRect();
+                if (rect) setMonthPos(clampMenuPos(rect.right - 260, rect.bottom + 6, 260, 280));
+                setSortOpen(false);
+                setMonthOpen((o) => !o);
+              }}
+              className="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Nova</span>
+              <Calendar className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+              <span>{activeMonthDisplay}</span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-60" />
             </button>
 
             {/* Filtrar (Ordenação) */}
@@ -946,29 +1091,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 setMonthOpen(false);
                 setSortOpen((o) => !o);
               }}
-              className="nx-btn-sort h-11 sm:h-10 px-3.5 text-xs inline-flex items-center gap-1.5 shrink-0"
+              className="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <ArrowUpDown className="w-3.5 h-3.5" />
               <span>Filtrar</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-60" />
-            </button>
-
-            {/* Mês */}
-            <button
-              ref={monthBtnRef}
-              type="button"
-              data-testid="billing-month-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                const rect = monthBtnRef.current?.getBoundingClientRect();
-                if (rect) setMonthPos(clampMenuPos(rect.right - 260, rect.bottom + 6, 260, 280));
-                setSortOpen(false);
-                setMonthOpen((o) => !o);
-              }}
-              className="nx-btn-sort h-11 sm:h-10 px-3.5 text-xs inline-flex items-center gap-1.5 shrink-0"
-            >
-              <Calendar className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-              <span>{activeMonthDisplay}</span>
               <ChevronDown className="w-3.5 h-3.5 opacity-60" />
             </button>
 
@@ -978,7 +1104,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               disabled={exportingPdf}
               onClick={handleExportPdf}
               data-testid="billing-export-btn"
-              className="h-11 sm:h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 shrink-0"
+              className="h-10 px-3 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               {exportingPdf ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -987,35 +1113,37 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               )}
               <span>Exportar</span>
             </button>
+
+            {/* CTA Primário (+) */}
+            <button
+              type="button"
+              onClick={openCreateModal}
+              data-testid="billing-add-btn"
+              title="Nova cobrança ou subir Nota Fiscal / Boleto"
+              className="nx-btn-primary h-10 px-4 text-xs whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nova</span>
+            </button>
           </div>
         </div>
+      </div>
 
-        {/* Abas de Status Rápido em 1 clique */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
-          {(
-            [
-              { key: 'ALL', label: 'Todos', count: statusCounts.ALL },
-              { key: 'PENDING', label: 'Vencendo', count: statusCounts.PENDING },
-              { key: 'OVERDUE', label: 'Atrasados', count: statusCounts.OVERDUE },
-              {
-                key: 'PAYMENT_REPORTED',
-                label: 'Informou pagamento',
-                count: statusCounts.PAYMENT_REPORTED
-              },
-              { key: 'PAID', label: 'Pagos', count: statusCounts.PAID }
-            ] as Array<{ key: StatusTabFilter; label: string; count: number }>
-          ).map((tab) => {
+      {/* CARDS MOBILE (< md) */}
+      <div className="md:hidden space-y-3" data-testid="billing-mobile-list">
+        {/* Chips de Status Rápido acima dos cards (Mobile) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {statusFilterTabs.map((tab) => {
             const active = statusTab === tab.key;
             return (
               <button
-                key={tab.key}
+                key={`mob-${tab.key}`}
                 type="button"
-                data-testid={`billing-status-tab-${tab.key}`}
                 onClick={() => setStatusTab(tab.key)}
-                className={`inline-flex items-center gap-2 px-3.5 h-9 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                   active
                     ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                    : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
+                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -1032,54 +1160,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             );
           })}
         </div>
-      </div>
-
-      {/* Barra de Multi-Seleção (Ctrl/Shift + Botão Direito) */}
-      {selectedIds.length > 0 && (
-        <div
-          data-testid="billing-selection-bar"
-          className="nx-spotlight-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-[var(--nx-primary)] bg-[var(--nx-primary-soft)]"
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-text)]">
-            <span className="px-2 py-0.5 rounded-full bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] tabular-data font-bold">
-              {selectedIds.length}
-            </span>
-            <span>
-              {selectedIds.length === 1
-                ? 'cobrança selecionada (Ctrl/Shift + clique para selecionar várias · botão direito para ações em lote)'
-                : 'cobranças selecionadas · clique com o botão direito para baixar ZIP ou aplicar ações em lote'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleDownloadZip(selectedIds, 'both')}
-              className="h-8 px-3 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5 hover:border-[var(--nx-primary)]"
-            >
-              <FolderArchive className="w-3.5 h-3.5" />
-              Baixar ZIP
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRemindIds(selectedIds)}
-              className="h-8 px-3 rounded-lg bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Send className="w-3.5 h-3.5" />
-              Cobrar agora
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedIds([])}
-              className="h-8 px-2.5 rounded-lg text-xs text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
-            >
-              Limpar
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* CARDS MOBILE (< md) */}
-      <div className="md:hidden space-y-3" data-testid="billing-mobile-list">
         {filteredAndSorted.length === 0 ? (
           <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
             Nenhuma cobrança encontrada para este filtro.
@@ -1089,7 +1169,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             const effStatus = resolveBillingEffectiveStatus(doc, todayIso);
             const stMeta = getBillingStatusMeta(effStatus);
             const isSelected = selectedIds.includes(doc.id);
-            const hasFiles = Boolean(doc.nfFileUrl || doc.boletoFileUrl);
 
             return (
               <div
@@ -1188,22 +1267,20 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
-                  {hasFiles && (
-                    <button
-                      type="button"
-                      data-interactive="true"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 160);
-                        setDownloadPopover({ doc, left: pos.left, top: pos.top });
-                      }}
-                      className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
-                      aria-label="Baixar arquivos"
-                    >
-                      <Download className="w-4 h-4" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos = clampMenuPos(rect.right - 224, rect.bottom + 6, 224, 165);
+                      setDownloadPopover({ doc, left: pos.left, top: pos.top });
+                    }}
+                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                    aria-label="Baixar arquivos"
+                  >
+                    <Download className="w-4 h-4" strokeWidth={2.2} />
+                  </button>
                   <button
                     type="button"
                     data-interactive="true"
@@ -1227,6 +1304,46 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
       {/* TABELA DESKTOP (md+) */}
       <div className="hidden md:block nx-spotlight-card overflow-hidden">
+        {/* Chips de Status Rápido diretamente no topo da tabela */}
+        <div
+          data-testid="billing-table-status-strip"
+          className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
+        >
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {statusFilterTabs.map((tab) => {
+              const active = statusTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  data-testid={`billing-status-tab-${tab.key}`}
+                  onClick={() => setStatusTab(tab.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
+                    active
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
+                      active
+                        ? 'bg-white/15 text-current dark:bg-black/15'
+                        : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-[11px] font-medium text-[var(--nx-subtle)] tabular-data shrink-0">
+            {filteredAndSorted.length}{' '}
+            {filteredAndSorted.length === 1 ? 'cobrança' : 'cobranças'}
+          </span>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left border-collapse text-xs">
             <thead>
@@ -1251,7 +1368,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   const effStatus = resolveBillingEffectiveStatus(doc, todayIso);
                   const stMeta = getBillingStatusMeta(effStatus);
                   const isSelected = selectedIds.includes(doc.id);
-                  const hasFiles = Boolean(doc.nfFileUrl || doc.boletoFileUrl);
 
                   return (
                     <tr
@@ -1396,29 +1512,28 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         </div>
                       </td>
 
-                      {/* Coluna 6: Botões Finais (Download + 3 Pontinhos) */}
+                      {/* Coluna 6: Botões Finais (Download + 3 Pontinhos sempre alinhados) */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          {hasFiles && (
-                            <button
-                              type="button"
-                              data-interactive="true"
-                              data-testid={`billing-download-btn-${doc.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 165);
-                                setStatusPopover(null);
-                                setRowMenu(null);
-                                setContextMenu(null);
-                                setDownloadPopover({ doc, left: pos.left, top: pos.top });
-                              }}
-                              title="Baixar Nota Fiscal ou Boleto"
-                              className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)] inline-flex items-center justify-center transition-colors"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            data-interactive="true"
+                            data-testid={`billing-download-btn-${doc.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const pos = clampMenuPos(rect.right - 224, rect.bottom + 6, 224, 165);
+                              setStatusPopover(null);
+                              setRowMenu(null);
+                              setContextMenu(null);
+                              setDownloadPopover({ doc, left: pos.left, top: pos.top });
+                            }}
+                            title="Baixar Nota Fiscal ou Boleto"
+                            aria-label="Baixar Nota Fiscal ou Boleto"
+                            className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] inline-flex items-center justify-center transition-colors"
+                          >
+                            <Download className="w-4 h-4" strokeWidth={2.2} />
+                          </button>
 
                           <button
                             type="button"
@@ -1596,54 +1711,81 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       {downloadPopover &&
         createPortal(
           <div
+            data-testid="billing-download-popover"
             onClick={(e) => e.stopPropagation()}
             style={{ left: downloadPopover.left, top: downloadPopover.top }}
             className="fixed z-[9992] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
           >
-            {downloadPopover.doc.nfFileUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const d = downloadPopover.doc;
-                  setDownloadPopover(null);
-                  handleDownloadSingle(d.id, 'nf', d.nfFileName || 'Nota Fiscal.pdf');
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
-              >
-                <FileText className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0" />
-                <span>Baixar Nota Fiscal</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!downloadPopover.doc.nfFileUrl}
+              onClick={() => {
+                const d = downloadPopover.doc;
+                if (!d.nfFileUrl) return;
+                setDownloadPopover(null);
+                handleDownloadSingle(d.id, 'nf', d.nfFileName || 'Nota Fiscal.pdf');
+              }}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors ${
+                downloadPopover.doc.nfFileUrl
+                  ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                  : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+              }`}
+            >
+              <FileText
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  downloadPopover.doc.nfFileUrl ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                }`}
+              />
+              <span>Baixar Nota Fiscal</span>
+            </button>
 
-            {downloadPopover.doc.boletoFileUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const d = downloadPopover.doc;
-                  setDownloadPopover(null);
-                  handleDownloadSingle(d.id, 'boleto', d.boletoFileName || 'Boleto.pdf');
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
-              >
-                <Receipt className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Baixar Boleto</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!downloadPopover.doc.boletoFileUrl}
+              onClick={() => {
+                const d = downloadPopover.doc;
+                if (!d.boletoFileUrl) return;
+                setDownloadPopover(null);
+                handleDownloadSingle(d.id, 'boleto', d.boletoFileName || 'Boleto.pdf');
+              }}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors ${
+                downloadPopover.doc.boletoFileUrl
+                  ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                  : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+              }`}
+            >
+              <Receipt
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  downloadPopover.doc.boletoFileUrl ? 'text-emerald-500' : 'text-[var(--nx-muted)]'
+                }`}
+              />
+              <span>Baixar Boleto</span>
+            </button>
 
-            {downloadPopover.doc.nfFileUrl && downloadPopover.doc.boletoFileUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const d = downloadPopover.doc;
-                  setDownloadPopover(null);
-                  handleDownloadZip([d.id], 'both');
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] border-t border-[var(--nx-border)] mt-1 pt-2 text-left"
-              >
-                <FolderArchive className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0" />
-                <span>Baixar os dois (.zip)</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!(downloadPopover.doc.nfFileUrl && downloadPopover.doc.boletoFileUrl)}
+              onClick={() => {
+                const d = downloadPopover.doc;
+                if (!(d.nfFileUrl && d.boletoFileUrl)) return;
+                setDownloadPopover(null);
+                handleDownloadZip([d.id], 'both');
+              }}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border-t border-[var(--nx-border)] mt-1 pt-2 text-left transition-colors ${
+                downloadPopover.doc.nfFileUrl && downloadPopover.doc.boletoFileUrl
+                  ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                  : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+              }`}
+            >
+              <FolderArchive
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  downloadPopover.doc.nfFileUrl && downloadPopover.doc.boletoFileUrl
+                    ? 'text-[var(--nx-primary)]'
+                    : 'text-[var(--nx-muted)]'
+                }`}
+              />
+              <span>Baixar os dois (.zip)</span>
+            </button>
           </div>,
           document.body
         )}
@@ -1951,7 +2093,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               <div className="nx-modal-main nx-modal-main--wide p-5 sm:p-6">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
-                    <Receipt className="w-4 h-4 text-[var(--nx-primary)]" />
+                    <CircleDollarSign className="w-4 h-4 text-[var(--nx-primary)]" />
                     <h2 className="text-lg font-bold text-[var(--nx-text)]">
                       {form.id ? 'Editar Cobrança' : 'Nova Cobrança'}
                     </h2>
@@ -2121,16 +2263,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 )}
 
                 <form onSubmit={handleSaveBilling} className="space-y-3.5">
-                  {/* Selecionar Cliente existente (opcional) + Nome */}
+                  {/* Selecionar Cliente existente (botão lupa -> painel lateral) + CPF / CNPJ (auto-preenchimento) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="nx-field !mb-0">
+                    <div className="nx-field !mb-0 relative">
                       <input
                         type="text"
                         placeholder=" "
                         required
-                        list="billing-clients-datalist"
+                        autoComplete="off"
                         value={form.customerName}
                         data-testid="billing-customer-name-input"
+                        style={{ paddingRight: '46px' }}
                         onChange={(e) => {
                           const val = e.target.value;
                           const matched = clients.find(
@@ -2142,7 +2285,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                             ...(matched
                               ? {
                                   clientId: matched.id,
-                                  customerDocument: matched.document || prev.customerDocument,
+                                  customerDocument: matched.document
+                                    ? formatCpfCnpj(matched.document)
+                                    : prev.customerDocument,
                                   customerPhone:
                                     matched.linkedContactPhone ||
                                     matched.phone ||
@@ -2154,27 +2299,69 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         }}
                       />
                       <label>Cliente / Empresa *</label>
-                      <datalist id="billing-clients-datalist">
-                        {clients.map((c) => (
-                          <option key={c.id} value={c.tradeName} />
-                        ))}
-                      </datalist>
+                      <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWaPanelOpen(false);
+                            setClientPanelOpen((o) => !o);
+                          }}
+                          aria-label="Pesquisar clientes cadastrados"
+                          title="Pesquisar clientes cadastrados"
+                          data-testid="billing-client-picker-trigger"
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+                            clientPanelOpen
+                              ? 'border-[#0A0A0B] bg-[#0A0A0B] text-[#D4FF00] dark:border-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                              : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] hover:text-[var(--nx-primary)]'
+                          }`}
+                        >
+                          <Search className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="nx-field !mb-0">
                       <input
                         type="text"
+                        inputMode="numeric"
                         placeholder=" "
+                        autoComplete="off"
                         value={form.customerDocument}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, customerDocument: e.target.value }))
-                        }
+                        data-testid="billing-document-input"
+                        onChange={(e) => {
+                          const formatted = formatCpfCnpj(e.target.value);
+                          const digits = normalizeDigits(formatted);
+                          const matched =
+                            digits.length === 11 || digits.length === 14
+                              ? clients.find((c) => normalizeDigits(c.document) === digits)
+                              : undefined;
+                          if (matched) {
+                            setForm((prev) => ({
+                              ...prev,
+                              customerDocument: formatted,
+                              clientId: matched.id,
+                              customerName:
+                                matched.tradeName || matched.legalName || prev.customerName,
+                              customerPhone:
+                                matched.linkedContactPhone ||
+                                matched.phone ||
+                                prev.customerPhone,
+                              customerEmail: matched.email || prev.customerEmail
+                            }));
+                            setSuggestedClientPrompt(null);
+                            if (form.clientId !== matched.id) {
+                              onNotify(`Cliente "${matched.tradeName}" preenchido pelo CPF/CNPJ.`);
+                            }
+                          } else {
+                            setForm((p) => ({ ...p, customerDocument: formatted }));
+                          }
+                        }}
                       />
                       <label>CPF / CNPJ</label>
                     </div>
                   </div>
 
-                  {/* Telefone WhatsApp (digitável + ícone seletor de contato) + E-mail */}
+                  {/* Telefone WhatsApp (digitável + ícone seletor de contato) + E-mail (auto-preenchimento NEO) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="nx-field !mb-0 relative">
                       <input
@@ -2191,19 +2378,27 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
                         <WhatsAppPickerButton
                           active={waPanelOpen}
-                          onClick={() => setWaPanelOpen((o) => !o)}
+                          onClick={() => {
+                            setClientPanelOpen(false);
+                            setWaPanelOpen((o) => !o);
+                          }}
                         />
                       </div>
                     </div>
 
-                    <div className="nx-field !mb-0">
+                    <div ref={emailFieldRef} className="nx-field !mb-0 relative">
                       <input
                         type="email"
                         placeholder=" "
+                        autoComplete="off"
                         value={form.customerEmail}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, customerEmail: e.target.value }))
-                        }
+                        data-testid="billing-email-input"
+                        onFocus={() => setShowEmailSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowEmailSuggestions(false), 120)}
+                        onChange={(e) => {
+                          setForm((p) => ({ ...p, customerEmail: e.target.value }));
+                          setShowEmailSuggestions(true);
+                        }}
                       />
                       <label>E-mail</label>
                     </div>
@@ -2314,22 +2509,159 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 </form>
               </div>
 
-              <WhatsAppContactsSidePanel
-                isOpen={waPanelOpen}
-                onClose={() => setWaPanelOpen(false)}
-                contacts={whatsappContacts}
-                selectedPhone={form.customerPhone}
-                onSelect={(contact) => {
-                  const displayName = contact.name || contact.pushName || '';
-                  setForm((prev) => ({
-                    ...prev,
-                    customerPhone: contact.phone,
-                    customerName: prev.customerName.trim() ? prev.customerName : displayName
-                  }));
-                }}
-              />
+              {!clientPanelOpen && (
+                <WhatsAppContactsSidePanel
+                  isOpen={waPanelOpen}
+                  onClose={() => setWaPanelOpen(false)}
+                  contacts={whatsappContacts}
+                  selectedPhone={form.customerPhone}
+                  onSelect={(contact) => {
+                    const displayName = contact.name || contact.pushName || '';
+                    setForm((prev) => ({
+                      ...prev,
+                      customerPhone: contact.phone,
+                      customerName: prev.customerName.trim() ? prev.customerName : displayName
+                    }));
+                  }}
+                />
+              )}
+
+              {/* Painel Lateral Acoplado: Pesquisa de Clientes Cadastrados */}
+              {clientPanelOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
+                    onClick={() => setClientPanelOpen(false)}
+                  />
+                  <div
+                    className="nx-modal-side-panel open"
+                    role="dialog"
+                    aria-label="Selecionar Cliente Cadastrado"
+                    data-testid="billing-client-side-panel"
+                  >
+                    <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--nx-border)] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Building2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
+                        <span className="text-sm font-bold text-[var(--nx-text)] truncate">
+                          Clientes Cadastrados
+                        </span>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] tabular-data shrink-0">
+                          {clients.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setClientPanelOpen(false)}
+                        aria-label="Fechar lista de clientes"
+                        className="w-7 h-7 rounded-full border border-[var(--nx-border-strong)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="p-3 border-b border-[var(--nx-border)] shrink-0">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={clientPanelQuery}
+                          onChange={(e) => setClientPanelQuery(e.target.value)}
+                          placeholder="Buscar nome, CPF/CNPJ, telefone..."
+                          data-testid="billing-client-panel-search"
+                          className="nx-search-input w-full !h-9 !text-xs"
+                          autoFocus
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                      {filteredModalClients.length === 0 ? (
+                        <div className="py-10 px-4 text-center text-xs text-[var(--nx-subtle)]">
+                          Nenhum cliente encontrado.
+                        </div>
+                      ) : (
+                        filteredModalClients.slice(0, 60).map((client) => {
+                          const selected = form.clientId === client.id;
+                          const docDisplay = client.document ? formatCpfCnpj(client.document) : '';
+                          const initial = (client.tradeName || client.legalName || 'C')
+                            .trim()
+                            .charAt(0)
+                            .toUpperCase();
+                          return (
+                            <button
+                              key={client.id}
+                              type="button"
+                              onClick={() => {
+                                applyClientToForm(client, `Cliente "${client.tradeName}" selecionado.`);
+                                setClientPanelOpen(false);
+                              }}
+                              data-testid={`billing-client-option-${client.id}`}
+                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-colors ${
+                                selected
+                                  ? 'border-[var(--nx-primary)] bg-[var(--nx-primary-soft)]'
+                                  : 'border-transparent hover:bg-[var(--nx-surface-alt)]'
+                              }`}
+                            >
+                              <div className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-xs font-bold text-[var(--nx-text)] shrink-0">
+                                {initial}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-[var(--nx-text)] truncate">
+                                  {client.tradeName}
+                                </div>
+                                <div className="text-[11px] text-[var(--nx-muted)] truncate tabular-data">
+                                  {docDisplay || client.linkedContactPhone || client.phone || client.email || 'Sem documento'}
+                                </div>
+                              </div>
+                              {selected && (
+                                <Check className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>,
+          document.body
+        )}
+
+      {/* PORTAL: AUTO-PREENCHIMENTO DE E-MAIL NEO */}
+      {isEmailDropdownVisible &&
+        emailDropdownRect &&
+        createPortal(
+          <ul
+            data-testid="billing-email-suggestions"
+            className="nx-email-suggestions"
+            style={{
+              position: 'fixed',
+              top: emailDropdownRect.top,
+              left: emailDropdownRect.left,
+              width: emailDropdownRect.width,
+              right: 'auto',
+              zIndex: 10030,
+              transform: emailDropdownRect.openUpward ? 'translateY(-100%)' : undefined
+            }}
+          >
+            {emailSuggestions.map((sug) => (
+              <li key={sug}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setForm((p) => ({ ...p, customerEmail: sug }));
+                    setShowEmailSuggestions(false);
+                  }}
+                >
+                  <span className="font-semibold text-[var(--nx-text)]">{emailLocalPart.trim()}</span>
+                  <span className="text-[var(--nx-muted)]">{sug.slice(emailLocalPart.trim().length)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>,
           document.body
         )}
     </div>

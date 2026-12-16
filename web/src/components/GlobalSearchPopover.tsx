@@ -15,7 +15,7 @@ import {
   Scissors,
   Calendar,
   Repeat,
-  FileText,
+  CircleDollarSign,
   QrCode,
   Sliders,
   Layers,
@@ -252,7 +252,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
         group: 'Funções & Páginas',
         keywords: 'cobrancas documentos boletos pix comprovantes notas fiscais xml pdf financeiro',
         tab: 'documents',
-        icon: FileText
+        icon: CircleDollarSign
       });
     }
 

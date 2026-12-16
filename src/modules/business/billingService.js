@@ -26,7 +26,7 @@ const FONTS_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const FONT_REGULAR = path.join(FONTS_DIR, 'IBMPlexSans-Regular.ttf');
 const FONT_BOLD = path.join(FONTS_DIR, 'IBMPlexSans-Bold.ttf');
 
-const VALID_STATUSES = new Set(['PENDING', 'OVERDUE', 'PAYMENT_REPORTED', 'PAID', 'DRAFT', 'ARCHIVED', 'REVIEWED']);
+const VALID_STATUSES = new Set(['OPEN', 'PENDING', 'OVERDUE', 'PAYMENT_REPORTED', 'PAID', 'DRAFT', 'ARCHIVED', 'REVIEWED']);
 
 function normalizeText(raw) {
   return String(raw || '')
@@ -93,12 +93,21 @@ function formatMoneyBr(amount) {
 }
 
 function computeEffectiveStatus(doc, todayIso) {
-  const rawStatus = String(doc?.status || 'PENDING').toUpperCase();
-  if (rawStatus === 'REVIEWED') return 'PAID';
-  if (rawStatus === 'PENDING' && doc?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(doc.dueDate)) {
-    if (doc.dueDate < todayIso) return 'OVERDUE';
+  const rawStatus = String(doc?.status || 'OPEN').toUpperCase();
+  if (rawStatus === 'REVIEWED' || rawStatus === 'PAID') return 'PAID';
+  if (rawStatus === 'PAYMENT_REPORTED' || rawStatus === 'DRAFT' || rawStatus === 'ARCHIVED' || rawStatus === 'OVERDUE') {
+    return rawStatus;
   }
-  return rawStatus;
+  if ((rawStatus === 'OPEN' || rawStatus === 'PENDING') && doc?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(doc.dueDate)) {
+    const todayMs = new Date(`${todayIso}T12:00:00Z`).getTime();
+    const dueMs = new Date(`${doc.dueDate}T12:00:00Z`).getTime();
+    if (Number.isFinite(todayMs) && Number.isFinite(dueMs)) {
+      const diffDays = Math.round((dueMs - todayMs) / 86400000);
+      if (diffDays < 0) return 'OVERDUE';
+      if (diffDays >= 0 && diffDays <= 3) return 'PENDING';
+    }
+  }
+  return rawStatus === 'PENDING' ? 'PENDING' : 'OPEN';
 }
 
 function statusLabelPt(effectiveStatus) {
@@ -114,8 +123,10 @@ function statusLabelPt(effectiveStatus) {
     case 'ARCHIVED':
       return 'Arquivado';
     case 'PENDING':
-    default:
       return 'Vencendo';
+    case 'OPEN':
+    default:
+      return 'Em aberto';
   }
 }
 
@@ -528,8 +539,8 @@ async function createOrUpdateBilling(tenantId, data = {}) {
       ? 'BOLETO'
       : String(data.docType || 'BOLETO').trim() || 'BOLETO';
 
-  const rawStatus = String(data.status || 'PENDING').toUpperCase();
-  const safeStatus = VALID_STATUSES.has(rawStatus) ? rawStatus : 'PENDING';
+  const rawStatus = String(data.status || 'OPEN').toUpperCase();
+  const safeStatus = VALID_STATUSES.has(rawStatus) ? rawStatus : 'OPEN';
 
   const payload = {
     clientId: validatedClientId,
@@ -1082,14 +1093,14 @@ async function exportBillingsPdf(tenant, { ids = null, monthLabel = 'Todos os me
     // Resumo KPI
     let sumTotal = 0;
     let sumPaid = 0;
-    let sumPending = 0;
+    let sumOpenOrPending = 0;
     let sumOverdue = 0;
     for (const it of items) {
       const val = Number(it.amount) || 0;
       sumTotal += val;
       if (it.effectiveStatus === 'PAID') sumPaid += val;
       else if (it.effectiveStatus === 'OVERDUE') sumOverdue += val;
-      else if (it.effectiveStatus !== 'DRAFT' && it.effectiveStatus !== 'ARCHIVED') sumPending += val;
+      else if (it.effectiveStatus !== 'DRAFT' && it.effectiveStatus !== 'ARCHIVED') sumOpenOrPending += val;
     }
 
     const kpiY = 102;
@@ -1097,7 +1108,7 @@ async function exportBillingsPdf(tenant, { ids = null, monthLabel = 'Todos os me
     const kpis = [
       { label: 'TOTAL LISTADO', value: formatMoneyBr(sumTotal), accent: '#0A0A0B' },
       { label: 'PAGOS', value: formatMoneyBr(sumPaid), accent: '#15803D' },
-      { label: 'VENCENDO', value: formatMoneyBr(sumPending), accent: '#B45309' },
+      { label: 'EM ABERTO / VENC.', value: formatMoneyBr(sumOpenOrPending), accent: '#B45309' },
       { label: 'ATRASADOS', value: formatMoneyBr(sumOverdue), accent: '#B91C1C' }
     ];
 

@@ -9,7 +9,7 @@ import {
   Users,
   Repeat,
   FileText,
-  Receipt,
+  CircleDollarSign,
   Settings,
   LayoutGrid,
   X,
@@ -209,7 +209,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
     ...(hasWebLinks ? [{ tab: 'web_links', label: 'Web · Links', icon: Globe }] : []),
     ...(hasStock || hasServices ? [{ tab: 'promotions', label: 'Promoções', icon: Tag }] : []),
     ...(hasAppointments ? [{ tab: 'appointments', label: 'Agenda', icon: Calendar }] : []),
-    ...(hasDocuments ? [{ tab: 'documents', label: 'Cobranças', icon: Receipt }] : [])
+    ...(hasDocuments ? [{ tab: 'documents', label: 'Cobranças', icon: CircleDollarSign }] : [])
   ];
 
   const configTiles: SheetTile[] = [

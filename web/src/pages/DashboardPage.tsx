@@ -6,7 +6,7 @@ import {
   Scissors,
   Calendar,
   FileText,
-  Receipt,
+  CircleDollarSign,
   MessageSquare,
   Settings,
   Lock,
@@ -3136,7 +3136,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {
                 key: 'documents',
                 label: 'Cobranças',
-                icon: Receipt,
+                icon: CircleDollarSign,
                 count: documents.length,
                 show: enabledModules.includes('documents')
               }
@@ -5281,7 +5281,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       key: 'documents',
                       title: 'Cobranças, Notas Fiscais & Boletos',
                       desc: 'Libera Cobranças para extração automática de NF/Boleto, exportação PDF e avisos no vencimento.',
-                      icon: Receipt
+                      icon: CircleDollarSign
                     },
                     {
                       key: 'web_links',
