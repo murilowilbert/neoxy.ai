@@ -1002,8 +1002,17 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
 }
 
 function classifyYesNo(rawText) {
-  const norm = normalizeText(rawText).replace(/[!.,?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const rawStr = String(rawText || '').trim();
+  // Perguntas nunca são confirmação/cancelamento automático (ex: "opa, tudo certo?")
+  if (rawStr.includes('?')) return null;
+
+  const norm = normalizeText(rawStr).replace(/[!.,?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!norm) return null;
+
+  // Saudações avulsas não devem disparar confirmação acidental de rascunho antigo
+  if (/^(opa|oi|ola|bom dia|boa tarde|boa noite|fala|e ai|eae)\b/.test(norm)) {
+    return null;
+  }
 
   const negativePatterns = [
     /^(nao|n|negativo|cancela|cancelar|desmarcar|desmarco|remarcar|adiar)\b/,
@@ -1101,14 +1110,22 @@ async function tryHandleConfirmationReply({
     : `Entendido, ${firstName}! Marquei *${serviceLabel}* (${dateBr} às ${timeBr}) como desconfirmado aqui na agenda. Se quiser remarcar para outro dia ou horário, é só avisar.`;
 
   if (instanceName) {
-    if (syncPrefs?.typingIndicator !== false) {
-      const typingMs = antiBanService.computeTypingDelayMs(replyText, tenant);
-      await evolutionClient
-        .sendTypingIndicator(instanceName, customerPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
-        .catch(() => {});
-    }
+    const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+      ? lastMessageKey.remoteJid
+      : customerPhone;
+    const typingMs =
+      syncPrefs?.typingIndicator !== false
+        ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(replyText, tenant)))
+        : 0;
     await evolutionClient
-      .sendTextMessage(instanceName, customerPhone, replyText, lastMessageKey, overrideCfg)
+      .sendTextMessage(
+        instanceName,
+        targetJid,
+        replyText,
+        lastMessageKey,
+        overrideCfg,
+        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+      )
       .catch(() => {});
   }
 
@@ -1422,17 +1439,22 @@ async function commitOperatorDraft({
 
   const typingMs =
     syncPrefs?.typingIndicator !== false
-      ? antiBanService.computeTypingDelayMs(savedMsg, tenant)
+      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(savedMsg, tenant)))
       : 0;
 
   if (instanceName) {
-    if (typingMs > 0) {
-      await evolutionClient
-        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
-        .catch(() => {});
-    }
+    const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+      ? lastMessageKey.remoteJid
+      : operatorPhone;
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, savedMsg, lastMessageKey, overrideCfg)
+      .sendTextMessage(
+        instanceName,
+        targetJid,
+        savedMsg,
+        lastMessageKey,
+        overrideCfg,
+        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+      )
       .catch(() => {});
   }
 
@@ -1479,17 +1501,22 @@ async function cancelOperatorDraft({
   const cancelMsg = 'Combinado, cancelei o rascunho. Nada foi salvo na agenda.';
   const typingMs =
     syncPrefs?.typingIndicator !== false
-      ? antiBanService.computeTypingDelayMs(cancelMsg, tenant)
+      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(cancelMsg, tenant)))
       : 0;
 
   if (instanceName) {
-    if (typingMs > 0) {
-      await evolutionClient
-        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
-        .catch(() => {});
-    }
+    const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+      ? lastMessageKey.remoteJid
+      : operatorPhone;
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, cancelMsg, lastMessageKey, overrideCfg)
+      .sendTextMessage(
+        instanceName,
+        targetJid,
+        cancelMsg,
+        lastMessageKey,
+        overrideCfg,
+        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+      )
       .catch(() => {});
   }
 
@@ -1528,7 +1555,7 @@ async function dispatchAgendaDraftPrompt({
   const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz);
   const typingMs =
     syncPrefs?.typingIndicator !== false
-      ? antiBanService.computeTypingDelayMs(confirmMsg, tenant)
+      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(confirmMsg, tenant)))
       : 0;
 
   let contactCardDataUrl = null;
@@ -1547,14 +1574,19 @@ async function dispatchAgendaDraftPrompt({
   }
 
   if (instanceName) {
-    // 1. Dispara "digitando..." desacoplado e envia primeiro a mensagem de confirmação padronizada
-    if (typingMs > 0) {
-      await evolutionClient
-        .sendTypingIndicator(instanceName, operatorPhone, typingMs, overrideCfg, lastMessageKey?.remoteJid)
-        .catch(() => {});
-    }
+    // 1. Dispara mensagem de confirmação padronizada com "digitando..." nativo
+    const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+      ? lastMessageKey.remoteJid
+      : operatorPhone;
     await evolutionClient
-      .sendTextMessage(instanceName, operatorPhone, confirmMsg, lastMessageKey, overrideCfg)
+      .sendTextMessage(
+        instanceName,
+        targetJid,
+        confirmMsg,
+        lastMessageKey,
+        overrideCfg,
+        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+      )
       .catch(() => {});
 
     // 2. Se achou contato no WhatsApp, envia logo em seguida o cartão horizontal avulso (sem legenda nem citação para não cortar no iOS)
@@ -1749,7 +1781,8 @@ async function createOrUpdateOperatorDraft({
     dateIso: finalDateIso,
     timeStr,
     scheduledAt: scheduledDate.toISOString(),
-    durationMinutes
+    durationMinutes,
+    updatedAt: Date.now()
   };
 
   const conflictInfo = await checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes);
@@ -1765,6 +1798,8 @@ async function createOrUpdateOperatorDraft({
     overrideCfg
   });
 }
+
+const OPERATOR_DRAFT_TTL_MS = 20 * 60 * 1000;
 
 /**
  * Trata respostas de texto OU áudio do operador enquanto existe um rascunho pendente de confirmação.
@@ -1806,6 +1841,29 @@ async function handleOperatorPendingDraftTurn({
   if (!draft) {
     await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
     return null;
+  }
+
+  const draftTs = Number(
+    draft.updatedAt ||
+      draft.createdAt ||
+      (session.lastInteraction ? new Date(session.lastInteraction).getTime() : 0)
+  );
+  if (!draftTs || Date.now() - draftTs > OPERATOR_DRAFT_TTL_MS) {
+    await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
+    return null;
+  }
+
+  // Perguntas ou saudações avulsas (ex: "opa, tudo certo?" ou "tenho boleto em aberto?") não devem confirmar rascunho
+  if (trimmed && audioParts.length === 0) {
+    const billingService = require('./billingService');
+    const normTrimmed = normalizeText(trimmed);
+    if (
+      trimmed.includes('?') ||
+      /^(opa|oi|ola|bom dia|boa tarde|boa noite|fala|e ai|eae)\b/.test(normTrimmed) ||
+      billingService.isOpenBillingInquiryIntent(trimmed)
+    ) {
+      return null;
+    }
   }
 
   const label = userInputLabel || trimmed || (audioParts.length > 0 ? '[Áudio enviado pelo colaborador]' : '');
@@ -2244,6 +2302,7 @@ module.exports = {
   getAvailableSlots,
   buildAvailabilityPromptContext,
   sendAppointmentConfirmation,
+  classifyYesNo,
   tryHandleConfirmationReply,
   formatDateIsoLocal,
   formatTimeBr,

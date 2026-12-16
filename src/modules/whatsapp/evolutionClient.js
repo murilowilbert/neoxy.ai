@@ -56,7 +56,10 @@ class EvolutionClient {
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
     try {
       const httpClient = this.getHttpClient(overrideCfg);
-      const target = this.resolveTargetNumber(number);
+      const quotedJid = String(quotedMessageKey?.remoteJid || '').trim();
+      const target = /@s\.whatsapp\.net$/i.test(quotedJid)
+        ? quotedJid
+        : this.resolveTargetNumber(number);
       if (!target) return null;
       const payload = {
         number: target,
@@ -70,7 +73,7 @@ class EvolutionClient {
       if (Number.isFinite(delayNum) && delayNum > 0) {
         payload.delay = Math.round(delayNum);
         payload.presence = options?.presence || 'composing';
-        reqConfig.timeout = Math.max(15000, payload.delay + 12000);
+        reqConfig.timeout = Math.max(20000, payload.delay + 15000);
       }
       const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, reqConfig);
       return response.data;
@@ -140,23 +143,25 @@ class EvolutionClient {
       );
       return response.data;
     } catch (err) {
-      logger.debug({ err: err?.message, instanceName, presence }, 'Falha silenciosa ao enviar presença');
+      logger.warn({ err: err?.message, status: err?.response?.status, instanceName, presence }, 'Falha ao enviar presença para Evolution API');
       return null;
     }
   }
 
   /**
-   * Simula "digitando..." por `durationMs` (1.2s–5.5s) para telefone limpo e eventual JID @lid (iOS/Android Multi-Device).
+   * Simula "digitando..." por `durationMs` (1.6s–5.5s) para telefone limpo e eventual JID @s.whatsapp.net / @lid.
    */
   async sendTypingIndicator(instanceName, phoneNumber, durationMs = 2000, overrideCfg = null, altJid = null) {
     if (!instanceName) return null;
-    const clampedMs = Math.min(5500, Math.max(1200, Math.round(Number(durationMs) || 2000)));
+    const clampedMs = Math.min(5500, Math.max(1600, Math.round(Number(durationMs) || 2000)));
     const targets = [];
-    const primary = this.resolveTargetNumber(phoneNumber);
-    if (primary) targets.push(primary);
     const alt = String(altJid || '').trim();
-    if (alt && /@lid$/i.test(alt) && !targets.includes(alt)) {
+    if (alt && /@(?:s\.whatsapp\.net|lid)$/i.test(alt)) {
       targets.push(alt);
+    }
+    const primary = this.resolveTargetNumber(phoneNumber);
+    if (primary && !targets.some((t) => t.startsWith(primary))) {
+      targets.push(primary);
     }
     if (targets.length === 0) return null;
 

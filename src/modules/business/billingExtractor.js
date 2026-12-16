@@ -147,6 +147,89 @@ function formatCpfCnpjDigits(digits) {
   return d || '';
 }
 
+function formatCepDigits(raw) {
+  const d = String(raw || '').replace(/\D/g, '').slice(0, 8);
+  if (d.length === 8) return `${d.slice(0, 5)}-${d.slice(5)}`;
+  return '';
+}
+
+const PT_LOWER_WORDS = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'e', 'em', 'na', 'no', 'nas', 'nos',
+  'com', 'para', 'por', 'a', 'o', 'as', 'os'
+]);
+const BR_UFS = new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
+  'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC',
+  'SP', 'SE', 'TO'
+]);
+const KEEP_UPPER_ACRONYMS = new Set(['ME', 'EPP', 'SA', 'S/A', 'EIRELI', 'CPF', 'CNPJ', 'CEP', 'NF', 'NFE', 'NF-E', 'BR']);
+
+function formatBrazilianTitleCase(raw, { isAddress = false } = {}) {
+  const input = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!input) return '';
+
+  const letters = input.replace(/[^A-Za-zÀ-ÿ]/g, '');
+  const upperCount = (input.match(/[A-ZÀ-Ý]/g) || []).length;
+  const shouldNormalizeCase = letters.length > 0 && (upperCount / letters.length >= 0.65 || input === input.toLowerCase());
+
+  const tokens = input.split(' ');
+  const out = tokens.map((token, idx) => {
+    const cleanAlpha = token.replace(/[^A-Za-zÀ-ÿ/-]/g, '');
+    const upper = cleanAlpha.toUpperCase();
+
+    if (!cleanAlpha) return token;
+    if (/^\d+$/.test(token)) return token;
+    if (BR_UFS.has(upper) && token.length <= 3) return upper;
+    if (KEEP_UPPER_ACRONYMS.has(upper)) return upper === 'NFE' ? 'NF-e' : upper;
+    if (upper === 'LTDA' || upper === 'LTDA.') return token.endsWith('.') ? 'Ltda.' : 'Ltda';
+
+    if (isAddress) {
+      if (upper === 'AV' || upper === 'AV.') return 'Av.';
+      if (upper === 'R' || upper === 'R.') return 'Rua';
+      if (upper === 'ROD' || upper === 'ROD.') return 'Rod.';
+      if (upper === 'EST' || upper === 'EST.') return 'Est.';
+      if (upper === 'TRAV' || upper === 'TV' || upper === 'TV.') return 'Tv.';
+      if (upper === 'S/N') return 's/n';
+    }
+
+    if (!shouldNormalizeCase) return token;
+
+    const lower = token.toLowerCase();
+    const bareLower = lower.replace(/[.,;:]+$/, '');
+    const trailingPunct = lower.slice(bareLower.length);
+
+    if (idx > 0 && PT_LOWER_WORDS.has(bareLower)) {
+      return bareLower + trailingPunct;
+    }
+
+    // Preserva pontuação interna como hífen (ex: Santa-Cruz)
+    const capitalized = bareLower.replace(/(^|[-\/])([a-zà-ÿ])/g, (_m, sep, ch) => `${sep}${ch.toUpperCase()}`);
+    return capitalized + trailingPunct;
+  });
+
+  return out.join(' ');
+}
+
+function composeStructuredAddress({ street = '', number = '', neighborhood = '', city = '', state = '', cep = '' } = {}) {
+  const cleanStreet = formatBrazilianTitleCase(street, { isAddress: true });
+  const cleanNumber = String(number || '').trim();
+  const cleanNeighborhood = formatBrazilianTitleCase(neighborhood, { isAddress: true });
+  const cleanCity = formatBrazilianTitleCase(city, { isAddress: false });
+  const cleanState = String(state || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 2);
+  const cleanCep = formatCepDigits(cep);
+
+  const parts = [];
+  if (cleanStreet) parts.push(cleanStreet);
+  if (cleanNumber) parts.push(cleanNumber);
+  if (cleanNeighborhood) parts.push(cleanNeighborhood);
+  if (cleanCity && cleanState) parts.push(`${cleanCity} - ${cleanState}`);
+  else if (cleanCity) parts.push(cleanCity);
+  else if (cleanState) parts.push(cleanState);
+  if (cleanCep) parts.push(`CEP ${cleanCep}`);
+
+  return parts.join(', ');
+}
+
 function normalizePhoneBr(raw) {
   const d = String(raw || '').replace(/\D/g, '');
   if (d.length < 8) return '';
@@ -211,11 +294,12 @@ function parseNfeXml(xmlString) {
     extractXmlTag(destBlock, 'Cpf') ||
     '';
 
-  const customerName =
+  const rawCustomerName =
     extractXmlTag(destBlock, 'xNome') ||
     extractXmlTag(destBlock, 'RazaoSocial') ||
     extractXmlTag(destBlock, 'Nome') ||
     '';
+  const customerName = formatBrazilianTitleCase(rawCustomerName);
 
   const customerEmail =
     extractXmlTag(destBlock, 'email') ||
@@ -236,13 +320,14 @@ function parseNfeXml(xmlString) {
   const uf = extractXmlTag(enderDest, 'UF') || extractXmlTag(enderDest, 'Uf');
   const cep = extractXmlTag(enderDest, 'CEP') || extractXmlTag(enderDest, 'Cep');
 
-  const addressParts = [
-    [street, num].filter(Boolean).join(', '),
-    bairro,
-    [city, uf].filter(Boolean).join(' - '),
-    cep ? `CEP ${cep}` : ''
-  ].filter(Boolean);
-  const customerAddress = addressParts.join(', ');
+  const customerAddress = composeStructuredAddress({
+    street,
+    number: num,
+    neighborhood: bairro,
+    city,
+    state: uf,
+    cep
+  });
 
   const ideBlock = extractXmlSection(xml, 'ide') || extractXmlSection(xml, 'InfNfse') || '';
   const nfNumber =
@@ -289,6 +374,9 @@ function parseNfeXml(xmlString) {
     customerEmail,
     customerPhone,
     customerAddress,
+    customerCep: formatCepDigits(cep),
+    customerCity: formatBrazilianTitleCase(city),
+    customerState: String(uf || '').toUpperCase().slice(0, 2),
     amount,
     dueDate,
     summary: summaryParts.join(' · ') || 'Nota Fiscal XML importada'
@@ -308,6 +396,7 @@ function fallbackExtractFromPdfBytes(buffer, originalName = '') {
 
   const cnpjMatch = combined.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/);
   const cpfMatch = combined.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b/);
+  const cepMatch = combined.match(/\b(\d{5}-\d{3})\b/);
   const emailMatch = combined.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/);
   const moneyMatch = combined.match(/(?:R\$\s*|Valor(?:\s+do\s+Documento)?[:\s]*)([\d]{1,3}(?:\.[\d]{3})*,[\d]{2})/i);
   const dueMatch = combined.match(/(?:Vencimento|Venc\.?)[:\s]*(\d{2}[\/-]\d{2}[\/-]\d{4})/i) ||
@@ -317,7 +406,10 @@ function fallbackExtractFromPdfBytes(buffer, originalName = '') {
 
   const amount = moneyMatch ? parseMoneyValue(moneyMatch[1]) : null;
   const dueDate = dueMatch ? normalizeIsoDate(dueMatch[1]) : '';
-  const customerName = nameLineMatch ? nameLineMatch[1].replace(/\s+/g, ' ').trim() : '';
+  const customerName = nameLineMatch
+    ? formatBrazilianTitleCase(nameLineMatch[1].replace(/\s+/g, ' ').trim())
+    : '';
+  const customerCep = cepMatch ? formatCepDigits(cepMatch[1]) : '';
 
   return {
     docRole,
@@ -327,7 +419,8 @@ function fallbackExtractFromPdfBytes(buffer, originalName = '') {
     customerDocument: cnpjMatch ? cnpjMatch[1] : cpfMatch ? cpfMatch[1] : '',
     customerEmail: emailMatch ? emailMatch[1].toLowerCase() : '',
     customerPhone: phoneMatch ? normalizePhoneBr(phoneMatch[0]) : '',
-    customerAddress: '',
+    customerAddress: customerCep ? `CEP ${customerCep}` : '',
+    customerCep,
     amount,
     dueDate,
     summary: `Extraído de PDF (${docRole === 'NF' ? 'Nota Fiscal' : 'Boleto'})`
@@ -350,7 +443,7 @@ async function extractPdfBillingData(buffer, originalName = '', tenant = null) {
       model: modelName,
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 900,
+        maxOutputTokens: 1100,
         responseMimeType: 'application/json'
       }
     });
@@ -362,13 +455,19 @@ async function extractPdfBillingData(buffer, originalName = '', tenant = null) {
       '  "docRole": "NF" ou "BOLETO",',
       '  "title": "título curto identificador ex: NF-e nº 1234 ou Boleto Mensalidade",',
       '  "nfNumber": "número da nota se houver ou string vazia",',
-      '  "customerName": "nome/razão social do CLIENTE / PAGADOR / SACADO / DESTINATÁRIO (não do emissor!)",',
+      '  "customerName": "nome/razão social do CLIENTE / PAGADOR / SACADO / DESTINATÁRIO (não do emissor! Em Title Case normal, nunca tudo maiúsculo)",',
       '  "customerDocument": "CPF ou CNPJ formatado do cliente/pagador/destinatário",',
       '  "customerEmail": "e-mail do cliente se visível ou string vazia",',
       '  "customerPhone": "telefone/WhatsApp do cliente somente dígitos se visível ou string vazia",',
-      '  "customerAddress": "endereço completo do cliente se visível ou string vazia",',
+      '  "customerStreet": "logradouro/rua/avenida do cliente (ex: Av. Ildo Meneghetti) ou string vazia",',
+      '  "customerNumber": "número do endereço do cliente ou string vazia",',
+      '  "customerNeighborhood": "bairro do cliente ou string vazia",',
+      '  "customerCity": "cidade/município do cliente ou string vazia",',
+      '  "customerState": "sigla UF de 2 letras do cliente (ex: RS) ou string vazia",',
+      '  "customerCep": "CEP do cliente formato XXXXX-XXX ou 8 dígitos ou string vazia",',
+      '  "customerAddress": "endereço completo do cliente caso não consiga separar nos campos acima",',
       '  "amount": numero_float_total_ou_null,',
-      '  "dueDate": "YYYY-MM-DD do vencimento (ou data de emissão se NF sem vencimento) ou string vazia",',
+      '  "dueDate": "YYYY-MM-DD — se for BOLETO, OBRIGATORIAMENTE extraia a data exata do campo Vencimento (não a data do documento); se for NF, extraia a data de vencimento da fatura/duplicata se existir ou a emissão.",',
       '  "summary": "resumo objetivo em 1 frase"',
       '}'
     ].join('\n');
@@ -391,15 +490,34 @@ async function extractPdfBillingData(buffer, originalName = '', tenant = null) {
 
     const parsed = JSON.parse(jsonMatch[0]);
     const docRole = String(parsed.docRole || '').toUpperCase() === 'NF' ? 'NF' : 'BOLETO';
+    const customerName = formatBrazilianTitleCase(String(parsed.customerName || '').trim().slice(0, 140));
+    const structuredAddr = composeStructuredAddress({
+      street: parsed.customerStreet || '',
+      number: parsed.customerNumber || '',
+      neighborhood: parsed.customerNeighborhood || '',
+      city: parsed.customerCity || '',
+      state: parsed.customerState || '',
+      cep: parsed.customerCep || ''
+    });
+    const fallbackAddr = formatBrazilianTitleCase(String(parsed.customerAddress || '').trim(), { isAddress: true });
+    let customerAddress = structuredAddr || fallbackAddr;
+    const cepDigits = formatCepDigits(parsed.customerCep || '');
+    if (customerAddress && cepDigits && !customerAddress.includes(cepDigits)) {
+      customerAddress = `${customerAddress}, CEP ${cepDigits}`;
+    }
+
     return {
       docRole,
       title: String(parsed.title || (docRole === 'NF' ? 'Nota Fiscal' : 'Boleto Bancário')).trim().slice(0, 120),
       nfNumber: String(parsed.nfNumber || '').trim().slice(0, 40),
-      customerName: String(parsed.customerName || '').trim().slice(0, 140),
+      customerName,
       customerDocument: formatCpfCnpjDigits(parsed.customerDocument || ''),
       customerEmail: String(parsed.customerEmail || '').trim().toLowerCase().slice(0, 140),
       customerPhone: normalizePhoneBr(parsed.customerPhone || ''),
-      customerAddress: String(parsed.customerAddress || '').trim().slice(0, 240),
+      customerAddress: customerAddress.slice(0, 240),
+      customerCep: cepDigits,
+      customerCity: formatBrazilianTitleCase(parsed.customerCity || ''),
+      customerState: String(parsed.customerState || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 2),
       amount: parseMoneyValue(parsed.amount),
       dueDate: normalizeIsoDate(parsed.dueDate || ''),
       summary: String(parsed.summary || '').trim().slice(0, 260)
@@ -489,6 +607,9 @@ module.exports = {
   persistBillingAsset,
   readBillingAssetBuffer,
   formatCpfCnpjDigits,
+  formatCepDigits,
+  formatBrazilianTitleCase,
+  composeStructuredAddress,
   normalizePhoneBr,
   normalizeIsoDate,
   parseMoneyValue,

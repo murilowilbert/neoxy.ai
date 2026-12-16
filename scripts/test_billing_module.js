@@ -96,13 +96,13 @@ async function main() {
       <ide><nNF>4589</nNF><dhEmi>2026-12-16T10:00:00-03:00</dhEmi></ide>
       <dest>
         <CNPJ>12345678000195</CNPJ>
-        <xNome>Metalurgica Horizonte Ltda</xNome>
+        <xNome>METALURGICA HORIZONTE LTDA</xNome>
         <email>financeiro@horizonte.com.br</email>
         <enderDest>
-          <xLgr>Av. Brasil</xLgr>
+          <xLgr>AV BRASIL</xLgr>
           <nro>850</nro>
-          <xBairro>Centro</xBairro>
-          <xMun>Taquara</xMun>
+          <xBairro>CENTRO</xBairro>
+          <xMun>TAQUARA</xMun>
           <UF>RS</UF>
           <CEP>95600000</CEP>
           <fone>51991234567</fone>
@@ -123,12 +123,36 @@ async function main() {
 
     assert.strictEqual(xmlUpload.docRole, 'NF');
     assert.strictEqual(xmlUpload.extracted.customerName, 'Metalurgica Horizonte Ltda');
+    assert.strictEqual(
+      billingExtractor.formatBrazilianTitleCase('MUNICIPIO DE IGREJINHA'),
+      'Municipio de Igrejinha'
+    );
+    assert.strictEqual(
+      billingExtractor.formatBrazilianTitleCase('FIRENZE MOVEIS LTDA'),
+      'Firenze Moveis Ltda'
+    );
+    assert.strictEqual(
+      billingExtractor.formatBrazilianTitleCase('AV ILDO MENEGHETTI, 750', { isAddress: true }),
+      'Av. Ildo Meneghetti, 750'
+    );
+    assert.strictEqual(
+      xmlUpload.extracted.customerAddress,
+      'Av. Brasil, 850, Centro, Taquara - RS, CEP 95600-000'
+    );
     assert.strictEqual(xmlUpload.extracted.customerDocument, '12.345.678/0001-95');
     assert.strictEqual(xmlUpload.extracted.amount, 1450.75);
     assert.strictEqual(xmlUpload.extracted.dueDate, '2026-12-28');
     assert.strictEqual(xmlUpload.extracted.customerEmail, 'financeiro@horizonte.com.br');
     assert.strictEqual(xmlUpload.extracted.customerPhone, '5551991234567');
     assert(xmlUpload.suggestedNewClient, 'Cliente desconhecido deve retornar sugestão para auto-cadastro');
+    assert(
+      xmlUpload.suggestedNewClient.address.includes('CEP 95600-000') &&
+        xmlUpload.suggestedNewClient.address.includes('Taquara - RS'),
+      'Sugestão de cliente deve incluir Cidade, UF e CEP formatado'
+    );
+    const agendaService = require('../src/modules/business/agendaService');
+    assert.strictEqual(agendaService.classifyYesNo('opa, tudo certo?'), null, 'Perguntas não podem confirmar rascunho da agenda');
+    assert.strictEqual(agendaService.classifyYesNo('oi'), null, 'Saudações não podem confirmar rascunho da agenda');
     assert.strictEqual(
       xmlUpload.fileName,
       'Nota Fiscal - Metalurgica Horizonte Ltda - 28-12-2026.xml',

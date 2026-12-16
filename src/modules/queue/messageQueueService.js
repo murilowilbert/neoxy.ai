@@ -693,22 +693,20 @@ class MessageQueueService {
         if (autoReply) {
           if (instanceName) {
             await antiBanService.enforceRateLimit(tenant);
-            if (syncPrefs.typingIndicator !== false) {
-              const typingMs = antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant);
-              await evolutionClient.sendTypingIndicator(
-                instanceName,
-                presenceTarget,
-                typingMs,
-                overrideCfg,
-                lastMessageKey?.remoteJid
-              );
-            }
+            const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+              ? lastMessageKey.remoteJid
+              : presenceTarget;
+            const typingMs =
+              syncPrefs.typingIndicator !== false
+                ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant)))
+                : 0;
             await evolutionClient.sendTextMessage(
               instanceName,
-              presenceTarget,
+              canonicalTarget,
               autoReply.renderedText,
               features.quotedRepliesEnabled ? lastMessageKey : null,
-              overrideCfg
+              overrideCfg,
+              typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
             );
           }
           if (autoReply.triggerHandoff) {
@@ -794,28 +792,26 @@ class MessageQueueService {
         };
       }
 
-      // 7. Envia resposta via Evolution API com "digitando..." desacoplado + Citação
+      // 7. Envia resposta via Evolution API com "digitando..." nativo (delay + presence composing) + Citação
       if (aiResult.text && instanceName) {
+        const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+          ? lastMessageKey.remoteJid
+          : presenceTarget;
         const bubbles = aiResult.text.split('\n\n').filter((b) => b.trim() !== '');
         for (let idx = 0; idx < bubbles.length; idx++) {
           const bubble = bubbles[idx].trim();
           await antiBanService.enforceRateLimit(tenant);
-          if (syncPrefs.typingIndicator !== false) {
-            const typingMs = antiBanService.computeTypingDelayMs(bubble, tenant);
-            await evolutionClient.sendTypingIndicator(
-              instanceName,
-              presenceTarget,
-              typingMs,
-              overrideCfg,
-              lastMessageKey?.remoteJid
-            );
-          }
+          const typingMs =
+            syncPrefs.typingIndicator !== false
+              ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(bubble, tenant)))
+              : 0;
           await evolutionClient.sendTextMessage(
             instanceName,
-            presenceTarget,
+            canonicalTarget,
             bubble,
             idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null,
-            overrideCfg
+            overrideCfg,
+            typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
           );
           if (idx < bubbles.length - 1) {
             await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));

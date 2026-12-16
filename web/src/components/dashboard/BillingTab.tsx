@@ -376,6 +376,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   }>({});
   const [shaking, setShaking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dueDateManualRef = useRef(false);
 
   function triggerShake() {
     setShaking(false);
@@ -592,9 +593,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   );
 
   function openCreateModal() {
+    dueDateManualRef.current = false;
     setForm({
       ...EMPTY_FORM,
-      dueDate: todayIso
+      dueDate: ''
     });
     setFieldErrors({});
     setSuggestedClientPrompt(null);
@@ -606,6 +608,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   }
 
   function openEditModal(doc: BillingItem) {
+    dueDateManualRef.current = Boolean(doc.dueDate);
     setForm({
       id: doc.id,
       clientId: doc.clientId || '',
@@ -670,6 +673,15 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         const ext = res.extracted || {};
         setForm((prev) => {
           const isNf = res.docRole === 'NF';
+          const formattedExtractedAmount =
+            ext.amount !== null && ext.amount !== undefined && Number.isFinite(Number(ext.amount))
+              ? Number(ext.amount).toFixed(2).replace('.', ',')
+              : '';
+          // Quando sobe NF + Boleto, o vencimento do Boleto deve prevalecer caso o usuário não tenha digitado manualmente
+          const nextDueDate =
+            ext.dueDate && (!prev.dueDate.trim() || (!isNf && !dueDateManualRef.current))
+              ? ext.dueDate
+              : prev.dueDate;
           return {
             ...prev,
             clientId: prev.clientId || res.matchedClient?.id || '',
@@ -691,10 +703,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               : res.matchedClient?.email || ext.customerEmail || prev.customerEmail,
             amount: prev.amount.trim()
               ? prev.amount
-              : ext.amount !== null && ext.amount !== undefined
-              ? String(ext.amount)
-              : prev.amount,
-            dueDate: prev.dueDate.trim() ? prev.dueDate : ext.dueDate || prev.dueDate,
+              : formattedExtractedAmount || prev.amount,
+            dueDate: nextDueDate,
             ...(isNf
               ? {
                   nfFileUrl: res.fileUrl,
@@ -712,7 +722,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         if (res.matchedClient) {
           onNotify(`Arquivo lido e vinculado a "${res.matchedClient.tradeName}".`);
         } else if (res.suggestedNewClient) {
-          setSuggestedClientPrompt(res.suggestedNewClient);
+          setSuggestedClientPrompt((prev) => ({
+            document: res.suggestedNewClient.document || prev?.document || '',
+            tradeName: res.suggestedNewClient.tradeName || prev?.tradeName || '',
+            legalName: res.suggestedNewClient.legalName || prev?.legalName || '',
+            email: res.suggestedNewClient.email || prev?.email || '',
+            phone: res.suggestedNewClient.phone || prev?.phone || '',
+            address:
+              res.suggestedNewClient.address &&
+              (!prev?.address || res.suggestedNewClient.address.length >= prev.address.length)
+                ? res.suggestedNewClient.address
+                : prev?.address || res.suggestedNewClient.address || ''
+          }));
           onNotify('Dados extraídos! Cliente não encontrado no cadastro.');
         } else {
           onNotify('Dados extraídos do documento com sucesso.');
@@ -1357,20 +1378,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         <div className="font-bold text-[var(--nx-text)] tabular-data text-[13px]">
                           {formatMoneyBrl(doc.amount)}
                         </div>
-                        {(doc.hasNf || doc.hasBoleto) && (
-                          <div className="flex items-center gap-1 mt-1">
-                            {doc.hasNf && (
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[9.5px] font-semibold text-[var(--nx-muted)]">
-                                NF
-                              </span>
-                            )}
-                            {doc.hasBoleto && (
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[9.5px] font-semibold text-[var(--nx-muted)]">
-                                Boleto
-                              </span>
-                            )}
-                          </div>
-                        )}
                       </td>
 
                       {/* Coluna 2: Status (Botão Pílula Pastel Clicável) */}
@@ -2336,7 +2343,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       <CustomDatePicker
                         variant="embedded"
                         value={form.dueDate}
-                        onChange={(nextDate) => setForm((p) => ({ ...p, dueDate: nextDate }))}
+                        onChange={(nextDate) => {
+                          dueDateManualRef.current = Boolean(nextDate);
+                          setForm((p) => ({ ...p, dueDate: nextDate }));
+                        }}
                         placeholder="Escolher data"
                         ariaLabel="Data de vencimento"
                       />

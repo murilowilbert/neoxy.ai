@@ -17,6 +17,9 @@ const {
   persistBillingAsset,
   readBillingAssetBuffer,
   formatCpfCnpjDigits,
+  formatCepDigits,
+  formatBrazilianTitleCase,
+  composeStructuredAddress,
   normalizePhoneBr,
   normalizeIsoDate,
   parseMoneyValue
@@ -307,16 +310,20 @@ async function findMatchingClient(tenantId, extracted = {}) {
       targetDoc.length >= 11
   );
 
+  const formattedName = formatBrazilianTitleCase(extracted.customerName || '');
+  const formattedAddress = formatBrazilianTitleCase(extracted.customerAddress || '', { isAddress: true });
   return {
     matchedClient: null,
     suggestedNewClient: hasUsefulData
       ? {
           document: extracted.customerDocument || '',
-          tradeName: extracted.customerName || '',
-          legalName: targetDoc.length === 14 ? extracted.customerName || '' : '',
+          tradeName: formattedName,
+          legalName: targetDoc.length === 14 ? formattedName : '',
           email: extracted.customerEmail || '',
           phone: extracted.customerPhone || '',
-          address: extracted.customerAddress || ''
+          address: formattedAddress,
+          cep: extracted.customerCep || formatCepDigits(formattedAddress),
+          city: extracted.customerCity || ''
         }
       : null
   };
@@ -848,7 +855,7 @@ async function dispatchBillingReminder(
   const { greetingBubble, infoBubble, closingBubble, bubbles } = buildInformativeDueMessages(enriched, { now });
   const messageText = bubbles.join('\n\n');
   const syncPrefs = whatsappSyncService.getSyncSettings(tenant)?.preferences || {};
-  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 1200;
+  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 2000;
 
   const sendBubble = async (text, delay = typingDelayMs) => {
     if (transportOverride?.sendText) {
@@ -859,10 +866,14 @@ async function dispatchBillingReminder(
         delayMs: delay
       });
     } else {
-      await evolutionClient.sendTextMessage(session.instanceName, targetPhone, text, {
-        ...(overrideCfg ? { overrideCfg } : {}),
-        delay
-      });
+      await evolutionClient.sendTextMessage(
+        session.instanceName,
+        targetPhone,
+        text,
+        null,
+        overrideCfg,
+        delay > 0 ? { delay, presence: 'composing' } : {}
+      );
     }
   };
 
@@ -1726,7 +1737,7 @@ async function sendCustomerBillingReply({
   overrideCfg = null,
   transportOverride = null
 }) {
-  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 1200;
+  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 2000;
 
   const sendTextBubble = async (msgText, includeQuoted = false) => {
     if (transportOverride?.sendText) {
@@ -1737,11 +1748,17 @@ async function sendCustomerBillingReply({
         delayMs: typingDelayMs
       });
     } else if (instanceName) {
-      await evolutionClient.sendTextMessage(instanceName, customerPhone, msgText, {
-        ...(includeQuoted && lastMessageKey?.id ? { quoted: lastMessageKey } : {}),
-        ...(overrideCfg ? { overrideCfg } : {}),
-        delay: typingDelayMs
-      });
+      const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+        ? lastMessageKey.remoteJid
+        : customerPhone;
+      await evolutionClient.sendTextMessage(
+        instanceName,
+        targetJid,
+        msgText,
+        includeQuoted && lastMessageKey?.id ? lastMessageKey : null,
+        overrideCfg,
+        typingDelayMs > 0 ? { delay: typingDelayMs, presence: 'composing' } : {}
+      );
     }
   };
 
