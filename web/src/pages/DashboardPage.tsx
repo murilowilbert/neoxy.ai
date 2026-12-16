@@ -25,7 +25,6 @@ import {
   Mail,
   QrCode,
   Clock,
-  ChevronDown,
   AlertCircle,
   Printer,
   Users,
@@ -228,6 +227,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [expandedMenus, setExpandedMenus] = useState<Record<SidebarGroupKey, boolean>>({
     ...EMPTY_EXPANDED_MENUS
   });
+  const [activePromotionsGroup, setActivePromotionsGroup] = useState<'catalog' | 'services'>('catalog');
   const [simPhone, setSimPhone] = useState('5551988887777');
   const [inboxReplyDrafts, setInboxReplyDrafts] = useState<Record<string, string>>({});
   const [sendingInboxPhone, setSendingInboxPhone] = useState<string | null>(null);
@@ -695,13 +695,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   function toggleSidebarGroup(groupKey: SidebarGroupKey) {
     setExpandedMenus((prev) => ({
-      ...EMPTY_EXPANDED_MENUS,
+      ...prev,
       [groupKey]: !prev[groupKey]
     }));
   }
 
   function selectTab(tab: string, preferredGroup?: string) {
     const parentGroup = getParentGroupForTab(tab, preferredGroup);
+    if (tab === 'promotions') {
+      setActivePromotionsGroup(parentGroup === 'services' ? 'services' : 'catalog');
+    }
     setExpandedMenus(
       parentGroup
         ? { ...EMPTY_EXPANDED_MENUS, [parentGroup]: true }
@@ -2880,45 +2883,52 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         {metrics.handoffSessions}
                       </span>
                     )}
-                    {expandedMenus.whatsapp ? (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                    )}
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.whatsapp ? 'true' : 'false'}
+                    />
                   </span>
                 )}
               </button>
 
-              {!sidebarCollapsed && expandedMenus.whatsapp && (
-                <div className="nx-submenu-rail">
-                  {[
-                    { key: 'inbox', label: 'Conversas', count: inboxSessions.length },
-                    {
-                      key: 'contacts',
-                      label: 'Contatos',
-                      count: contacts.length
-                    }
-                  ].map((sub) => (
-                    <button
-                      key={sub.key}
-                      type="button"
-                      onClick={() => selectTab(sub.key)}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === sub.key
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>{sub.label}</span>
-                      <span
-                        className={`text-[10px] tabular-data ${
-                          activeTab === sub.key ? 'opacity-90' : 'opacity-70'
-                        }`}
-                      >
-                        {sub.count}
-                      </span>
-                    </button>
-                  ))}
+              {!sidebarCollapsed && (
+                <div
+                  className="nx-submenu-collapse"
+                  data-open={expandedMenus.whatsapp ? 'true' : 'false'}
+                  aria-hidden={!expandedMenus.whatsapp}
+                >
+                  <div className="nx-submenu-collapse-inner">
+                    <div className="nx-submenu-rail">
+                      {[
+                        { key: 'inbox', label: 'Conversas', count: inboxSessions.length },
+                        {
+                          key: 'contacts',
+                          label: 'Contatos',
+                          count: contacts.length
+                        }
+                      ].map((sub) => (
+                        <button
+                          key={sub.key}
+                          type="button"
+                          onClick={() => selectTab(sub.key)}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === sub.key
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>{sub.label}</span>
+                          <span
+                            className={`text-[10px] tabular-data ${
+                              activeTab === sub.key ? 'opacity-90' : 'opacity-70'
+                            }`}
+                          >
+                            {sub.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -2943,7 +2953,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     activeTab === 'catalog' ||
                     activeTab === 'catalog_popular' ||
                     activeTab === 'catalog_opportunities' ||
-                    (activeTab === 'promotions' && (expandedMenus.catalog || !enabledModules.includes('services')))
+                    (activeTab === 'promotions' && (activePromotionsGroup === 'catalog' || !enabledModules.includes('services')))
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
@@ -2957,67 +2967,74 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {!sidebarCollapsed && (
                     <span className="flex items-center gap-1.5">
                       <span className="text-[11px] tabular-data opacity-80">{catalog.length}</span>
-                      {expandedMenus.catalog ? (
-                        <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      )}
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.catalog ? 'true' : 'false'}
+                      />
                     </span>
                   )}
                 </button>
 
-                {!sidebarCollapsed && expandedMenus.catalog && (
-                  <div className="nx-submenu-rail">
-                    <button
-                      type="button"
-                      onClick={() => selectTab('catalog')}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'catalog'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Produtos & Estoque</span>
-                      <span className="text-[10px] tabular-data opacity-80">{catalog.length}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('promotions', 'catalog')}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'promotions'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Promoções & Ofertas</span>
-                      <span className="text-[10px] tabular-data opacity-80">
-                        {promotions.filter((p) => p.active).length}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('catalog_popular')}
-                      data-testid="sidebar-catalog-popular"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'catalog_popular'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Mais Procurados</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('catalog_opportunities')}
-                      data-testid="sidebar-catalog-opportunities"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'catalog_opportunities'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Oportunidades</span>
-                    </button>
+                {!sidebarCollapsed && (
+                  <div
+                    className="nx-submenu-collapse"
+                    data-open={expandedMenus.catalog ? 'true' : 'false'}
+                    aria-hidden={!expandedMenus.catalog}
+                  >
+                    <div className="nx-submenu-collapse-inner">
+                      <div className="nx-submenu-rail">
+                        <button
+                          type="button"
+                          onClick={() => selectTab('catalog')}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'catalog'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Produtos & Estoque</span>
+                          <span className="text-[10px] tabular-data opacity-80">{catalog.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('promotions', 'catalog')}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'promotions' && (activePromotionsGroup === 'catalog' || !enabledModules.includes('services'))
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Promoções & Ofertas</span>
+                          <span className="text-[10px] tabular-data opacity-80">
+                            {promotions.filter((p) => p.active).length}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('catalog_popular')}
+                          data-testid="sidebar-catalog-popular"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'catalog_popular'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Mais Procurados</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('catalog_opportunities')}
+                          data-testid="sidebar-catalog-opportunities"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'catalog_opportunities'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Oportunidades</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -3043,7 +3060,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     activeTab === 'services' ||
                     activeTab === 'services_popular' ||
                     activeTab === 'services_opportunities' ||
-                    (activeTab === 'promotions' && (expandedMenus.services || !enabledModules.includes('stock')))
+                    (activeTab === 'promotions' && (activePromotionsGroup === 'services' || !enabledModules.includes('stock')))
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
@@ -3057,67 +3074,74 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {!sidebarCollapsed && (
                     <span className="flex items-center gap-1.5">
                       <span className="text-[11px] tabular-data opacity-80">{services.length}</span>
-                      {expandedMenus.services ? (
-                        <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      )}
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.services ? 'true' : 'false'}
+                      />
                     </span>
                   )}
                 </button>
 
-                {!sidebarCollapsed && expandedMenus.services && (
-                  <div className="nx-submenu-rail">
-                    <button
-                      type="button"
-                      onClick={() => selectTab('services')}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'services'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Grade de Serviços</span>
-                      <span className="text-[10px] tabular-data opacity-80">{services.length}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('promotions', 'services')}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'promotions'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Promoções & Ofertas</span>
-                      <span className="text-[10px] tabular-data opacity-80">
-                        {promotions.filter((p) => p.active).length}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('services_popular')}
-                      data-testid="sidebar-services-popular"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'services_popular'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Mais Procurados</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('services_opportunities')}
-                      data-testid="sidebar-services-opportunities"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'services_opportunities'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Oportunidades</span>
-                    </button>
+                {!sidebarCollapsed && (
+                  <div
+                    className="nx-submenu-collapse"
+                    data-open={expandedMenus.services ? 'true' : 'false'}
+                    aria-hidden={!expandedMenus.services}
+                  >
+                    <div className="nx-submenu-collapse-inner">
+                      <div className="nx-submenu-rail">
+                        <button
+                          type="button"
+                          onClick={() => selectTab('services')}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'services'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Grade de Serviços</span>
+                          <span className="text-[10px] tabular-data opacity-80">{services.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('promotions', 'services')}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'promotions' && (activePromotionsGroup === 'services' || !enabledModules.includes('stock'))
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Promoções & Ofertas</span>
+                          <span className="text-[10px] tabular-data opacity-80">
+                            {promotions.filter((p) => p.active).length}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('services_popular')}
+                          data-testid="sidebar-services-popular"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'services_popular'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Mais Procurados</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('services_opportunities')}
+                          data-testid="sidebar-services-opportunities"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'services_opportunities'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Oportunidades</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -3205,47 +3229,54 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <span className="text-[11px] tabular-data opacity-80">
                       {(enabledModules.includes('services') ? professionals.length : 0) + clients.length}
                     </span>
-                    {expandedMenus.people ? (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                    )}
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.people ? 'true' : 'false'}
+                    />
                   </span>
                 )}
               </button>
 
-              {!sidebarCollapsed && expandedMenus.people && (
-                <div className="nx-submenu-rail">
-                  {enabledModules.includes('services') && (
-                    <button
-                      type="button"
-                      onClick={() => selectTab('professionals')}
-                      data-testid="sidebar-people-team"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'professionals'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Equipe</span>
-                      <span className="text-[10px] tabular-data opacity-80">
-                        {professionals.length}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => selectTab('clients')}
-                    data-testid="sidebar-people-clients"
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                      activeTab === 'clients'
-                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    <span>Clientes</span>
-                    <span className="text-[10px] tabular-data opacity-80">{clients.length}</span>
-                  </button>
+              {!sidebarCollapsed && (
+                <div
+                  className="nx-submenu-collapse"
+                  data-open={expandedMenus.people ? 'true' : 'false'}
+                  aria-hidden={!expandedMenus.people}
+                >
+                  <div className="nx-submenu-collapse-inner">
+                    <div className="nx-submenu-rail">
+                      {enabledModules.includes('services') && (
+                        <button
+                          type="button"
+                          onClick={() => selectTab('professionals')}
+                          data-testid="sidebar-people-team"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'professionals'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Equipe</span>
+                          <span className="text-[10px] tabular-data opacity-80">
+                            {professionals.length}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => selectTab('clients')}
+                        data-testid="sidebar-people-clients"
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                          activeTab === 'clients'
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                            : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        <span>Clientes</span>
+                        <span className="text-[10px] tabular-data opacity-80">{clients.length}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -3279,28 +3310,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <Globe className="w-4 h-4 shrink-0" />
                     {!sidebarCollapsed && <span>Web</span>}
                   </span>
-                  {!sidebarCollapsed &&
-                    (expandedMenus.web ? (
-                      <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                    ))}
+                  {!sidebarCollapsed && (
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.web ? 'true' : 'false'}
+                    />
+                  )}
                 </button>
 
-                {!sidebarCollapsed && expandedMenus.web && (
-                  <div className="nx-submenu-rail">
-                    <button
-                      type="button"
-                      onClick={() => selectTab('web_links')}
-                      data-testid="sidebar-web-links"
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                        activeTab === 'web_links'
-                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                          : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <span>Links</span>
-                    </button>
+                {!sidebarCollapsed && (
+                  <div
+                    className="nx-submenu-collapse"
+                    data-open={expandedMenus.web ? 'true' : 'false'}
+                    aria-hidden={!expandedMenus.web}
+                  >
+                    <div className="nx-submenu-collapse-inner">
+                      <div className="nx-submenu-rail">
+                        <button
+                          type="button"
+                          onClick={() => selectTab('web_links')}
+                          data-testid="sidebar-web-links"
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                            activeTab === 'web_links'
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                              : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <span>Links</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -3347,78 +3386,86 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </span>
                   {!sidebarCollapsed && <span>Configurações</span>}
                 </span>
-                {!sidebarCollapsed &&
-                  (expandedMenus.profile ? (
-                    <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                  ))}
+                {!sidebarCollapsed && (
+                  <ChevronRight
+                    className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                    data-open={expandedMenus.profile ? 'true' : 'false'}
+                  />
+                )}
               </button>
 
-              {!sidebarCollapsed && expandedMenus.profile && (
-                <div className="nx-submenu-rail">
-                  <button
-                    type="button"
-                    onClick={() => selectTab('whatsapp_sync')}
-                    data-testid="sidebar-sync-btn"
-                    className={`w-full flex items-center justify-between gap-2 text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                      activeTab === 'whatsapp_sync'
-                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    <span>Sincronização</span>
-                    {whatsappSyncStatus && (
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          whatsappSyncStatus.isConnected
-                            ? 'bg-emerald-500'
-                            : 'bg-amber-500 animate-pulse'
+              {!sidebarCollapsed && (
+                <div
+                  className="nx-submenu-collapse"
+                  data-open={expandedMenus.profile ? 'true' : 'false'}
+                  aria-hidden={!expandedMenus.profile}
+                >
+                  <div className="nx-submenu-collapse-inner">
+                    <div className="nx-submenu-rail">
+                      <button
+                        type="button"
+                        onClick={() => selectTab('whatsapp_sync')}
+                        data-testid="sidebar-sync-btn"
+                        className={`w-full flex items-center justify-between gap-2 text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                          activeTab === 'whatsapp_sync'
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                            : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                         }`}
-                        title={
-                          whatsappSyncStatus.isConnected
-                            ? 'WhatsApp conectado'
-                            : 'WhatsApp não sincronizado'
-                        }
-                      />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectTab('ai_settings')}
-                    data-testid="sidebar-ai-settings-btn"
-                    className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                      activeTab === 'ai_settings'
-                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    Ajustes da IA
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectTab('settings')}
-                    data-testid="sidebar-modules-btn"
-                    className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                      activeTab === 'settings'
-                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    Módulos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectTab('profile_hours')}
-                    data-testid="sidebar-dados-comerciais-btn"
-                    className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
-                      activeTab === 'profile_hours'
-                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                        : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    Dados Comerciais
-                  </button>
+                      >
+                        <span>Sincronização</span>
+                        {whatsappSyncStatus && (
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              whatsappSyncStatus.isConnected
+                                ? 'bg-emerald-500'
+                                : 'bg-amber-500 animate-pulse'
+                            }`}
+                            title={
+                              whatsappSyncStatus.isConnected
+                                ? 'WhatsApp conectado'
+                                : 'WhatsApp não sincronizado'
+                            }
+                          />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectTab('ai_settings')}
+                        data-testid="sidebar-ai-settings-btn"
+                        className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                          activeTab === 'ai_settings'
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                            : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        Ajustes da IA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectTab('settings')}
+                        data-testid="sidebar-modules-btn"
+                        className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                          activeTab === 'settings'
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                            : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        Módulos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectTab('profile_hours')}
+                        data-testid="sidebar-dados-comerciais-btn"
+                        className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                          activeTab === 'profile_hours'
+                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                            : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        Dados Comerciais
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

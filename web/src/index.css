@@ -1757,6 +1757,61 @@ input[type='number'] {
   margin-bottom: 4px;
 }
 
+.nx-submenu-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 300ms;
+}
+
+.nx-submenu-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.nx-submenu-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flow-root;
+}
+
+.nx-submenu-collapse .nx-submenu-rail {
+  transform: translateY(-4px);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nx-submenu-collapse[data-open='true'] .nx-submenu-rail {
+  transform: translateY(0);
+}
+
+.nx-sidebar-chevron {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nx-sidebar-chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-submenu-collapse,
+  .nx-submenu-collapse[data-open='true'],
+  .nx-submenu-collapse .nx-submenu-rail,
+  .nx-sidebar-chevron {
+    transition-duration: 0ms;
+  }
+}
+
 /* ─── Estilo Fiel ao WhatsApp Web (Inbox ao Vivo — Claro & Escuro Preto Real) ─────── */
 .nx-wa-header {
   background-color: #F4F4F5;
