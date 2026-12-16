@@ -230,14 +230,17 @@ async function main() {
     });
     createdDocIds.push(pausedDoc.id);
 
-    // Captura todos os envios no transportOverride
+    // Captura ordem e conteúdo exato dos envios no transportOverride
+    const eventsLog = [];
     const sentTexts = [];
     const sentDocs = [];
     const transportSpy = {
       async sendText(payload) {
+        eventsLog.push({ type: 'text', ...payload });
         sentTexts.push(payload);
       },
       async sendDocument(payload) {
+        eventsLog.push({ type: 'doc', ...payload });
         sentDocs.push(payload);
       }
     };
@@ -261,15 +264,34 @@ async function main() {
     // Verifica que apenas testPhones[0] recebeu e testPhones[1] (pausada) NÃO recebeu
     const textsForTarget = sentTexts.filter((t) => t.phone === testPhones[0]);
     const textsForPaused = sentTexts.filter((t) => t.phone === testPhones[1]);
-    assert.strictEqual(textsForTarget.length, 1, 'Deve enviar 1 texto informativo para o celular cadastrado');
+    assert.strictEqual(textsForTarget.length, 3, 'Deve enviar 3 balões separados (saudação + aviso + encerramento)');
     assert.strictEqual(textsForPaused.length, 0, 'Cobrança pausada NÃO pode receber disparo automático');
     assert(
-      textsForTarget[0].text.toLowerCase().includes('desconsiderar'),
-      'Mensagem de vencimento deve ser informativa e não acusatória'
+      textsForTarget[0].text.includes('Bom dia, Metalurgica! Tudo bem?'),
+      `Saudação esperada no balão 1, recebido: ${textsForTarget[0].text}`
+    );
+    assert(
+      textsForTarget[1].text.includes('valor em aberto no valor de'),
+      `Aviso de valor esperado no balão 2, recebido: ${textsForTarget[1].text}`
+    );
+    assert(
+      textsForTarget[2].text.toLowerCase().includes('desconsiderar'),
+      'Balão final deve conter aviso cordial de pagamento'
+    );
+
+    const targetTimeline = eventsLog.filter((e) => e.phone === testPhones[0]).map((e) => e.type);
+    assert.deepStrictEqual(
+      targetTimeline,
+      ['text', 'text', 'doc', 'doc', 'text'],
+      `Ordem dos balões incorreta: esperado [text, text, doc, doc, text], recebido: ${targetTimeline.join(',')}`
     );
 
     const docsForTarget = sentDocs.filter((d) => d.phone === testPhones[0]);
-    assert.strictEqual(docsForTarget.length, 2, 'Deve enviar ambos os PDFs (NF + Boleto) no WhatsApp');
+    assert.strictEqual(docsForTarget.length, 2, 'Deve enviar ambos os PDFs (NF + Boleto) em mensagens separadas no WhatsApp');
+    const nfDocSent = docsForTarget.find((d) => d.kind === 'NF');
+    const boletoDocSent = docsForTarget.find((d) => d.kind === 'BOLETO');
+    assert(nfDocSent && nfDocSent.caption === 'Segue *Nota Fiscal* ☝️', 'Legenda da NF deve ser "Segue *Nota Fiscal* ☝️"');
+    assert(boletoDocSent && boletoDocSent.caption === 'Segue *Boleto* ☝️', 'Legenda do Boleto deve ser "Segue *Boleto* ☝️"');
     const sentNames = docsForTarget.map((d) => d.fileName);
     const [dd, mm, yyyy] = [todayIso.slice(8, 10), todayIso.slice(5, 7), todayIso.slice(0, 4)];
     assert(
@@ -286,15 +308,40 @@ async function main() {
     await billingService.runDueDateCheck({ now: brt0905Utc, transportOverride: transportSpy });
     assert.strictEqual(sentTexts.length, countBeforeRepeat, 'Não deve reenviar aviso automático no mesmo dia');
 
+    // Testa cobrança SEM arquivos anexados (pula etapa de documentos e vai direto para balão final)
+    const noFilesDoc = await billingService.createOrUpdateBilling(tenant.id, {
+      title: 'Cobranca Sem Anexos',
+      customerName: 'Cliente Sem PDF Teste',
+      customerPhone: testPhones[1],
+      amount: 190.0,
+      dueDate: todayIso,
+      status: 'OPEN',
+      paused: false
+    });
+    createdDocIds.push(noFilesDoc.id);
+    await billingService.dispatchBillingReminder(tenant, noFilesDoc.id, {
+      isAutomatic: false,
+      transportOverride: transportSpy,
+      now: brt0905Utc
+    });
+    const noFileEvents = eventsLog.filter((e) => e.phone === testPhones[1]);
+    assert.deepStrictEqual(
+      noFileEvents.map((e) => e.type),
+      ['text', 'text', 'text'],
+      'Sem NF nem Boleto deve pular etapa de arquivos e enviar apenas os 3 balões de texto'
+    );
+
     // Testa "Cobrar agora" manual
     const manualRes = await billingService.dispatchBillingReminder(tenant, dueTodayDoc.id, {
       isAutomatic: false,
-      transportOverride: transportSpy
+      transportOverride: transportSpy,
+      now: brt0905Utc
     });
     assert.strictEqual(manualRes.sentWhatsApp, true);
     assert.strictEqual(manualRes.phone, testPhones[0]);
     assert.strictEqual(manualRes.attachmentsSent.length, 2);
-    pass('4. Disparo 09:00 BRT + "Cobrar agora" entregam texto informativo + NF PDF + Boleto PDF com nomes limpos para o número cadastrado (sem duplicar e respeitando pausa)');
+    assert.strictEqual(manualRes.bubbles.length, 3);
+    pass('4. Disparo 09:00 BRT + "Cobrar agora" entregam balões separados + NF/Boleto com legendas próprias (pulando se não houver PDF)');
 
     // 5. ZIP em lote + PDF report export
     const zipRes = await billingService.buildDownloadZip(tenant.id, {
@@ -357,10 +404,13 @@ async function main() {
     });
     createdDocIds.push(oldOpenDoc.id, paidDoc.id);
 
-    // 7A. Cliente identificado pelo telefone/contato pergunta se tem algo em aberto -> recebe APENAS a recente em aberto (+ PDFs)
+    // 7A. Cliente identificado pelo telefone/contato pede boleto em aberto -> recebe APENAS a recente em aberto (+ PDFs separados com legenda)
     const inquirySentDocs = [];
+    const inquirySentTexts = [];
     const inquirySpy = {
-      async sendText() {},
+      async sendText(t) {
+        inquirySentTexts.push(t);
+      },
       async sendDocument(p) {
         inquirySentDocs.push(p);
       }
@@ -368,7 +418,7 @@ async function main() {
     const byContactRes = await billingService.tryHandleCustomerBillingInquiry({
       tenant,
       customerPhone: testPhones[0],
-      text: 'Oi! Gostaria de saber se tenho algum boleto em aberto?',
+      text: 'Pode mandar meu boleto em aberto?',
       transportOverride: inquirySpy
     });
     assert.strictEqual(byContactRes.handled, true);
@@ -376,6 +426,9 @@ async function main() {
     assert.strictEqual(byContactRes.openBillings.length, 1, 'Deve listar apenas a cobrança recente em aberto (sem antiga nem paga)');
     assert.strictEqual(byContactRes.openBillings[0].id, dueTodayDoc.id);
     assert.strictEqual(inquirySentDocs.length, 2, 'Deve anexar NF PDF e Boleto PDF organizados na consulta');
+    assert(inquirySentDocs.some((d) => d.caption === 'Segue *Nota Fiscal* ☝️'));
+    assert(inquirySentDocs.some((d) => d.caption === 'Segue *Boleto* ☝️'));
+    assert(inquirySentTexts.length >= 2, 'Deve enviar resumo + balão de encerramento após anexos');
 
     // 7B. Contato desconhecido pergunta se tem algo a dever -> IA pede CPF/CNPJ -> cliente responde CNPJ -> IA retorna apenas a recente em aberto
     const unknownPhone = testPhones[2];

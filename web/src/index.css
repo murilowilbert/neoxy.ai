@@ -989,6 +989,12 @@ input[type='number'] {
   background: var(--nx-bg);
 }
 
+.nx-field--stepper .nx-num-stepper {
+  top: 5px;
+  height: 36px;
+  bottom: auto;
+}
+
 .nx-num-stepper button {
   flex: 1;
   display: flex;

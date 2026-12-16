@@ -1,6 +1,19 @@
 import React from 'react';
-import { ChevronUp, ChevronDown } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { AutoScrollLabel } from './AutoScrollLabel';
+
+export function parseDecimalNumber(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') return raw;
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/^R\$\s*/i, '')
+    .replace(/\s+/g, '');
+  if (!cleaned) return NaN;
+  const normalized = cleaned.includes(',')
+    ? cleaned.replace(/\./g, '').replace(',', '.')
+    : cleaned;
+  return Number(normalized);
+}
 
 interface NumberFieldProps {
   label: string;
@@ -10,11 +23,15 @@ interface NumberFieldProps {
   min?: number;
   max?: number;
   required?: boolean;
+  allowDecimal?: boolean;
+  error?: string;
+  shake?: boolean;
+  testId?: string;
   className?: string;
 }
 
 /**
- * Campo numérico com setas customizadas elegantes (substitui as setas nativas feias do navegador).
+ * Campo numérico com setas customizadas elegantes e suporte nativo a vírgula decimal (pt-BR).
  */
 export const NumberField: React.FC<NumberFieldProps> = ({
   label,
@@ -24,31 +41,68 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   min = 0,
   max,
   required = false,
+  allowDecimal = true,
+  error,
+  shake = false,
+  testId,
   className = ''
 }) => {
-  const decimals = String(step).includes('.') ? String(step).split('.')[1].length : 0;
+  const stepDecimals = String(step).includes('.') ? String(step).split('.')[1].length : 0;
 
   function adjust(direction: 1 | -1) {
-    const parsed = Number(String(value ?? '').replace(',', '.'));
+    const parsed = parseDecimalNumber(value);
     const current = Number.isFinite(parsed) ? parsed : 0;
     let next = current + direction * step;
     if (min !== undefined && next < min) next = min;
     if (max !== undefined && next > max) next = max;
-    const formatted = decimals > 0 ? Number(next.toFixed(decimals)).toString() : String(Math.round(next));
+
+    const strVal = String(value ?? '');
+    const currentDecimals = strVal.includes(',')
+      ? (strVal.split(',')[1] || '').length
+      : strVal.includes('.')
+      ? (strVal.split('.')[1] || '').length
+      : 0;
+    const precision = Math.min(4, Math.max(stepDecimals, currentDecimals));
+    const useComma = strVal.includes(',') || stepDecimals > 0 || !Number.isInteger(next);
+    const formatted =
+      precision > 0
+        ? useComma
+          ? next.toFixed(precision).replace('.', ',')
+          : Number(next.toFixed(precision)).toString()
+        : String(Math.round(next));
     onChange(formatted);
   }
 
+  function handleInputChange(raw: string) {
+    if (!allowDecimal) {
+      const sanitized =
+        min !== undefined && min >= 0 ? raw.replace(/\D/g, '') : raw.replace(/[^\d-]/g, '');
+      onChange(sanitized);
+      return;
+    }
+    const sanitized =
+      min !== undefined && min >= 0
+        ? raw.replace(/[^\d.,]/g, '')
+        : raw.replace(/[^\d.,-]/g, '');
+    onChange(sanitized);
+  }
+
   return (
-    <div className={`nx-field nx-field--stepper ${className}`.trim()}>
+    <div
+      className={`nx-field nx-field--stepper ${
+        shake && error ? 'nx-shake' : ''
+      } ${className}`.trim()}
+    >
       <input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
+        type="text"
+        inputMode={allowDecimal ? 'decimal' : 'numeric'}
         placeholder=" "
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => handleInputChange(e.target.value)}
         required={required}
+        data-testid={testId}
+        className={error ? 'has-error' : undefined}
+        aria-invalid={Boolean(error) || undefined}
       />
       <AutoScrollLabel>{label}</AutoScrollLabel>
       <div className="nx-num-stepper">
@@ -71,6 +125,12 @@ export const NumberField: React.FC<NumberFieldProps> = ({
           <ChevronDown className="w-3 h-3" />
         </button>
       </div>
+      {error && (
+        <p className="nx-field-error">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{error}</span>
+        </p>
+      )}
     </div>
   );
 };

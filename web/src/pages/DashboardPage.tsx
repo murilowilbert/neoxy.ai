@@ -20,7 +20,6 @@ import {
   PlayCircle,
   Search,
   Filter,
-  ArrowUpDown,
   X,
   FileDown,
   Mail,
@@ -87,7 +86,8 @@ import { ClientsTab, ClientItem, ClientOpenRequest } from '../components/dashboa
 import { BillingTab } from '../components/dashboard/BillingTab';
 import { WebLinksTab } from '../components/dashboard/WebLinksTab';
 import { FeatureMotionTooltip, FeatureDemoId } from '../components/FeatureMotionTooltip';
-import { NumberField, CompactNumberInput } from '../components/NumberField';
+import { NumberField, CompactNumberInput, parseDecimalNumber } from '../components/NumberField';
+import { DASHBOARD_SORT_OPTIONS, NeoSortButton } from '../components/NeoToolbarControls';
 import JellyRadio from '../components/reactbits/JellyRadio';
 import { CustomSelect } from '../components/CustomSelect';
 import { CustomDatePicker } from '../components/CustomDatePicker';
@@ -239,7 +239,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const [sortBy, setSortBy] = useState<'recent' | 'alpha-asc' | 'alpha-desc' | 'price-desc'>('recent');
   const [sortOpen, setSortOpen] = useState(false);
-  const sortWrapRef = useRef<HTMLDivElement>(null);
 
   // Templates de Observações (Pílulas + Gaveta Lateral — vazio por padrão para todas as empresas)
   const [templates, setTemplates] = useState<InstructionTemplate[]>(() => {
@@ -530,9 +529,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       }
       if (filterWrapRef.current && !filterWrapRef.current.contains(e.target as Node)) {
         setFilterOpen(false);
-      }
-      if (sortWrapRef.current && !sortWrapRef.current.contains(e.target as Node)) {
-        setSortOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -981,7 +977,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         .map((v) => ({
           label: v.label.trim(),
           durationMinutes: Number(v.durationMinutes || 30),
-          price: Number(v.price || 0)
+          price: parseDecimalNumber(v.price) || 0
         }));
 
       await apiFetch(`/api/tenants/${selectedTenant.slug}/services`, {
@@ -994,7 +990,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           brand: srvForm.brand || null,
           category: srvForm.category,
           durationMinutes: Number(srvForm.durationMinutes || 30),
-          price: Number(srvForm.price || 0),
+          price: parseDecimalNumber(srvForm.price) || 0,
           returnCycleDays: null,
           imageUrl: srvForm.imageUrl || null,
           videoUrl: srvForm.videoUrl || null,
@@ -1423,11 +1419,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   async function handleAddCatalog(e: React.FormEvent) {
     e.preventDefault();
     try {
+      const parsedPrice = parseDecimalNumber(newCatalog.price);
+      const parsedWeight = parseDecimalNumber(newCatalog.weightKg);
+      const parsedLength = parseDecimalNumber(newCatalog.lengthCm);
+      const parsedWidth = parseDecimalNumber(newCatalog.widthCm);
+      const parsedHeight = parseDecimalNumber(newCatalog.heightCm);
       await apiFetch(`/api/tenants/${selectedTenant.slug}/catalog`, {
         method: 'POST',
         body: JSON.stringify({
           id: editingCatalog?.id,
-          ...newCatalog
+          ...newCatalog,
+          price: Number.isFinite(parsedPrice) ? parsedPrice : 0,
+          stockQty: Number(parseDecimalNumber(newCatalog.stockQty) || 0),
+          weightKg: Number.isFinite(parsedWeight) ? parsedWeight : '',
+          lengthCm: Number.isFinite(parsedLength) ? parsedLength : '',
+          widthCm: Number.isFinite(parsedWidth) ? parsedWidth : '',
+          heightCm: Number.isFinite(parsedHeight) ? parsedHeight : ''
         })
       });
       setCatModalOpen(false);
@@ -1942,15 +1949,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     const activeFilterLabel =
       options.filterOptions?.find((f) => f.key === filterBy)?.label || 'Filtrar';
 
-    const sortLabels: Record<string, string> = {
-      recent: 'Data / Horário',
-      'alpha-asc': 'Nome (A-Z)',
-      'alpha-desc': 'Nome (Z-A)',
-      'price-desc': 'Maior valor'
-    };
+    const activeMobileSortOpt =
+      DASHBOARD_SORT_OPTIONS.find((opt) => opt.key === sortBy) || DASHBOARD_SORT_OPTIONS[0];
+    const ActiveMobileSortIcon = sortBy === 'recent' ? Filter : activeMobileSortOpt.icon;
 
     const mobileSortShort: Record<string, string> = {
-      recent: 'Recentes',
+      recent: 'Filtrar',
       'alpha-asc': 'A-Z',
       'alpha-desc': 'Z-A',
       'price-desc': 'Valor'
@@ -2037,10 +2041,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               type="button"
               onClick={() => setSortOpen(true)}
               data-testid="mobile-toolbar-sort-btn"
-              className="nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98]"
+              className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98] ${
+                sortBy !== 'recent' ? 'nx-btn-sort--active' : ''
+              }`}
             >
-              <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{mobileSortShort[sortBy] || 'Ordenar'}</span>
+              <ActiveMobileSortIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{mobileSortShort[sortBy] || 'Filtrar'}</span>
             </button>
 
             {hasSecondary && (
@@ -2181,29 +2187,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                   </div>
                   <div className="p-3 space-y-1.5">
-                    {[
-                      { key: 'recent', label: 'Data / Horário' },
-                      { key: 'alpha-asc', label: 'Nome (A-Z)' },
-                      { key: 'alpha-desc', label: 'Nome (Z-A)' },
-                      { key: 'price-desc', label: 'Maior valor (R$)' }
-                    ].map((opt) => (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => {
-                          setSortBy(opt.key as any);
-                          setSortOpen(false);
-                        }}
-                        className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-medium flex items-center justify-between ${
-                          sortBy === opt.key
-                            ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent font-semibold'
-                            : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {sortBy === opt.key && <Check className="w-4 h-4 shrink-0" />}
-                      </button>
-                    ))}
+                    {DASHBOARD_SORT_OPTIONS.map((opt) => {
+                      const OptIcon = opt.icon;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setSortBy(opt.key as any);
+                            setSortOpen(false);
+                          }}
+                          className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border text-left text-sm font-medium flex items-center justify-between ${
+                            sortBy === opt.key
+                              ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent font-semibold'
+                              : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <OptIcon className="w-4 h-4 shrink-0" />
+                            <span>{opt.label}</span>
+                          </span>
+                          {sortBy === opt.key && <Check className="w-4 h-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>,
@@ -2418,40 +2425,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
 
-            <div className="nx-sort-wrapper" ref={sortWrapRef}>
-              <button
-                type="button"
-                className="nx-btn-sort"
-                onClick={() => setSortOpen((o) => !o)}
-              >
-                <ArrowUpDown className="w-3.5 h-3.5" />
-                {sortLabels[sortBy]}
-              </button>
-
-              {sortOpen && (
-                <ul className="nx-sort-dropdown">
-                  {[
-                    { key: 'recent', label: 'Data / Horário' },
-                    { key: 'alpha-asc', label: 'Nome (A-Z)' },
-                    { key: 'alpha-desc', label: 'Nome (Z-A)' },
-                    { key: 'price-desc', label: 'Maior valor (R$)' }
-                  ].map((opt) => (
-                    <li key={opt.key}>
-                      <button
-                        type="button"
-                        className={`nx-sort-option ${sortBy === opt.key ? 'nx-sort-option--active' : ''}`}
-                        onClick={() => {
-                          setSortBy(opt.key as any);
-                          setSortOpen(false);
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <NeoSortButton
+              value={sortBy}
+              options={DASHBOARD_SORT_OPTIONS}
+              onChange={(key) => setSortBy(key as any)}
+              defaultLabel="Filtrar"
+              resetKey={activeTab}
+              testId="desktop-toolbar-sort-btn"
+              buttonClassName="nx-btn-sort"
+            />
 
             <button
               type="button"

@@ -1,14 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowUpDown,
+  AlertCircle,
   Bell,
   BellOff,
   Building2,
-  Calendar,
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
   CircleDollarSign,
   Copy,
@@ -33,7 +30,13 @@ import {
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
 import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
-import { NumberField } from '../NumberField';
+import { NumberField, parseDecimalNumber } from '../NumberField';
+import {
+  BILLING_SORT_OPTIONS,
+  NeoMonthPickerButton,
+  NeoSortButton,
+  formatMonthDisplay
+} from '../NeoToolbarControls';
 import { ClientItem } from './ClientsTab';
 import { WhatsAppContactItem } from './WhatsAppContactsTab';
 import {
@@ -117,21 +120,6 @@ type SortOption =
   | 'alpha_asc'
   | 'alpha_desc';
 
-const MONTH_LABELS = [
-  'Janeiro',
-  'Fevereiro',
-  'Março',
-  'Abril',
-  'Maio',
-  'Junho',
-  'Julho',
-  'Agosto',
-  'Setembro',
-  'Outubro',
-  'Novembro',
-  'Dezembro'
-];
-
 const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@icloud.com', '@empresa.com.br'];
 
 export const BILLING_STATUS_OPTIONS: Array<{
@@ -182,16 +170,6 @@ export const BILLING_STATUS_OPTIONS: Array<{
       'bg-zinc-200/80 text-zinc-700 border-zinc-300 dark:bg-zinc-700/40 dark:text-zinc-300 dark:border-zinc-600/40',
     dotClass: 'bg-zinc-400'
   }
-];
-
-const SORT_OPTIONS: Array<{ key: SortOption; label: string }> = [
-  { key: 'recent', label: 'Mais recentes' },
-  { key: 'due_asc', label: 'Vencimento próximo' },
-  { key: 'amount_desc', label: 'Valor decrescente' },
-  { key: 'amount_asc', label: 'Valor crescente' },
-  { key: 'oldest', label: 'Mais antigos' },
-  { key: 'alpha_asc', label: 'Alfabético (A–Z)' },
-  { key: 'alpha_desc', label: 'Alfabético (Z–A)' }
 ];
 
 function getTodayIsoBrt(): string {
@@ -330,15 +308,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [statusTab, setStatusTab] = useState<StatusTabFilter>('ALL');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [monthFilter, setMonthFilter] = useState<string>(currentMonthStr); // 'YYYY-MM' | 'all'
-  const [pickerYear, setPickerYear] = useState<number>(currentYear);
-
-  // Popovers globais
-  const [sortOpen, setSortOpen] = useState(false);
-  const [monthOpen, setMonthOpen] = useState(false);
-  const sortBtnRef = useRef<HTMLButtonElement>(null);
-  const monthBtnRef = useRef<HTMLButtonElement>(null);
-  const [sortPos, setSortPos] = useState({ left: 0, top: 0 });
-  const [monthPos, setMonthPos] = useState({ left: 0, top: 0 });
 
   // Seleção múltipla (Ctrl / Shift)
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -400,13 +369,23 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [creatingSuggestedClient, setCreatingSuggestedClient] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    customerName?: string;
+    customerEmail?: string;
+    amount?: string;
+  }>({});
+  const [shaking, setShaking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function triggerShake() {
+    setShaking(false);
+    requestAnimationFrame(() => setShaking(true));
+    setTimeout(() => setShaking(false), 380);
+  }
 
   // Fecha todos os menus ao clicar fora / pressionar Escape
   useEffect(() => {
     const closeAll = () => {
-      setSortOpen(false);
-      setMonthOpen(false);
       setStatusPopover(null);
       setDownloadPopover(null);
       setRowMenu(null);
@@ -607,19 +586,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     return sorted;
   }, [monthAndSearchDocs, statusTab, sortBy, todayIso]);
 
-  const activeMonthDisplay = useMemo(() => {
-    if (monthFilter === 'all') return 'Todos';
-    const [yr, mo] = monthFilter.split('-');
-    const idx = Number(mo) - 1;
-    const label = MONTH_LABELS[idx] || monthFilter;
-    return Number(yr) === currentYear ? label : `${label.slice(0, 3)}/${yr.slice(2)}`;
-  }, [monthFilter, currentYear]);
+  const activeMonthDisplay = useMemo(
+    () => formatMonthDisplay(monthFilter, 'Todos', currentYear),
+    [monthFilter, currentYear]
+  );
 
   function openCreateModal() {
     setForm({
       ...EMPTY_FORM,
       dueDate: todayIso
     });
+    setFieldErrors({});
     setSuggestedClientPrompt(null);
     setWaPanelOpen(false);
     setClientPanelOpen(false);
@@ -637,7 +614,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       customerDocument: doc.customerDocument ? formatCpfCnpj(doc.customerDocument) : '',
       customerPhone: doc.customerPhone || '',
       customerEmail: doc.customerEmail || '',
-      amount: doc.amount !== undefined && doc.amount !== null ? String(doc.amount) : '',
+      amount:
+        doc.amount !== undefined && doc.amount !== null
+          ? Number(doc.amount).toFixed(2).replace('.', ',')
+          : '',
       dueDate: doc.dueDate || '',
       status: resolveBillingEffectiveStatus(doc, todayIso),
       paused: Boolean(doc.paused),
@@ -649,6 +629,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       boletoFileName: doc.boletoFileName || '',
       boletoMimeType: doc.boletoMimeType || ''
     });
+    setFieldErrors({});
     setSuggestedClientPrompt(null);
     setWaPanelOpen(false);
     setClientPanelOpen(false);
@@ -786,10 +767,28 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
   async function handleSaveBilling(e: React.FormEvent) {
     e.preventDefault();
+    const errs: { customerName?: string; customerEmail?: string; amount?: string } = {};
+
     if (!form.customerName.trim()) {
-      onNotify('Informe o nome do cliente.');
+      errs.customerName = 'Informe o nome do cliente ou empresa.';
+    }
+    const trimmedEmail = form.customerEmail.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      errs.customerEmail = 'Informe um e-mail válido (ex: contato@empresa.com).';
+    }
+    const trimmedAmount = String(form.amount || '').trim();
+    const parsedAmount = trimmedAmount ? parseDecimalNumber(trimmedAmount) : null;
+    if (trimmedAmount && (!Number.isFinite(parsedAmount) || (parsedAmount as number) < 0)) {
+      errs.amount = 'Informe um valor válido (ex: 78,30).';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      triggerShake();
       return;
     }
+
+    setFieldErrors({});
     setSaving(true);
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/documents`, {
@@ -801,8 +800,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           customerName: form.customerName.trim(),
           customerDocument: form.customerDocument.trim() || null,
           customerPhone: form.customerPhone.trim(),
-          customerEmail: form.customerEmail.trim() || null,
-          amount: form.amount ? Number(String(form.amount).replace(',', '.')) : null,
+          customerEmail: trimmedEmail || null,
+          amount: parsedAmount,
           dueDate: form.dueDate || null,
           status: form.status,
           paused: form.paused,
@@ -1032,22 +1031,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
   return (
     <div className="space-y-5 animate-fade-up" data-testid="billing-tab">
-      {/* BARRA SUPERIOR: TÍTULO + AÇÕES GLOBAIS */}
-      <div className="nx-spotlight-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="min-w-0 xl:max-w-md">
-            <div className="flex items-center gap-2">
-              <CircleDollarSign className="w-5 h-5 text-[var(--nx-primary)] shrink-0" />
-              <h2 className="text-lg font-bold text-[var(--nx-text)]">Cobranças</h2>
-            </div>
-            <p className="text-xs text-[var(--nx-muted)] mt-0.5 leading-relaxed">
-              Suba Notas Fiscais e Boletos (PDF ou XML). O sistema extrai os dados e envia aviso automático no vencimento às 09h.
-            </p>
+      {/* BARRA SUPERIOR: TÍTULO + AÇÕES GLOBAIS (compacta, sem subtítulo) */}
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2">
+            <CircleDollarSign className="w-5 h-5 text-[var(--nx-primary)] shrink-0" />
+            <h2 className="text-lg font-bold text-[var(--nx-text)]">Cobranças</h2>
           </div>
 
           {/* Barra Global Compacta (linha única no desktop, CTA primário ancorado à direita) */}
           <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
-            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-52">
+            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-56">
               <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -1060,43 +1054,20 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               />
             </div>
 
-            {/* Mês */}
-            <button
-              ref={monthBtnRef}
-              type="button"
-              data-testid="billing-month-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                const rect = monthBtnRef.current?.getBoundingClientRect();
-                if (rect) setMonthPos(clampMenuPos(rect.right - 260, rect.bottom + 6, 260, 280));
-                setSortOpen(false);
-                setMonthOpen((o) => !o);
-              }}
-              className="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Calendar className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-              <span>{activeMonthDisplay}</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-60" />
-            </button>
+            <NeoMonthPickerButton
+              value={monthFilter}
+              onChange={setMonthFilter}
+              allLabel="Todos"
+              testId="billing-month-btn"
+            />
 
-            {/* Filtrar (Ordenação) */}
-            <button
-              ref={sortBtnRef}
-              type="button"
-              data-testid="billing-sort-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                const rect = sortBtnRef.current?.getBoundingClientRect();
-                if (rect) setSortPos(clampMenuPos(rect.left, rect.bottom + 6, 210, 260));
-                setMonthOpen(false);
-                setSortOpen((o) => !o);
-              }}
-              className="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              <span>Filtrar</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-60" />
-            </button>
+            <NeoSortButton
+              value={sortBy}
+              options={BILLING_SORT_OPTIONS}
+              onChange={(key) => setSortBy(key as SortOption)}
+              defaultLabel="Filtrar"
+              testId="billing-sort-btn"
+            />
 
             {/* Exportar PDF */}
             <button
@@ -1573,105 +1544,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           </table>
         </div>
       </div>
-
-      {/* PORTAL 1: POPOVER DE ORDENAÇÃO (FILTRAR) */}
-      {sortOpen &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ left: sortPos.left, top: sortPos.top }}
-            className="fixed z-[9990] w-52 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => {
-                  setSortBy(opt.key);
-                  setSortOpen(false);
-                }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                  sortBy === opt.key
-                    ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] font-semibold'
-                    : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
-                }`}
-              >
-                <span>{opt.label}</span>
-                {sortBy === opt.key && <Check className="w-3.5 h-3.5" />}
-              </button>
-            ))}
-          </div>,
-          document.body
-        )}
-
-      {/* PORTAL 2: POPOVER DE SELETOR DE MÊS (+ TODOS) */}
-      {monthOpen &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ left: monthPos.left, top: monthPos.top }}
-            className="fixed z-[9990] w-64 rounded-2xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-3 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setPickerYear((y) => y - 1)}
-                className="w-7 h-7 rounded-lg border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-bold text-[var(--nx-text)] tabular-data">{pickerYear}</span>
-              <button
-                type="button"
-                onClick={() => setPickerYear((y) => y + 1)}
-                className="w-7 h-7 rounded-lg border border-[var(--nx-border)] flex items-center justify-center text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {MONTH_LABELS.map((mName, idx) => {
-                const value = `${pickerYear}-${String(idx + 1).padStart(2, '0')}`;
-                const selected = monthFilter === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setMonthFilter(value);
-                      setMonthOpen(false);
-                    }}
-                    className={`py-2 px-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                      selected
-                        ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                        : 'bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] border border-transparent'
-                    }`}
-                  >
-                    {mName.slice(0, 3)}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              data-testid="billing-month-all-btn"
-              onClick={() => {
-                setMonthFilter('all');
-                setMonthOpen(false);
-              }}
-              className={`w-full py-2 rounded-lg text-xs font-bold border transition-colors ${
-                monthFilter === 'all'
-                  ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                  : 'border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
-              }`}
-            >
-              Todos
-            </button>
-          </div>,
-          document.body
-        )}
 
       {/* PORTAL 3: POPOVER DE TROCA RÁPIDA NA COLUNA STATUS */}
       {statusPopover &&
@@ -2262,20 +2134,28 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   </div>
                 )}
 
-                <form onSubmit={handleSaveBilling} className="space-y-3.5">
+                <form onSubmit={handleSaveBilling} noValidate className="space-y-3.5">
                   {/* Selecionar Cliente existente (botão lupa -> painel lateral) + CPF / CNPJ (auto-preenchimento) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="nx-field !mb-0 relative">
+                    <div
+                      className={`nx-field !mb-0 relative ${
+                        shaking && fieldErrors.customerName ? 'nx-shake' : ''
+                      }`}
+                    >
                       <input
                         type="text"
                         placeholder=" "
-                        required
                         autoComplete="off"
                         value={form.customerName}
                         data-testid="billing-customer-name-input"
+                        className={fieldErrors.customerName ? 'has-error' : undefined}
+                        aria-invalid={Boolean(fieldErrors.customerName) || undefined}
                         style={{ paddingRight: '46px' }}
                         onChange={(e) => {
                           const val = e.target.value;
+                          if (fieldErrors.customerName) {
+                            setFieldErrors((p) => ({ ...p, customerName: undefined }));
+                          }
                           const matched = clients.find(
                             (c) => normalizeStr(c.tradeName) === normalizeStr(val)
                           );
@@ -2299,7 +2179,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         }}
                       />
                       <label>Cliente / Empresa *</label>
-                      <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                      <div className="absolute right-[8px] top-[7px] z-10 flex items-center">
                         <button
                           type="button"
                           onClick={() => {
@@ -2318,6 +2198,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                           <Search className="w-4 h-4" />
                         </button>
                       </div>
+                      {fieldErrors.customerName && (
+                        <p className="nx-field-error" data-testid="billing-error-customerName">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.customerName}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div className="nx-field !mb-0">
@@ -2375,7 +2261,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         style={{ paddingRight: '46px' }}
                       />
                       <label>Telefone WhatsApp</label>
-                      <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                      <div className="absolute right-[8px] top-[7px] z-10 flex items-center">
                         <WhatsAppPickerButton
                           active={waPanelOpen}
                           onClick={() => {
@@ -2386,32 +2272,57 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       </div>
                     </div>
 
-                    <div ref={emailFieldRef} className="nx-field !mb-0 relative">
+                    <div
+                      ref={emailFieldRef}
+                      className={`nx-field !mb-0 relative ${
+                        shaking && fieldErrors.customerEmail ? 'nx-shake' : ''
+                      }`}
+                    >
                       <input
                         type="email"
                         placeholder=" "
                         autoComplete="off"
                         value={form.customerEmail}
                         data-testid="billing-email-input"
+                        className={fieldErrors.customerEmail ? 'has-error' : undefined}
+                        aria-invalid={Boolean(fieldErrors.customerEmail) || undefined}
                         onFocus={() => setShowEmailSuggestions(true)}
                         onBlur={() => setTimeout(() => setShowEmailSuggestions(false), 120)}
                         onChange={(e) => {
                           setForm((p) => ({ ...p, customerEmail: e.target.value }));
+                          if (fieldErrors.customerEmail) {
+                            setFieldErrors((p) => ({ ...p, customerEmail: undefined }));
+                          }
                           setShowEmailSuggestions(true);
                         }}
                       />
                       <label>E-mail</label>
+                      {fieldErrors.customerEmail && (
+                        <p className="nx-field-error" data-testid="billing-error-customerEmail">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.customerEmail}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {/* Valor + Vencimento + Status (Componentes Oficiais NEO 46px) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
                     <NumberField
                       label="Valor (R$)"
                       value={form.amount}
-                      onChange={(val) => setForm((p) => ({ ...p, amount: val }))}
+                      onChange={(val) => {
+                        setForm((p) => ({ ...p, amount: val }));
+                        if (fieldErrors.amount) {
+                          setFieldErrors((p) => ({ ...p, amount: undefined }));
+                        }
+                      }}
+                      allowDecimal
                       step={1}
                       min={0}
+                      error={fieldErrors.amount}
+                      shake={shaking}
+                      testId="billing-amount-input"
                       className="!mb-0"
                     />
 

@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
   BellOff,
   Building2,
   Check,
+  Copy,
   Download,
   Edit3,
   FileText,
@@ -22,7 +24,11 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
-import { CustomSelect } from '../CustomSelect';
+import {
+  CLIENT_HISTORY_SORT_OPTIONS,
+  NeoMonthPickerButton,
+  NeoSortButton
+} from '../NeoToolbarControls';
 import {
   BillingItem,
   formatDateBr,
@@ -304,7 +310,15 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [cepLoading, setCepLoading] = useState(false);
   const [cepStatus, setCepStatus] = useState<'' | 'ok' | 'not_found'>('');
+  const [fieldErrors, setFieldErrors] = useState<{ tradeName?: string; email?: string }>({});
+  const [shaking, setShaking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function triggerShake() {
+    setShaking(false);
+    requestAnimationFrame(() => setShaking(true));
+    setTimeout(() => setShaking(false), 380);
+  }
   const lastFetchedCepRef = useRef('');
   const cepAbortRef = useRef<AbortController | null>(null);
 
@@ -385,6 +399,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     setModalSubTab('data');
     setHistorySearch('');
     setHistoryMonth('all');
+    setFieldErrors({});
     lastFetchedCepRef.current = '';
     setCepStatus('');
     setCepLoading(false);
@@ -416,6 +431,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     setModalSubTab(tab);
     setHistorySearch('');
     setHistoryMonth('all');
+    setFieldErrors({});
     const parsedAddr = parseClientAddress(c.address);
     lastFetchedCepRef.current = parsedAddr.cep.replace(/\D/g, '');
     setCepStatus('');
@@ -498,15 +514,6 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     });
   }, [editingClient, documents]);
 
-  const historyMonthsAvailable = useMemo(() => {
-    const set = new Set<string>();
-    for (const b of clientBillingsAll) {
-      const m = (b.dueDate || b.createdAt || '').slice(0, 7);
-      if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
-    }
-    return Array.from(set).sort().reverse();
-  }, [clientBillingsAll]);
-
   const filteredClientBillings = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     const list = clientBillingsAll.filter((b) => {
@@ -551,6 +558,26 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     }
     return { total, paid, open };
   }, [filteredClientBillings]);
+
+  function handleCopyField(val: string, label: string) {
+    const txt = String(val || '').trim();
+    if (!txt) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => {});
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        /* ignore */
+      }
+      document.body.removeChild(ta);
+    }
+    onNotify(`${label} copiado: ${txt}`);
+  }
 
   async function handleDownloadHistoryFile(docId: string, kind: 'nf' | 'boleto', fallback: string) {
     try {
@@ -681,14 +708,23 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
       ? form.tradeName.trim() || form.legalName.trim() || form.representativeName.trim()
       : form.tradeName.trim();
 
+    const errs: { tradeName?: string; email?: string } = {};
     if (!resolvedTradeName) {
-      onNotify(
-        isCompanyMode
-          ? 'Informe pelo menos o Nome Fantasia, Razão Social ou Representante.'
-          : 'Informe o Nome completo do cliente.'
-      );
+      errs.tradeName = isCompanyMode
+        ? 'Informe o Nome Fantasia, Razão Social ou Representante.'
+        : 'Informe o nome completo do cliente.';
+    }
+    const cleanEmail = form.email.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errs.email = 'Informe um e-mail válido.';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      triggerShake();
       return;
     }
+    setFieldErrors({});
     setSaving(true);
     try {
       const linkedPhone =
@@ -798,15 +834,6 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     <span className="text-sm font-bold text-[var(--nx-text)] truncate">
                       {client.tradeName}
                     </span>
-                    {client.isWhatsAppLinked && (
-                      <span
-                        title="Vinculado ao WhatsApp"
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-semibold shrink-0"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        WhatsApp
-                      </span>
-                    )}
                   </div>
                   {client.legalName && client.legalName !== client.tradeName && (
                     <div className="text-[11px] text-[var(--nx-muted)] truncate">
@@ -814,9 +841,18 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </div>
                   )}
                   {client.document && (
-                    <div className="text-[11px] text-[var(--nx-subtle)] tabular-data">
-                      {client.document}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyField(client.document || '', 'CPF / CNPJ');
+                      }}
+                      title="Toque para copiar CPF / CNPJ"
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--nx-subtle)] hover:text-[var(--nx-primary)] tabular-data"
+                    >
+                      <span>{client.document}</span>
+                      <Copy className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                    </button>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -847,16 +883,34 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </div>
                 )}
                 {client.phone && (
-                  <div className="flex items-center gap-2 tabular-data">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCopyField(client.phone || '', 'Celular');
+                    }}
+                    title="Toque para copiar celular"
+                    className="flex items-center gap-2 tabular-data hover:text-[var(--nx-primary)] text-left"
+                  >
                     <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>{client.phone}</span>
-                  </div>
+                    <Copy className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                  </button>
                 )}
                 {client.email && (
-                  <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCopyField(client.email || '', 'E-mail');
+                    }}
+                    title="Toque para copiar e-mail"
+                    className="flex items-center gap-2 hover:text-[var(--nx-text)] text-left max-w-full"
+                  >
                     <Mail className="w-3.5 h-3.5 text-[var(--nx-subtle)] shrink-0" />
                     <span className="truncate">{client.email}</span>
-                  </div>
+                    <Copy className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                  </button>
                 )}
                 {client.address && (
                   <div className="flex items-start gap-2">
@@ -906,22 +960,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                             <button
                               type="button"
                               onClick={() => openEdit(client, 'data')}
-                              className="font-bold text-[var(--nx-text)] hover:underline truncate max-w-[155px] text-left"
+                              className="font-bold text-[var(--nx-text)] hover:underline truncate max-w-[175px] text-left"
                             >
                               {client.tradeName}
                             </button>
-                            {client.isWhatsAppLinked && (
-                              <span
-                                title="Contato vinculado ao WhatsApp"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-semibold shrink-0"
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                Vinculado
-                              </span>
-                            )}
                           </div>
                           {client.legalName && client.legalName !== client.tradeName && (
-                            <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[165px]">
+                            <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[180px]">
                               {client.legalName}
                             </div>
                           )}
@@ -929,20 +974,66 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       </div>
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap tabular-data text-[var(--nx-muted)]">
-                      {client.document || '-'}
+                      {client.document ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCopyField(client.document || '', 'CPF / CNPJ');
+                          }}
+                          title="Clique para copiar o CPF / CNPJ"
+                          data-testid={`client-copy-doc-${client.id}`}
+                          className="inline-flex items-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] tabular-data group"
+                        >
+                          <span>{client.document}</span>
+                          <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-70 transition-opacity shrink-0" />
+                        </button>
+                      ) : (
+                        '-'
+                      )}
                     </td>
                     <td className="py-3.5 px-3 text-[var(--nx-text)] max-w-[130px]">
                       <div className="truncate">{client.representativeName || '-'}</div>
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="font-medium text-[var(--nx-text)] tabular-data">
-                        {client.phone || '-'}
+                      <div className="space-y-0.5">
+                        {client.phone ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCopyField(client.phone || '', 'Celular');
+                            }}
+                            title="Clique para copiar o celular"
+                            data-testid={`client-copy-phone-${client.id}`}
+                            className="inline-flex items-center gap-1.5 font-medium text-[var(--nx-text)] hover:text-[var(--nx-primary)] tabular-data group"
+                          >
+                            <Phone className="w-3 h-3 text-[var(--nx-subtle)] group-hover:text-[var(--nx-primary)] shrink-0" />
+                            <span>{client.phone}</span>
+                            <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-70 transition-opacity shrink-0" />
+                          </button>
+                        ) : (
+                          <span className="text-[var(--nx-subtle)]">-</span>
+                        )}
+                        {client.email && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCopyField(client.email || '', 'E-mail');
+                              }}
+                              title="Clique para copiar o e-mail"
+                              data-testid={`client-copy-email-${client.id}`}
+                              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--nx-muted)] hover:text-[var(--nx-text)] max-w-[175px] group"
+                            >
+                              <Mail className="w-3 h-3 text-[var(--nx-subtle)] shrink-0" />
+                              <span className="truncate">{client.email}</span>
+                              <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-70 transition-opacity shrink-0" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {client.email && (
-                        <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[150px]">
-                          {client.email}
-                        </div>
-                      )}
                     </td>
                     <td className="py-3.5 px-3 max-w-[155px]">
                       <div className="text-[var(--nx-muted)] truncate">
@@ -1075,32 +1166,20 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         />
                       </div>
 
-                      <CustomSelect
-                        variant="compact"
+                      <NeoSortButton
                         value={historySort}
-                        onChange={(val) => setHistorySort(val as any)}
-                        buttonClassName="!h-10 !rounded-xl"
-                        options={[
-                          { value: 'recent', label: 'Mais recentes' },
-                          { value: 'due_asc', label: 'Vencimento próximo' },
-                          { value: 'amount_desc', label: 'Maior valor' },
-                          { value: 'amount_asc', label: 'Menor valor' },
-                          { value: 'oldest', label: 'Mais antigos' }
-                        ]}
+                        options={CLIENT_HISTORY_SORT_OPTIONS}
+                        onChange={(k) => setHistorySort(k as any)}
+                        defaultLabel="Filtrar"
+                        testId="client-history-sort-btn"
+                        buttonClassName="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       />
 
-                      <CustomSelect
-                        variant="compact"
+                      <NeoMonthPickerButton
                         value={historyMonth}
-                        onChange={(val) => setHistoryMonth(val)}
-                        buttonClassName="!h-10 !rounded-xl tabular-data"
-                        options={[
-                          { value: 'all', label: 'Todos os meses' },
-                          ...historyMonthsAvailable.map((ym) => {
-                            const [y, m] = ym.split('-');
-                            return { value: ym, label: `${m}/${y}` };
-                          })
-                        ]}
+                        onChange={setHistoryMonth}
+                        allLabel="Todos os meses"
+                        testId="client-history-month-btn"
                       />
                     </div>
 
@@ -1212,7 +1291,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     )}
                   </div>
                 ) : (
-                <form onSubmit={handleSave} className="space-y-4">
+                <form onSubmit={handleSave} noValidate className="space-y-4">
                   {/* Foto de perfil (sincronizada automaticamente pelo WhatsApp ou upload manual) */}
                   <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)]">
                     <ClientAvatar
@@ -1341,15 +1420,25 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   {isCompanyMode ? (
                     <>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div className="nx-field !mb-0">
+                        <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
                           <input
                             type="text"
                             placeholder=" "
-                            required
                             value={form.tradeName}
-                            onChange={(e) => setForm((p) => ({ ...p, tradeName: e.target.value }))}
+                            data-testid="client-tradename-input"
+                            className={fieldErrors.tradeName ? 'has-error' : undefined}
+                            onChange={(e) => {
+                              setForm((p) => ({ ...p, tradeName: e.target.value }));
+                              if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
+                            }}
                           />
                           <label>Nome Fantasia *</label>
+                          {fieldErrors.tradeName && (
+                            <p className="nx-field-error">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{fieldErrors.tradeName}</span>
+                            </p>
+                          )}
                         </div>
 
                         <div className="nx-field !mb-0">
@@ -1376,38 +1465,68 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                           <label>Nome do Representante</label>
                         </div>
 
-                        <div className="nx-field !mb-0">
+                        <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
                           <input
                             type="email"
                             placeholder=" "
                             value={form.email}
-                            onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                            className={fieldErrors.email ? 'has-error' : undefined}
+                            onChange={(e) => {
+                              setForm((p) => ({ ...p, email: e.target.value }));
+                              if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                            }}
                           />
                           <label>E-mail</label>
+                          {fieldErrors.email && (
+                            <p className="nx-field-error">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{fieldErrors.email}</span>
+                            </p>
+                          )}
                         </div>
                       </div>
                     </>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div className="nx-field !mb-0">
+                      <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
                         <input
                           type="text"
                           placeholder=" "
-                          required
                           value={form.tradeName}
-                          onChange={(e) => setForm((p) => ({ ...p, tradeName: e.target.value }))}
+                          data-testid="client-tradename-input"
+                          className={fieldErrors.tradeName ? 'has-error' : undefined}
+                          onChange={(e) => {
+                            setForm((p) => ({ ...p, tradeName: e.target.value }));
+                            if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
+                          }}
                         />
                         <label>Nome completo *</label>
+                        {fieldErrors.tradeName && (
+                          <p className="nx-field-error">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{fieldErrors.tradeName}</span>
+                          </p>
+                        )}
                       </div>
 
-                      <div className="nx-field !mb-0">
+                      <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
                         <input
                           type="email"
                           placeholder=" "
                           value={form.email}
-                          onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                          className={fieldErrors.email ? 'has-error' : undefined}
+                          onChange={(e) => {
+                            setForm((p) => ({ ...p, email: e.target.value }));
+                            if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                          }}
                         />
                         <label>E-mail</label>
+                        {fieldErrors.email && (
+                          <p className="nx-field-error">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{fieldErrors.email}</span>
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}

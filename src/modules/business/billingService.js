@@ -679,40 +679,134 @@ async function deleteBilling(tenantId, documentId) {
   return res;
 }
 
-/**
- * Monta mensagem informativa e humanizada (nunca acusatória),
- * deixando claro que é apenas um lembrete de vencimento caso ainda não tenha pago.
- */
-function buildInformativeDueMessage(doc, { todayIso = getBrtNowParts().todayIso } = {}) {
-  const firstName = String(doc.customerName || 'cliente').trim().split(/\s+/)[0] || 'cliente';
-  const dueDisplay = formatDateDisplayBr(doc.dueDate);
-  const amountDisplay = doc.amount !== null && doc.amount !== undefined ? ` no valor de *${formatMoneyBr(doc.amount)}*` : '';
-  const docLabel = doc.title ? `*${doc.title}*` : 'seu documento';
+function getBrtGreeting(now = new Date()) {
+  const { hour } = getBrtNowParts(now);
+  if (hour < 12) return 'Bom dia';
+  if (hour < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
 
-  let datePhrase = `com vencimento em *${dueDisplay}*`;
-  if (doc.dueDate === todayIso) {
-    datePhrase = `que vence *hoje (${dueDisplay})*`;
-  } else if (doc.dueDate && doc.dueDate < todayIso) {
-    datePhrase = `com vencimento registrado em *${dueDisplay}*`;
-  }
+function isPdfAsset(url, mimeType) {
+  if (!url) return false;
+  const mime = String(mimeType || '').toLowerCase();
+  const cleanUrl = String(url || '').toLowerCase().split('?')[0];
+  return mime.includes('pdf') || cleanUrl.endsWith('.pdf');
+}
 
-  const raw =
-    `Olá, ${firstName}! Tudo bem?\n\n` +
-    `Passando apenas para avisar que ${docLabel}${amountDisplay} ${datePhrase}.\n` +
-    `Caso você já tenha realizado o pagamento, pode desconsiderar esta mensagem. Se precisar de alguma coisa ou tiver qualquer dúvida, é só responder por aqui.`;
-
-  return humanizeWhatsAppReply(raw);
+function buildBillingClosingBubble() {
+  return (
+    'Caso você já tenha realizado o pagamento, pode desconsiderar esta mensagem.\n' +
+    'Se precisar de alguma coisa ou tiver qualquer dúvida, é só responder por aqui.'
+  );
 }
 
 /**
- * Dispara o aviso de vencimento/cobrança via WhatsApp:
- * Texto informativo + PDF da Nota Fiscal (se houver) + PDF do Boleto (se houver)
- * com nomes de arquivo limpos e organizados.
+ * Envia anexos PDF separados no WhatsApp, com legenda específica por tipo de documento.
+ */
+async function sendPdfAttachmentsWithCaptions({
+  tenantId,
+  phone,
+  attachments = [],
+  instanceName = null,
+  overrideCfg = null,
+  transportOverride = null,
+  delayMs = 800
+}) {
+  const sentFiles = [];
+  for (const att of attachments) {
+    const asset = await readBillingAssetBuffer(att.url, tenantId);
+    if (!asset?.buffer) continue;
+    const dataUri = `data:application/pdf;base64,${asset.buffer.toString('base64')}`;
+    const caption = att.caption || (att.kind === 'NF' ? 'Segue *Nota Fiscal* ☝️' : 'Segue *Boleto* ☝️');
+
+    if (transportOverride?.sendDocument) {
+      await transportOverride.sendDocument({
+        tenantId,
+        phone,
+        kind: att.kind,
+        fileName: att.fileName,
+        caption,
+        mimeType: 'application/pdf',
+        buffer: asset.buffer,
+        dataUri
+      });
+      sentFiles.push(att.fileName);
+    } else if (instanceName) {
+      await evolutionClient.sendMediaMessage(
+        instanceName,
+        phone,
+        dataUri,
+        caption,
+        'document',
+        overrideCfg,
+        {
+          isBase64: true,
+          mimetype: 'application/pdf',
+          fileName: att.fileName,
+          delay: delayMs
+        }
+      );
+      sentFiles.push(att.fileName);
+    }
+  }
+  return sentFiles;
+}
+
+/**
+ * Monta os balões separados de aviso informativo e humanizado (nunca acusatório):
+ * 1) Saudação por horário BRT ("Bom dia, Nome! Tudo bem?")
+ * 2) Aviso de valor e vencimento
+ * [etapa intermediária externa: envio separado da NF e/ou Boleto quando existir]
+ * 3) Encerramento cordial ("Caso já tenha realizado o pagamento...")
+ */
+function buildInformativeDueMessages(
+  doc,
+  { now = new Date(), todayIso = getBrtNowParts(now).todayIso } = {}
+) {
+  const firstName = String(doc.customerName || 'cliente').trim().split(/\s+/)[0] || 'cliente';
+  const greeting = getBrtGreeting(now);
+  const dueDisplay = formatDateDisplayBr(doc.dueDate);
+  const amountDisplay =
+    doc.amount !== null && doc.amount !== undefined
+      ? `no valor de *${formatMoneyBr(doc.amount)}*`
+      : '';
+
+  let datePhrase = 'registrado em seu nome';
+  if (doc.dueDate === todayIso) {
+    datePhrase = `que vence *hoje (${dueDisplay})*`;
+  } else if (doc.dueDate && doc.dueDate < todayIso) {
+    datePhrase = `com vencimento em *${dueDisplay}*`;
+  } else if (doc.dueDate) {
+    datePhrase = `que vence em *${dueDisplay}*`;
+  }
+
+  const greetingBubble = `${greeting}, ${firstName}! Tudo bem?`;
+  const infoRaw = amountDisplay
+    ? `Passando apenas para avisar que tens um valor em aberto ${amountDisplay} ${datePhrase}.`
+    : `Passando apenas para avisar que tens uma cobrança em aberto ${datePhrase}.`;
+  const infoBubble = humanizeWhatsAppReply(infoRaw);
+  const closingBubble = humanizeWhatsAppReply(buildBillingClosingBubble());
+
+  return {
+    greetingBubble,
+    infoBubble,
+    closingBubble,
+    bubbles: [greetingBubble, infoBubble, closingBubble]
+  };
+}
+
+function buildInformativeDueMessage(doc, opts = {}) {
+  return buildInformativeDueMessages(doc, opts).bubbles.join('\n\n');
+}
+
+/**
+ * Dispara o aviso de vencimento/cobrança via WhatsApp em balões separados:
+ * 1) Saudação + 2) Aviso de valor/vencimento + 3) NF PDF ("Segue *Nota Fiscal* ☝️") / Boleto PDF ("Segue *Boleto* ☝️") em mensagens separadas (se houver) + 4) Mensagem final.
  */
 async function dispatchBillingReminder(
   tenant,
   documentId,
-  { isAutomatic = false, transportOverride = null } = {}
+  { isAutomatic = false, transportOverride = null, now = new Date() } = {}
 ) {
   const docRaw = await prisma.documentSubmission.findFirst({
     where: { id: String(documentId), tenantId: tenant.id }
@@ -751,77 +845,71 @@ async function dispatchBillingReminder(
     overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
   }
 
-  const messageText = buildInformativeDueMessage(enriched);
+  const { greetingBubble, infoBubble, closingBubble, bubbles } = buildInformativeDueMessages(enriched, { now });
+  const messageText = bubbles.join('\n\n');
   const syncPrefs = whatsappSyncService.getSyncSettings(tenant)?.preferences || {};
   const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 1200;
 
-  if (transportOverride?.sendText) {
-    await transportOverride.sendText({
-      tenantId: tenant.id,
-      phone: targetPhone,
-      text: messageText,
-      delayMs: typingDelayMs
-    });
-  } else {
-    await evolutionClient.sendTextMessage(session.instanceName, targetPhone, messageText, {
-      ...(overrideCfg ? { overrideCfg } : {}),
-      delay: typingDelayMs
-    });
+  const sendBubble = async (text, delay = typingDelayMs) => {
+    if (transportOverride?.sendText) {
+      await transportOverride.sendText({
+        tenantId: tenant.id,
+        phone: targetPhone,
+        text,
+        delayMs: delay
+      });
+    } else {
+      await evolutionClient.sendTextMessage(session.instanceName, targetPhone, text, {
+        ...(overrideCfg ? { overrideCfg } : {}),
+        delay
+      });
+    }
+  };
+
+  // Balão 1: Saudação
+  await sendBubble(greetingBubble, typingDelayMs);
+  if (!transportOverride && antiBanService.sleep) {
+    await antiBanService.sleep(550);
   }
 
-  const attachmentsSent = [];
-  const pdfCandidates = [];
+  // Balão 2: Valor + vencimento
+  await sendBubble(infoBubble, typingDelayMs);
 
-  if (enriched.nfFileUrl && String(enriched.nfMimeType || '').toLowerCase().includes('pdf')) {
+  // Etapa intermediária (opcional): NF e/ou Boleto em mensagens separadas com legendas próprias
+  const pdfCandidates = [];
+  if (isPdfAsset(enriched.nfFileUrl, enriched.nfMimeType)) {
     pdfCandidates.push({
       kind: 'NF',
       url: enriched.nfFileUrl,
       fileName: enriched.nfFileName,
-      mimeType: 'application/pdf'
+      caption: 'Segue *Nota Fiscal* ☝️'
     });
   }
-  if (enriched.boletoFileUrl && String(enriched.boletoMimeType || '').toLowerCase().includes('pdf')) {
+  if (isPdfAsset(enriched.boletoFileUrl, enriched.boletoMimeType)) {
     pdfCandidates.push({
       kind: 'BOLETO',
       url: enriched.boletoFileUrl,
       fileName: enriched.boletoFileName,
-      mimeType: 'application/pdf'
+      caption: 'Segue *Boleto* ☝️'
     });
   }
 
-  for (const att of pdfCandidates) {
-    const asset = await readBillingAssetBuffer(att.url, tenant.id);
-    if (!asset?.buffer) continue;
-    const dataUri = `data:application/pdf;base64,${asset.buffer.toString('base64')}`;
+  const attachmentsSent = await sendPdfAttachmentsWithCaptions({
+    tenantId: tenant.id,
+    phone: targetPhone,
+    attachments: pdfCandidates,
+    instanceName: session?.instanceName,
+    overrideCfg,
+    transportOverride,
+    delayMs: 900
+  });
 
-    if (transportOverride?.sendDocument) {
-      await transportOverride.sendDocument({
-        tenantId: tenant.id,
-        phone: targetPhone,
-        kind: att.kind,
-        fileName: att.fileName,
-        mimeType: 'application/pdf',
-        buffer: asset.buffer,
-        dataUri
-      });
-    } else {
-      await evolutionClient.sendMediaMessage(
-        session.instanceName,
-        targetPhone,
-        dataUri,
-        '',
-        'document',
-        overrideCfg,
-        {
-          isBase64: true,
-          mimetype: 'application/pdf',
-          fileName: att.fileName,
-          delay: 900
-        }
-      );
-    }
-    attachmentsSent.push(att.fileName);
+  if (!transportOverride && antiBanService.sleep) {
+    await antiBanService.sleep(550);
   }
+
+  // Balão final: Caso já tenha pago
+  await sendBubble(closingBubble, typingDelayMs);
 
   // Registra no histórico de conversas do WhatsApp
   const attachmentSummary = attachmentsSent.length > 0 ? `\n\n📎 Anexos enviados: ${attachmentsSent.join(', ')}` : '';
@@ -870,6 +958,7 @@ async function dispatchBillingReminder(
     sentWhatsApp: true,
     phone: targetPhone,
     messageText,
+    bubbles,
     attachmentsSent,
     emailStatus: 'pending_integration',
     emailNote: enriched.customerEmail
@@ -921,7 +1010,8 @@ async function runDueDateCheck({ now = new Date(), transportOverride = null, for
     try {
       const res = await dispatchBillingReminder(tenant, doc.id, {
         isAutomatic: true,
-        transportOverride
+        transportOverride,
+        now
       });
       dispatched += 1;
       results.push({ id: doc.id, ok: true, ...res });
@@ -1220,6 +1310,7 @@ function isOpenBillingInquiryIntent(text) {
     /\b(em aberto|a dever|devendo|algo pendente|alguma pendencia|pendencias financeiras)\b/,
     /\b(tudo pago|tudo quitado|esta quitado|ja esta quitado|nada em aberto)\b/,
     /\b(segunda via|2a via|2ª via)\s*(?:do|de)?\s*(?:boleto|fatura|conta|nota|cobranca)?\b/,
+    /\b(manda|mandar|envia|enviar|me passa|passa|preciso|quero)\s+(?:a|o|os|as)?\s*(?:2a via|segunda via)?\s*(?:do|da|de)?\s*(?:meu|minha|meus)?\s*(?:boleto|boletos|nota|nota fiscal|nf|fatura|cobranca)\b/,
     /\b(algum|alguma|tem|tenho|existe|consta|ha)\s+(?:boleto|cobranca|fatura|parcela|nota|conta|debito|divida)\b/,
     /\b(quanto\s+(?:eu\s+)?(?:devo|estou devendo|ta em aberto|falta pagar))\b/,
     /\b(meu|meus)\s+(?:boleto|boletos|debito|debitos|fatura|faturas|pagamentos?\s+em\s+aberto)\b/
@@ -1574,11 +1665,21 @@ async function tryHandleCustomerBillingInquiry({
 
   const attachments = [];
   for (const b of lookup.openBillings) {
-    if (b.nfFileUrl && String(b.nfMimeType || '').toLowerCase().includes('pdf')) {
-      attachments.push({ kind: 'NF', url: b.nfFileUrl, fileName: b.nfFileName });
+    if (isPdfAsset(b.nfFileUrl, b.nfMimeType)) {
+      attachments.push({
+        kind: 'NF',
+        url: b.nfFileUrl,
+        fileName: b.nfFileName,
+        caption: 'Segue *Nota Fiscal* ☝️'
+      });
     }
-    if (b.boletoFileUrl && String(b.boletoMimeType || '').toLowerCase().includes('pdf')) {
-      attachments.push({ kind: 'BOLETO', url: b.boletoFileUrl, fileName: b.boletoFileName });
+    if (isPdfAsset(b.boletoFileUrl, b.boletoMimeType)) {
+      attachments.push({
+        kind: 'BOLETO',
+        url: b.boletoFileUrl,
+        fileName: b.boletoFileName,
+        caption: 'Segue *Boleto* ☝️'
+      });
     }
     if (attachments.length >= 4) break;
   }
@@ -1587,16 +1688,15 @@ async function tryHandleCustomerBillingInquiry({
     lookup.openBillings.length === 1
       ? `Olá${greetingPart}! Encontrei esta cobrança recente em aberto:`
       : `Olá${greetingPart}! Encontrei estas ${lookup.openBillings.length} cobranças recentes em aberto:`;
-  const outro =
-    attachments.length > 0
-      ? 'Estou enviando o PDF aqui em seguida para facilitar. Caso já tenha realizado o pagamento, pode desconsiderar esta mensagem.'
-      : 'Caso você já tenha realizado o pagamento, pode desconsiderar. Se precisar do boleto ou nota fiscal, é só me avisar.';
+  const mainText = humanizeWhatsAppReply(`${intro}\n\n${lines.join('\n')}`);
+  const closingText = humanizeWhatsAppReply(buildBillingClosingBubble());
+  const replyText = `${mainText}\n\n${closingText}`;
 
-  const replyText = humanizeWhatsAppReply(`${intro}\n\n${lines.join('\n')}\n\n${outro}`);
   const sentFiles = await sendCustomerBillingReply({
     tenant,
     customerPhone,
-    text: replyText,
+    text: mainText,
+    closingText,
     attachments,
     instanceName,
     lastMessageKey,
@@ -1618,6 +1718,7 @@ async function sendCustomerBillingReply({
   tenant,
   customerPhone,
   text,
+  closingText = null,
   attachments = [],
   instanceName = null,
   lastMessageKey = null,
@@ -1627,57 +1728,40 @@ async function sendCustomerBillingReply({
 }) {
   const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 1200;
 
-  if (transportOverride?.sendText) {
-    await transportOverride.sendText({
-      tenantId: tenant.id,
-      phone: customerPhone,
-      text,
-      delayMs: typingDelayMs
-    });
-  } else if (instanceName) {
-    await evolutionClient.sendTextMessage(instanceName, customerPhone, text, {
-      ...(lastMessageKey?.id ? { quoted: lastMessageKey } : {}),
-      ...(overrideCfg ? { overrideCfg } : {}),
-      delay: typingDelayMs
-    });
-  }
-
-  const sentFiles = [];
-  for (const att of attachments.slice(0, 4)) {
-    const asset = await readBillingAssetBuffer(att.url, tenant.id);
-    if (!asset?.buffer) continue;
-    const dataUri = `data:application/pdf;base64,${asset.buffer.toString('base64')}`;
-
-    if (transportOverride?.sendDocument) {
-      await transportOverride.sendDocument({
+  const sendTextBubble = async (msgText, includeQuoted = false) => {
+    if (transportOverride?.sendText) {
+      await transportOverride.sendText({
         tenantId: tenant.id,
         phone: customerPhone,
-        kind: att.kind,
-        fileName: att.fileName,
-        mimeType: 'application/pdf',
-        buffer: asset.buffer,
-        dataUri
+        text: msgText,
+        delayMs: typingDelayMs
       });
-      sentFiles.push(att.fileName);
     } else if (instanceName) {
-      await evolutionClient.sendMediaMessage(
-        instanceName,
-        customerPhone,
-        dataUri,
-        '',
-        'document',
-        overrideCfg,
-        {
-          isBase64: true,
-          mimetype: 'application/pdf',
-          fileName: att.fileName,
-          delay: 800
-        }
-      );
-      sentFiles.push(att.fileName);
+      await evolutionClient.sendTextMessage(instanceName, customerPhone, msgText, {
+        ...(includeQuoted && lastMessageKey?.id ? { quoted: lastMessageKey } : {}),
+        ...(overrideCfg ? { overrideCfg } : {}),
+        delay: typingDelayMs
+      });
     }
+  };
+
+  await sendTextBubble(text, true);
+
+  const sentFiles = await sendPdfAttachmentsWithCaptions({
+    tenantId: tenant.id,
+    phone: customerPhone,
+    attachments: attachments.slice(0, 4),
+    instanceName,
+    overrideCfg,
+    transportOverride,
+    delayMs: 800
+  });
+
+  if (closingText) {
+    await sendTextBubble(closingText, false);
   }
 
+  const fullText = closingText ? `${text}\n\n${closingText}` : text;
   const attSummary = sentFiles.length > 0 ? `\n\n📎 Anexos enviados: ${sentFiles.join(', ')}` : '';
   await prisma.chatMessage
     .create({
@@ -1685,7 +1769,7 @@ async function sendCustomerBillingReply({
         tenantId: tenant.id,
         customerPhone,
         role: 'model',
-        content: `${text}${attSummary}`
+        content: `${fullText}${attSummary}`
       }
     })
     .catch(() => {});
@@ -1706,6 +1790,7 @@ module.exports = {
   patchBilling,
   bulkBillingAction,
   deleteBilling,
+  buildInformativeDueMessages,
   buildInformativeDueMessage,
   dispatchBillingReminder,
   runDueDateCheck,

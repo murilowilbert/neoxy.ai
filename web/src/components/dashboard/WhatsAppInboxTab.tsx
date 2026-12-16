@@ -277,20 +277,22 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                           title="Minimizar conversa"
                         >
-                          <div className="relative w-9 h-9 rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
-                            {session.avatarUrl ? (
-                              <img
-                                src={session.avatarUrl}
-                                alt={displayName}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <span className="text-[11px] font-bold text-[#008069] dark:text-[#25D366]">
-                                {getInitials(displayName, session.customerPhone)}
-                              </span>
-                            )}
+                          <div className="relative w-9 h-9 shrink-0">
+                            <div className="w-full h-full rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
+                              {session.avatarUrl ? (
+                                <img
+                                  src={session.avatarUrl}
+                                  alt={displayName}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-[11px] font-bold text-[#008069] dark:text-[#25D366]">
+                                  {getInitials(displayName, session.customerPhone)}
+                                </span>
+                              )}
+                            </div>
                             <span
-                              className={`w-2.5 h-2.5 rounded-full absolute bottom-0 right-0 ring-2 ring-white dark:ring-[#202C33] ${
+                              className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
                                 isSentimentRed
                                   ? 'bg-red-500'
                                   : isPaused
@@ -534,20 +536,22 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         className="flex items-center gap-3 min-w-0 flex-1 text-left group"
                         title="Abrir conversa"
                       >
-                        <div className="relative w-10 h-10 rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
-                          {session.avatarUrl ? (
-                            <img
-                              src={session.avatarUrl}
-                              alt={displayName}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-xs font-bold text-[#008069] dark:text-[#25D366]">
-                              {getInitials(displayName, session.customerPhone)}
-                            </span>
-                          )}
+                        <div className="relative w-10 h-10 shrink-0">
+                          <div className="w-full h-full rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
+                            {session.avatarUrl ? (
+                              <img
+                                src={session.avatarUrl}
+                                alt={displayName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-xs font-bold text-[#008069] dark:text-[#25D366]">
+                                {getInitials(displayName, session.customerPhone)}
+                              </span>
+                            )}
+                          </div>
                           <span
-                            className={`w-2.5 h-2.5 rounded-full absolute bottom-0 right-0 ring-2 ring-white dark:ring-[#202C33] ${
+                            className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
                               isSentimentRed
                                 ? 'bg-red-500'
                                 : isPaused
