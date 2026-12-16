@@ -315,7 +315,7 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
           className="nx-kpi-tile text-left"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[var(--nx-muted)]">
-            <span>Contatos & Filtro IA</span>
+            <span>Contatos</span>
             <span className="nx-icon-tile nx-icon-tile--sm">
               <Users className="w-4 h-4" />
             </span>

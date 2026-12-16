@@ -69,7 +69,7 @@ const CATEGORY_META: Record<
 const LINK_TAB_OPTIONS = [
   { value: '', label: 'Sem atalho de página' },
   { value: 'overview', label: 'Resumo' },
-  { value: 'inbox', label: 'Conversas ao Vivo' },
+  { value: 'inbox', label: 'Conversas' },
   { value: 'whatsapp_sync', label: 'Sincronização WhatsApp' },
   { value: 'ai_settings', label: 'Ajustes da IA' },
   { value: 'promotions', label: 'Promoções & Ofertas' },

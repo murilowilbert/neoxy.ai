@@ -297,7 +297,7 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
   return (
     <div className="space-y-4 animate-fade-up pb-36 lg:pb-8" data-testid="web-links-tab">
       {/* CABEÇALHO UNIFICADO + 3 SUB-ABAS + AÇÕES RÁPIDAS */}
-      <div className="nx-spotlight-card p-4 space-y-3.5">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -326,9 +326,6 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
                 </span>
               )}
             </div>
-            <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-              Personalize sessões, fotos, cores, fontes e acompanhe os cliques da bio em tempo real.
-            </p>
           </div>
 
           {/* Ações globais do cabeçalho */}

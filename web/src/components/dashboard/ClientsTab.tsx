@@ -782,12 +782,9 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   return (
     <div className="space-y-5 animate-fade-up" data-testid="clients-tab">
       {/* Cabeçalho + Busca ao lado de "+ Novo Cliente" (Desktop) e empilhado (Mobile) */}
-      <div className="nx-spotlight-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-[var(--nx-text)]">Clientes</h2>
-          <p className="text-xs text-[var(--nx-muted)]">
-            Cadastro completo de pessoas físicas e empresas vinculadas ao WhatsApp.
-          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">

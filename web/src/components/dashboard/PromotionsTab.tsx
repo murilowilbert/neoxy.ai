@@ -292,14 +292,11 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Cabeçalho e Ações Rápidas */}
-      <div className="nx-spotlight-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-[var(--nx-text)]">
             Promoções & Ofertas (Produtos e Serviços)
           </h2>
-          <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-            Aplique descontos percentuais gerais/por categoria ou preços manuais em produtos e serviços específicos. O bot divulga os valores automaticamente.
-          </p>
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">

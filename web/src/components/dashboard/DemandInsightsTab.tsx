@@ -133,20 +133,12 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
     ? 'Oportunidades: Produtos ainda não oferecidos'
     : 'Oportunidades: Serviços ainda não oferecidos';
 
-  const subtitle = isPopular
-    ? isProducts
-      ? 'Itens ativos do seu catálogo com maior volume de consulta no WhatsApp no período selecionado.'
-      : 'Serviços ativos da sua grade mais buscados pelos clientes no WhatsApp no período selecionado.'
-    : isProducts
-    ? 'Produtos que os clientes pediram no WhatsApp e ainda não estão cadastrados no seu catálogo.'
-    : 'Serviços solicitados no WhatsApp que sua empresa ainda não oferece ou ainda não cadastrou.';
-
   return (
     <div className="space-y-6 animate-fade-up" data-testid={`demand-insights-${scope}-${mode}`}>
       {/* Barra de Filtros: Busca + Período */}
-      <div className="nx-spotlight-card p-5 space-y-4">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div className="nx-icon-tile shrink-0">
               {isPopular ? (
                 <TrendingUp className="w-5 h-5" />
@@ -161,7 +153,6 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
                   {items.length} {items.length === 1 ? 'registro' : 'registros'}
                 </span>
               </div>
-              <p className="text-xs text-[var(--nx-muted)] mt-0.5 leading-relaxed">{subtitle}</p>
             </div>
           </div>
 

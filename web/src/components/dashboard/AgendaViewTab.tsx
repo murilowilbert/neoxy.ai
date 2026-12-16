@@ -557,34 +557,77 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
     );
   }
 
+  const statusChipItems = [
+    { key: 'ALL' as const, label: 'Todos', count: counts.all, dot: 'bg-zinc-400' },
+    { key: 'CONFIRMED' as const, label: 'Confirmados', count: counts.confirmed, dot: 'bg-emerald-500' },
+    { key: 'AWAITING_REPLY' as const, label: 'Aguardando', count: counts.awaiting, dot: 'bg-amber-500' },
+    { key: 'DECLINED' as const, label: 'Desconfirmados', count: counts.declined, dot: 'bg-rose-500' },
+    { key: 'PENDING_OR_NONE' as const, label: 'Sem resposta', count: counts.pendingOrNone, dot: 'bg-orange-500' }
+  ];
+
+  function renderStatusStrip(keyPrefix: string) {
+    return statusChipItems.map((pill) => {
+      const active = statusFilter === pill.key;
+      return (
+        <button
+          key={`${keyPrefix}-${pill.key}`}
+          type="button"
+          onClick={() => setStatusFilter(pill.key)}
+          className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
+            active
+              ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+              : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
+          }`}
+        >
+          <span className={`w-2 h-2 rounded-full ${pill.dot}`} />
+          <span>{pill.label}</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
+              active
+                ? 'bg-white/15 text-current dark:bg-black/15'
+                : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+            }`}
+          >
+            {pill.count}
+          </span>
+        </button>
+      );
+    });
+  }
+
   return (
     <div className="space-y-5 animate-fade-up" data-testid="agenda-view-tab">
-      {/* Cabeçalho principal */}
-      <div className="nx-spotlight-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                  agendaFeatures.clientSelfBooking
-                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                    : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
-                }`}
-              >
-                {agendaFeatures.clientSelfBooking
-                  ? 'Autoagendamento IA Ativo'
-                  : 'Agenda Gerenciada pela Equipe'}
-              </span>
-            </div>
-            <p className="text-xs text-[var(--nx-muted)]">
-              {agendaFeatures.autoConfirmation
-                ? `Confirmação automática no WhatsApp ${agendaFeatures.confirmationLeadHours}h antes do serviço com alertas no sino.`
-                : 'Organize compromissos, horários e acompanhe cada atendimento.'}
-            </p>
+      {/* Cabeçalho principal (compacto, sem subtítulo, padrão Cobranças) */}
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2 flex-wrap">
+            <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                agendaFeatures.clientSelfBooking
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                  : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+              }`}
+            >
+              {agendaFeatures.clientSelfBooking
+                ? 'Autoagendamento IA Ativo'
+                : 'Agenda Gerenciada pela Equipe'}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
+            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-60">
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                inputMode="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar cliente, endereço ou telefone..."
+                className="nx-search-input w-full"
+              />
+            </div>
+
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
               size="sm"
@@ -620,7 +663,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             <button
               type="button"
               onClick={() => onCreateNew(selectedDayKey)}
-              className="nx-btn-primary h-11 sm:h-10 px-4 text-xs flex-1 sm:flex-none justify-center"
+              className="nx-btn-primary h-10 px-4 text-xs whitespace-nowrap shrink-0"
               data-testid="agenda-new-btn"
             >
               <Plus className="w-4 h-4" />
@@ -628,74 +671,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Busca + Filtros de status de confirmação (espaçamento equilibrado sem esmagar a busca) */}
-        <div className="flex flex-col xl:flex-row xl:items-center gap-3">
-          <div className="relative w-full xl:w-[300px] xl:shrink-0">
-            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              inputMode="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar cliente, endereço ou telefone..."
-              className="nx-search-input w-full"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1">
-            {[
-              { key: 'ALL' as const, label: 'Todos', count: counts.all, dot: 'bg-zinc-400' },
-              {
-                key: 'CONFIRMED' as const,
-                label: 'Confirmados',
-                count: counts.confirmed,
-                dot: 'bg-emerald-500'
-              },
-              {
-                key: 'AWAITING_REPLY' as const,
-                label: 'Aguardando',
-                count: counts.awaiting,
-                dot: 'bg-amber-500'
-              },
-              {
-                key: 'DECLINED' as const,
-                label: 'Desconfirmados',
-                count: counts.declined,
-                dot: 'bg-rose-500'
-              },
-              {
-                key: 'PENDING_OR_NONE' as const,
-                label: 'Sem resposta',
-                count: counts.pendingOrNone,
-                dot: 'bg-orange-500'
-              }
-            ].map((pill) => {
-              const active = statusFilter === pill.key;
-              return (
-                <button
-                  key={pill.key}
-                  type="button"
-                  onClick={() => setStatusFilter(pill.key)}
-                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold border whitespace-nowrap transition-colors shrink-0 ${
-                    active
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${pill.dot}`} />
-                  <span>{pill.label}</span>
-                  <span className="tabular-data opacity-80">({pill.count})</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
       {/* VISÃO 1: CALENDÁRIO + TIMELINE DO DIA */}
       {viewMode === 'calendar' && (
         <div className="space-y-4">
+          {/* Chips de Status acima da agenda */}
+          <div
+            data-testid="agenda-status-strip"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+          >
+            {renderStatusStrip('cal')}
+          </div>
           {/* Mobile (< md): Faixa horizontal de dias + botão Expandir para Calendário Mensal */}
           <div className="md:hidden space-y-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
@@ -1097,6 +1084,9 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         <>
           {/* Mobile cards */}
           <div className="md:hidden space-y-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {renderStatusStrip('mob-tbl')}
+            </div>
             {filteredAppointments.length === 0 ? (
               <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
                 Nenhum compromisso encontrado neste filtro.
@@ -1108,6 +1098,14 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
           {/* Desktop Table */}
           <div className="hidden md:block nx-spotlight-card overflow-hidden">
+            <div
+              data-testid="agenda-table-status-strip"
+              className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
+            >
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {renderStatusStrip('tbl')}
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>

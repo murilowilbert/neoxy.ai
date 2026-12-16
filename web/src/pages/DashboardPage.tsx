@@ -170,6 +170,17 @@ const ADMIN_WHATSAPP_CAPABILITY_ITEMS = [
   { key: 'catalogMediaSend', label: 'Mídia de Catálogo', desc: 'Envia fotos/vídeos {{COD}}' }
 ] as const;
 
+const EMPTY_EXPANDED_MENUS = {
+  whatsapp: false,
+  catalog: false,
+  services: false,
+  people: false,
+  web: false,
+  profile: false
+} as const;
+
+type SidebarGroupKey = keyof typeof EMPTY_EXPANDED_MENUS;
+
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   user,
   tenants,
@@ -214,13 +225,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [quickReplies, setQuickReplies] = useState<QuickReplyItem[]>([]);
   const [radarItems, setRadarItems] = useState<RadarItem[]>([]);
   const [whatsappSyncStatus, setWhatsappSyncStatus] = useState<WhatsAppSyncStatus | null>(null);
-  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({
-    whatsapp: true,
-    catalog: false,
-    services: false,
-    people: true,
-    web: true,
-    profile: false
+  const [expandedMenus, setExpandedMenus] = useState<Record<SidebarGroupKey, boolean>>({
+    ...EMPTY_EXPANDED_MENUS
   });
   const [simPhone, setSimPhone] = useState('5551988887777');
   const [inboxReplyDrafts, setInboxReplyDrafts] = useState<Record<string, string>>({});
@@ -669,6 +675,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }
 
   const enabledModules: string[] = parseModules(selectedTenant?.enabledModules);
+
+  function getParentGroupForTab(tab: string, preferredGroup?: string): SidebarGroupKey | null {
+    if (['inbox', 'contacts', 'quickreplies', 'radar'].includes(tab)) return 'whatsapp';
+    if (['catalog', 'catalog_popular', 'catalog_opportunities'].includes(tab)) return 'catalog';
+    if (['services', 'services_popular', 'services_opportunities'].includes(tab)) return 'services';
+    if (tab === 'promotions') {
+      if (preferredGroup === 'services') return 'services';
+      if (preferredGroup === 'catalog') return 'catalog';
+      return enabledModules.includes('stock') ? 'catalog' : 'services';
+    }
+    if (['professionals', 'clients'].includes(tab)) return 'people';
+    if (tab === 'web_links') return 'web';
+    if (['whatsapp_sync', 'ai_settings', 'settings', 'profile_hours'].includes(tab)) {
+      return 'profile';
+    }
+    return null;
+  }
+
+  function toggleSidebarGroup(groupKey: SidebarGroupKey) {
+    setExpandedMenus((prev) => ({
+      ...EMPTY_EXPANDED_MENUS,
+      [groupKey]: !prev[groupKey]
+    }));
+  }
+
+  function selectTab(tab: string, preferredGroup?: string) {
+    const parentGroup = getParentGroupForTab(tab, preferredGroup);
+    setExpandedMenus(
+      parentGroup
+        ? { ...EMPTY_EXPANDED_MENUS, [parentGroup]: true }
+        : { ...EMPTY_EXPANDED_MENUS }
+    );
+    setActiveTab(tab);
+  }
   const storeLocations: Array<{ id: string; name: string; city?: string; isPrimary?: boolean }> =
     Array.isArray((selectedTenant?.parsedSettings || selectedTenant?.settings)?.storeInfo?.locations)
       ? (selectedTenant?.parsedSettings || selectedTenant?.settings).storeInfo.locations
@@ -1822,10 +1862,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   function handleQuickCreateFromDemand(itemName: string) {
     if (enabledModules.includes('stock')) {
-      setActiveTab('catalog');
+      selectTab('catalog');
       openCreateCatalog(itemName);
     } else if (enabledModules.includes('services')) {
-      setActiveTab('services');
+      selectTab('services');
       openCreateService();
       setSrvForm((prev: any) => ({ ...prev, name: itemName }));
     }
@@ -1976,11 +2016,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h2 className="text-lg font-bold text-[var(--nx-text)] tracking-tight truncate">
                   {options.title}
                 </h2>
-              )}
-              {options.subtitle && (
-                <p className="text-xs text-[var(--nx-muted)] line-clamp-1 mt-0.5">
-                  {options.subtitle}
-                </p>
               )}
             </div>
             <button
@@ -2290,9 +2325,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div>
               {options.title && (
                 <h2 className="text-lg font-bold text-[var(--nx-text)]">{options.title}</h2>
-              )}
-              {options.subtitle && (
-                <p className="text-xs text-[var(--nx-muted)]">{options.subtitle}</p>
               )}
             </div>
             {options.viewToggle}
@@ -2642,7 +2674,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       >
         <button
           type="button"
-          onClick={() => setActiveTab('overview')}
+          onClick={() => selectTab('overview')}
           aria-label="NEO — Ir para Resumo"
           className="inline-flex items-center active:opacity-80 transition-opacity shrink-0"
         >
@@ -2658,10 +2690,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             contacts={contacts}
             quickReplies={quickReplies}
             onSelectResult={(item: SearchableItem) => {
-              if (item.expandMenu) {
-                setExpandedMenus((prev) => ({ ...prev, [item.expandMenu!]: true }));
-              }
-              setActiveTab(item.tab);
+              selectTab(item.tab, item.expandMenu);
               if (item.prefillSearch) {
                 setSearchQuery(item.prefillSearch);
                 setSearchExpanded(true);
@@ -2673,7 +2702,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             selectedTenantSlug={selectedTenant?.slug}
             tenants={tenants}
             onNavigateTab={(tab) => {
-              setActiveTab(tab);
+              selectTab(tab);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onToast={(msg) => {
@@ -2709,7 +2738,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             >
               <div
                 className="flex items-center cursor-pointer"
-                onClick={() => setActiveTab('overview')}
+                onClick={() => selectTab('overview')}
                 title={sidebarCollapsed ? 'NEO — Resumo' : 'NEO — Resumo'}
               >
                 {sidebarCollapsed ? (
@@ -2748,10 +2777,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 contacts={contacts}
                 quickReplies={quickReplies}
                 onSelectResult={(item: SearchableItem) => {
-                  if (item.expandMenu) {
-                    setExpandedMenus((prev) => ({ ...prev, [item.expandMenu!]: true }));
-                  }
-                  setActiveTab(item.tab);
+                  selectTab(item.tab, item.expandMenu);
                   if (item.prefillSearch) {
                     setSearchQuery(item.prefillSearch);
                     setSearchExpanded(true);
@@ -2763,16 +2789,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 selectedTenantSlug={selectedTenant?.slug}
                 tenants={tenants}
                 onNavigateTab={(tab) => {
-                  if (['inbox', 'contacts', 'quickreplies', 'radar'].includes(tab)) {
-                    setExpandedMenus((prev) => ({ ...prev, whatsapp: true }));
-                  } else if (['catalog', 'catalog_popular', 'catalog_opportunities'].includes(tab)) {
-                    setExpandedMenus((prev) => ({ ...prev, catalog: true }));
-                  } else if (['services', 'services_popular', 'services_opportunities'].includes(tab)) {
-                    setExpandedMenus((prev) => ({ ...prev, services: true }));
-                  } else if (['whatsapp_sync', 'ai_settings', 'settings', 'profile_hours'].includes(tab)) {
-                    setExpandedMenus((prev) => ({ ...prev, profile: true }));
-                  }
-                  setActiveTab(tab);
+                  selectTab(tab);
                 }}
                 onToast={(msg) => {
                   setToast(msg);
@@ -2800,7 +2817,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {/* Resumo */}
             <button
               type="button"
-              onClick={() => setActiveTab('overview')}
+              onClick={() => selectTab('overview')}
               title="Resumo"
               aria-label="Resumo"
               className={`w-full flex items-center ${
@@ -2823,9 +2840,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => {
                   if (sidebarCollapsed) {
-                    setActiveTab('inbox');
+                    selectTab('inbox');
                   } else {
-                    setExpandedMenus((prev) => ({ ...prev, whatsapp: !prev.whatsapp }));
+                    toggleSidebarGroup('whatsapp');
                   }
                 }}
                 title="WhatsApp"
@@ -2875,17 +2892,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {!sidebarCollapsed && expandedMenus.whatsapp && (
                 <div className="nx-submenu-rail">
                   {[
-                    { key: 'inbox', label: 'Conversas ao Vivo', count: inboxSessions.length },
+                    { key: 'inbox', label: 'Conversas', count: inboxSessions.length },
                     {
                       key: 'contacts',
-                      label: 'Contatos & Filtro IA',
+                      label: 'Contatos',
                       count: contacts.length
                     }
                   ].map((sub) => (
                     <button
                       key={sub.key}
                       type="button"
-                      onClick={() => setActiveTab(sub.key)}
+                      onClick={() => selectTab(sub.key)}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === sub.key
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
@@ -2913,9 +2930,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   type="button"
                   onClick={() => {
                     if (sidebarCollapsed) {
-                      setActiveTab('catalog');
+                      selectTab('catalog');
                     } else {
-                      setExpandedMenus((prev) => ({ ...prev, catalog: !prev.catalog }));
+                      toggleSidebarGroup('catalog');
                     }
                   }}
                   title="Catálogo"
@@ -2926,7 +2943,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     activeTab === 'catalog' ||
                     activeTab === 'catalog_popular' ||
                     activeTab === 'catalog_opportunities' ||
-                    (activeTab === 'promotions' && (expandedMenus.catalog || !expandedMenus.services))
+                    (activeTab === 'promotions' && (expandedMenus.catalog || !enabledModules.includes('services')))
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
@@ -2953,7 +2970,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="nx-submenu-rail">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('catalog')}
+                      onClick={() => selectTab('catalog')}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'catalog'
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
@@ -2965,7 +2982,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('promotions')}
+                      onClick={() => selectTab('promotions', 'catalog')}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'promotions'
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
@@ -2979,7 +2996,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('catalog_popular')}
+                      onClick={() => selectTab('catalog_popular')}
                       data-testid="sidebar-catalog-popular"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'catalog_popular'
@@ -2991,7 +3008,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('catalog_opportunities')}
+                      onClick={() => selectTab('catalog_opportunities')}
                       data-testid="sidebar-catalog-opportunities"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'catalog_opportunities'
@@ -3013,9 +3030,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   type="button"
                   onClick={() => {
                     if (sidebarCollapsed) {
-                      setActiveTab('services');
+                      selectTab('services');
                     } else {
-                      setExpandedMenus((prev) => ({ ...prev, services: !prev.services }));
+                      toggleSidebarGroup('services');
                     }
                   }}
                   title="Serviços"
@@ -3053,7 +3070,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="nx-submenu-rail">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('services')}
+                      onClick={() => selectTab('services')}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'services'
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
@@ -3065,7 +3082,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('promotions')}
+                      onClick={() => selectTab('promotions', 'services')}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'promotions'
                           ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
@@ -3079,7 +3096,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('services_popular')}
+                      onClick={() => selectTab('services_popular')}
                       data-testid="sidebar-services-popular"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'services_popular'
@@ -3091,7 +3108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('services_opportunities')}
+                      onClick={() => selectTab('services_opportunities')}
                       data-testid="sidebar-services-opportunities"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'services_opportunities'
@@ -3131,7 +3148,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => setActiveTab(item.key)}
+                    onClick={() => selectTab(item.key)}
                     title={item.label}
                     aria-label={item.label}
                     className={`w-full flex items-center ${
@@ -3161,9 +3178,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => {
                   if (sidebarCollapsed) {
-                    setActiveTab(enabledModules.includes('services') ? 'professionals' : 'clients');
+                    selectTab(enabledModules.includes('services') ? 'professionals' : 'clients');
                   } else {
-                    setExpandedMenus((prev) => ({ ...prev, people: !prev.people }));
+                    toggleSidebarGroup('people');
                   }
                 }}
                 title="Pessoas"
@@ -3202,7 +3219,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {enabledModules.includes('services') && (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('professionals')}
+                      onClick={() => selectTab('professionals')}
                       data-testid="sidebar-people-team"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'professionals'
@@ -3218,7 +3235,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setActiveTab('clients')}
+                    onClick={() => selectTab('clients')}
                     data-testid="sidebar-people-clients"
                     className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                       activeTab === 'clients'
@@ -3240,9 +3257,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   type="button"
                   onClick={() => {
                     if (sidebarCollapsed) {
-                      setActiveTab('web_links');
+                      selectTab('web_links');
                     } else {
-                      setExpandedMenus((prev) => ({ ...prev, web: !prev.web }));
+                      toggleSidebarGroup('web');
                     }
                   }}
                   title="Web"
@@ -3274,7 +3291,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="nx-submenu-rail">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('web_links')}
+                      onClick={() => selectTab('web_links')}
                       data-testid="sidebar-web-links"
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                         activeTab === 'web_links'
@@ -3295,9 +3312,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => {
                   if (sidebarCollapsed) {
-                    setActiveTab('whatsapp_sync');
+                    selectTab('whatsapp_sync');
                   } else {
-                    setExpandedMenus((prev) => ({ ...prev, profile: !prev.profile }));
+                    toggleSidebarGroup('profile');
                   }
                 }}
                 title="Configurações"
@@ -3342,7 +3359,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="nx-submenu-rail">
                   <button
                     type="button"
-                    onClick={() => setActiveTab('whatsapp_sync')}
+                    onClick={() => selectTab('whatsapp_sync')}
                     data-testid="sidebar-sync-btn"
                     className={`w-full flex items-center justify-between gap-2 text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                       activeTab === 'whatsapp_sync'
@@ -3368,7 +3385,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('ai_settings')}
+                    onClick={() => selectTab('ai_settings')}
                     data-testid="sidebar-ai-settings-btn"
                     className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                       activeTab === 'ai_settings'
@@ -3380,7 +3397,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('settings')}
+                    onClick={() => selectTab('settings')}
                     data-testid="sidebar-modules-btn"
                     className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                       activeTab === 'settings'
@@ -3392,7 +3409,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('profile_hours')}
+                    onClick={() => selectTab('profile_hours')}
                     data-testid="sidebar-dados-comerciais-btn"
                     className={`w-full text-left px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
                       activeTab === 'profile_hours'
@@ -3409,7 +3426,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {user.role === 'SUPER_ADMIN' && (
               <button
                 type="button"
-                onClick={() => setActiveTab('superadmin')}
+                onClick={() => selectTab('superadmin')}
                 title="Super Admin"
                 aria-label="Super Admin"
                 className={`w-full flex items-center ${
@@ -3456,7 +3473,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           activeTab={activeTab}
           enabledModules={enabledModules}
           onSelectTab={(tab) => {
-            setActiveTab(tab);
+            selectTab(tab);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
@@ -3476,9 +3493,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     : 'Escritório & Consultoria'}
                 </span>
               </div>
-              <p className="hidden sm:block text-xs text-[var(--nx-muted)] mt-0.5 tabular-data truncate">
-                Identificador: {selectedTenant.slug} / Módulos habilitados: {enabledModules.join(', ')}
-              </p>
             </div>
 
             <div
@@ -3517,30 +3531,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onQuickCreateFromDemand={handleQuickCreateFromDemand}
               onOpenConversation={(phone) => {
                 setHighlightedPhone(phone);
-                setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-                setActiveTab('inbox');
+                selectTab('inbox');
               }}
               onNavigateTab={(tab) => {
-                if (['inbox', 'contacts', 'quickreplies', 'radar'].includes(tab)) {
-                  setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-                }
-                if (['catalog', 'catalog_popular', 'catalog_opportunities', 'promotions'].includes(tab)) {
-                  setExpandedMenus((p) => ({ ...p, catalog: true, services: !enabledModules.includes('stock') }));
-                }
-                if (['services', 'services_popular', 'services_opportunities'].includes(tab)) {
-                  setExpandedMenus((p) => ({ ...p, services: true }));
-                }
-                if (['settings', 'ai_settings', 'profile_hours', 'whatsapp_sync'].includes(tab)) {
-                  setExpandedMenus((p) => ({ ...p, profile: true }));
-                }
-                setActiveTab(tab);
+                selectTab(tab);
               }}
             />
 
             {enabledModules.includes('appointments') && (
               <div className="nx-spotlight-card p-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3.5">
+                  <div className="flex items-center gap-3.5">
                     <div className="nx-icon-tile">
                       <QrCode className="w-5 h-5" />
                     </div>
@@ -3548,9 +3549,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <h2 className="text-base font-bold text-[var(--nx-text)]">
                         Check-in Rápido, Vistoria de Entrada & Validador de OS
                       </h2>
-                      <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-                        Informe o protocolo (#OS-XXXX), nome do cliente ou telefone para abrir o checklist de recepção e atualizar o rastreio.
-                      </p>
                     </div>
                   </div>
 
@@ -3594,9 +3592,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <h2 className="text-sm font-bold text-[var(--nx-text)]">
                     Simulador de Atendimento WhatsApp ({selectedTenant?.name})
                   </h2>
-                  <p className="text-xs text-[var(--nx-muted)]">
-                    Teste perguntas, fotos, áudios de voz, PDFs/comprovantes PIX, alerta de sentimento, Pin de mapa e avaliação Google.
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
@@ -3819,7 +3814,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onDelete={(appt) => setDeleteTarget({ type: 'appointment', item: appt })}
             onVoucher={(appt) => setVoucherAppt(appt)}
             onAdvanceStage={(appt, st) => handleSetApptStage(appt, st)}
-            onOpenContacts={() => setActiveTab('contacts')}
+            onOpenContacts={() => selectTab('contacts')}
             onNotify={(msg) => showToast(msg)}
           />
         )}
@@ -4273,9 +4268,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h2 className="text-lg font-bold text-[var(--nx-text)]">
                   Equipe, Profissionais & Recursos
                 </h2>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  Vincule atendimentos da agenda a cada profissional, técnico ou equipe responsável.
-                </p>
               </div>
 
               <button
@@ -4404,9 +4396,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h2 className="text-lg font-bold text-[var(--nx-text)]">
                   Ciclo de Retorno & Recorrência Ativa via WhatsApp
                 </h2>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  Clientes cujo ciclo de retorno (15, 21 ou 30 dias) está vencido ou próximo do vencimento para reativação em 1 clique.
-                </p>
               </div>
               <button
                 type="button"
@@ -5041,7 +5030,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onNotify={(msg) => showToast(msg)}
             onOpenClient={(req) => {
               setClientOpenRequest({ ...req, nonce: Date.now() });
-              setActiveTab('clients');
+              selectTab('clients');
             }}
           />
         )}
@@ -5092,7 +5081,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             tenantSlug={selectedTenant.slug}
             radar={radarItems}
             onRefresh={() => loadTenantData(selectedTenant.slug)}
-            onOpenInbox={() => setActiveTab('inbox')}
+            onOpenInbox={() => selectTab('inbox')}
             onNotify={showToast}
           />
         )}
@@ -5119,8 +5108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onQuickCreate={(name) => openCreateCatalog(name)}
             onOpenConversation={(phone) => {
               setHighlightedPhone(phone);
-              setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-              setActiveTab('inbox');
+              selectTab('inbox');
             }}
           />
         )}
@@ -5132,8 +5120,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onQuickCreate={(name) => openCreateCatalog(name)}
             onOpenConversation={(phone) => {
               setHighlightedPhone(phone);
-              setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-              setActiveTab('inbox');
+              selectTab('inbox');
             }}
           />
         )}
@@ -5147,8 +5134,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onQuickCreate={(name) => openCreateService(name)}
             onOpenConversation={(phone) => {
               setHighlightedPhone(phone);
-              setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-              setActiveTab('inbox');
+              selectTab('inbox');
             }}
           />
         )}
@@ -5160,8 +5146,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onQuickCreate={(name) => openCreateService(name)}
             onOpenConversation={(phone) => {
               setHighlightedPhone(phone);
-              setExpandedMenus((p) => ({ ...p, whatsapp: true }));
-              setActiveTab('inbox');
+              selectTab('inbox');
             }}
           />
         )}
@@ -5196,9 +5181,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h2 className="text-base font-bold text-[var(--nx-text)]">
                   Personalizar Módulos & Funções do Painel
                 </h2>
-                <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-                  Ative ou desative as ferramentas que fazem sentido para a sua operação. O menu lateral e as páginas de inteligência são atualizados na hora.
-                </p>
               </div>
 
               {/* Perfis Prontos (Presets em 1 clique) */}
@@ -5567,9 +5549,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <h3 className="text-base font-bold text-[var(--nx-text)]">
                       Comportamento & Proteção no WhatsApp
                     </h3>
-                    <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-                      Controle como o atendente NEO interage com grupos, ligações, recibos de leitura e ritmo humanizado.
-                    </p>
                   </div>
                   <span className="text-[10.5px] font-medium text-[var(--nx-subtle)] px-2.5 py-1 rounded-full bg-[var(--nx-bg)] border border-[var(--nx-border)]">
                     Passe o mouse p/ ver em ação
@@ -5811,9 +5790,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h2 className="text-base font-bold text-[var(--nx-text)]">
                   Persona & Regras da IA
                 </h2>
-                <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-                  Defina como o assistente se apresenta e quais políticas comerciais ele deve aplicar.
-                </p>
               </div>
 
               <div className="nx-field">
@@ -5871,9 +5847,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <h2 className="text-base font-bold text-[var(--nx-text)]">
                 Console Super Admin / Controle de Módulos (Feature Flags)
               </h2>
-              <p className="text-xs text-[var(--nx-muted)]">
-                Habilite ou desabilite módulos em tempo real para qualquer estabelecimento.
-              </p>
             </div>
 
             <div className="nx-spotlight-card overflow-x-auto">
@@ -5902,7 +5875,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setSelectedTenant(t);
-                                  setActiveTab('overview');
+                                  selectTab('overview');
                                 }}
                                 className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
                               >
@@ -5942,9 +5915,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h3 className="text-base font-bold text-[var(--nx-text)]">
                   Sub-funções Modulares da Agenda por Empresa
                 </h3>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  Ative ou desative funções específicas dentro do módulo de Agenda para cada cliente (ex: Desentupidora só confirma pela equipe; Clínica permite autoagendamento pelo cliente).
-                </p>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -7869,7 +7839,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       <MobileBottomDock
         activeTab={activeTab}
         onSelectTab={(tab) => {
-          setActiveTab(tab);
+          selectTab(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         enabledModules={enabledModules}

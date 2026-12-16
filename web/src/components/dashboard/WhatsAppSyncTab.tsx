@@ -503,7 +503,7 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
     {
       key: 'syncContactsOnConnect',
       title: 'Sincronizar contatos ao conectar',
-      desc: 'Importa automaticamente clientes para a aba Contatos & Filtro IA logo após parear.',
+      desc: 'Importa automaticamente clientes para a aba Contatos logo após parear.',
       icon: <Sparkles className="w-4 h-4" />
     }
   ];
@@ -511,9 +511,9 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up" data-testid="whatsapp-sync-tab">
       {/* Cabeçalho enxuto da Central de Sincronização (apenas barra superior de status) */}
-      <div className="nx-spotlight-card p-5 sm:p-6">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
+          <div className="flex items-center gap-4 min-w-0">
             <div
               className={`nx-icon-tile shrink-0 w-12 h-12 rounded-2xl flex items-center justify-center border ${
                 isConnected
@@ -572,10 +572,6 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
                   </span>
                 )}
               </div>
-
-              <p className="text-xs text-[var(--nx-muted)] mt-1 leading-relaxed">
-                Conecte o WhatsApp comercial da <strong className="text-[var(--nx-text)]">{tenant?.name}</strong> com QR Code ou código de pareamento de 8 dígitos.
-              </p>
             </div>
           </div>
 

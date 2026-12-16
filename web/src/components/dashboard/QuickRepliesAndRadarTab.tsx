@@ -144,14 +144,11 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <div className="nx-spotlight-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-[var(--nx-text)]">
             Respostas Rápidas (/atalho) & Gatilhos Automáticos
           </h2>
-          <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-            Crie atalhos para a equipe usar no atendimento ou ative gatilhos por palavra-chave para resposta imediata no WhatsApp.
-          </p>
         </div>
 
         <button
@@ -430,7 +427,7 @@ export const FollowUpRadarTab: React.FC<FollowUpRadarTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <div className="nx-spotlight-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
             <Radio className="w-4 h-4 text-amber-500" />
@@ -439,9 +436,6 @@ export const FollowUpRadarTab: React.FC<FollowUpRadarTabProps> = ({
             <h2 className="text-base font-bold text-[var(--nx-text)]">
               Radar de Conversas & Follow-up
             </h2>
-            <p className="text-xs text-[var(--nx-muted)] mt-0.5">
-              Conversas aguardando atendente humano ou esfriando sem retorno para ninguém ficar sem resposta.
-            </p>
           </div>
         </div>
         <button
@@ -450,7 +444,7 @@ export const FollowUpRadarTab: React.FC<FollowUpRadarTabProps> = ({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] shrink-0"
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          Ir para Conversas ao Vivo
+          Ir para Conversas
         </button>
       </div>
 

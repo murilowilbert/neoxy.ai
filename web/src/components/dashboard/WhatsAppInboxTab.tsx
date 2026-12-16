@@ -166,7 +166,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-[var(--nx-text)]">
-              Conversas Ativas no WhatsApp
+              Conversas
             </h2>
             {isLive && (
               <span
@@ -178,9 +178,6 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
               </span>
             )}
           </div>
-          <p className="text-xs text-[var(--nx-muted)]">
-            Todas iniciam minimizadas. Abra uma conversa para acompanhar em formato de celular ou assumir o atendimento.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">

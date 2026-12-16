@@ -364,7 +364,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Barra de Ferramentas */}
-      <div className="nx-spotlight-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1">
           <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
             <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -736,11 +736,8 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--nx-border)]">
                 <div>
                   <h3 className="text-base font-bold text-[var(--nx-text)]">
-                    Contatos do WhatsApp & Filtro da IA
+                    Contatos
                   </h3>
-                  <p className="text-xs text-[var(--nx-muted)]">
-                    Escolha visualmente pela foto e nome do contato ou cadastre um número manualmente.
-                  </p>
                 </div>
                 <button
                   type="button"

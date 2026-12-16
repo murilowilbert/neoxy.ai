@@ -188,7 +188,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
   const whatsappTiles: SheetTile[] = [
     { tab: 'inbox', label: 'Conversas', icon: MessageSquare, badge: handoffCount || undefined },
-    { tab: 'contacts', label: 'Contatos & IA', icon: Users }
+    { tab: 'contacts', label: 'Contatos', icon: Users }
   ];
 
   const opsTiles: SheetTile[] = [
@@ -504,7 +504,7 @@ export const MobileSubTabStrip: React.FC<MobileSubTabStripProps> = ({
   if (['inbox', 'contacts'].includes(activeTab)) {
     pills = [
       { key: 'inbox', label: 'Conversas' },
-      { key: 'contacts', label: 'Contatos & IA' }
+      { key: 'contacts', label: 'Contatos' }
     ];
   } else if (['professionals', 'clients'].includes(activeTab)) {
     pills = [

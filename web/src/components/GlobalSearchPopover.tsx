@@ -106,7 +106,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
       },
       {
         id: 'feat-inbox',
-        title: 'Conversas ao Vivo (WhatsApp)',
+        title: 'Conversas (WhatsApp)',
         subtitle: 'Acompanhar atendimentos, pausar IA (handoff), responder clientes e simulador',
         group: 'Funções & Páginas',
         keywords:
@@ -117,7 +117,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
       },
       {
         id: 'feat-contacts',
-        title: 'Contatos & Filtro de Bloqueio IA',
+        title: 'Contatos (WhatsApp)',
         subtitle: 'Lista de contatos, etiquetas e escolher para quem a IA não responde',
         group: 'Funções & Páginas',
         keywords:

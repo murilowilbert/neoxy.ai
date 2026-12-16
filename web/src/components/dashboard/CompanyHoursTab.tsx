@@ -540,9 +540,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
               <h3 className="text-sm sm:text-base font-bold text-[var(--nx-text)]">
                 Unidades & Localização Comercial
               </h3>
-              <p className="text-xs text-[var(--nx-muted)]">
-                Cadastre um ou mais endereços da empresa. O bot gera o Pin do mapa, informa pontos de referência e sabe onde cada produto/serviço está disponível.
-              </p>
             </div>
           </div>
 
@@ -821,9 +818,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
               <h3 className="text-sm font-bold text-[var(--nx-text)]">
                 Comodidades & Facilidades do Local
               </h3>
-              <p className="text-xs text-[var(--nx-muted)]">
-                Marque o que sua empresa oferece — o atendente NEO responde dúvidas sobre estacionamento, acessibilidade e tele-entrega automaticamente.
-              </p>
             </div>
           </div>
 
@@ -898,9 +892,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
               <h3 className="text-sm font-bold text-[var(--nx-text)]">
                 Site & Redes Sociais
               </h3>
-              <p className="text-xs text-[var(--nx-muted)]">
-                O bot envia os links oficiais sempre que o cliente pedir Instagram, catálogo online ou site.
-              </p>
             </div>
           </div>
 
@@ -988,9 +979,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
               <h3 className="text-sm font-bold text-[var(--nx-text)]">
                 Horários de Funcionamento
               </h3>
-              <p className="text-xs text-[var(--nx-muted)]">
-                Defina abertura, fechamento e intervalo de almoço de cada dia da semana.
-              </p>
             </div>
           </div>
 
@@ -1082,9 +1070,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                 <h3 className="text-sm font-bold text-[var(--nx-text)]">
                   Feriados & Datas Especiais
                 </h3>
-                <p className="text-xs text-[var(--nx-muted)]">
-                  O calendário já destaca os feriados nacionais para facilitar o planejamento.
-                </p>
               </div>
             </div>
 
