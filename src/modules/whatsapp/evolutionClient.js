@@ -544,10 +544,14 @@ class EvolutionClient {
       });
       const raw = Array.isArray(response.data) ? response.data : [];
       return raw
-        .filter((c) => c && (c.remoteJid || c.id) && !String(c.remoteJid || c.id).includes('@g.us'))
+        .filter((c) => {
+          const jid = String(c?.remoteJid || c?.id || '');
+          // Aceita apenas contatos reais (@s.whatsapp.net); ignora @lid, grupos (@g.us), status e canais
+          return Boolean(jid) && /@s\.whatsapp\.net$/i.test(jid);
+        })
         .map((c) => {
           const jid = String(c.remoteJid || c.id || '');
-          const phone = jid.replace('@s.whatsapp.net', '').replace(/[^0-9]/g, '');
+          const phone = jid.replace(/@s\.whatsapp\.net$/i, '').replace(/[^0-9]/g, '');
           // Preserva separadamente o nome salvo na agenda (name) e o nome de perfil do usuário (pushName)
           const savedName = c.name || c.savedName || c.verifiedName || null;
           const profilePushName = c.pushName || c.notify || null;
@@ -558,7 +562,7 @@ class EvolutionClient {
             avatarUrl: c.profilePicUrl || c.profilePictureUrl || c.imgUrl || null
           };
         })
-        .filter((c) => c.phone.length >= 8);
+        .filter((c) => c.phone.length >= 8 && c.phone.length <= 13);
     } catch (err) {
       logger.warn(
         { err: err.message, instanceName },

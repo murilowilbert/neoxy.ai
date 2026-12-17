@@ -197,7 +197,10 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   async function handleSync() {
     setSyncing(true);
     try {
-      const res = await apiFetch(`/api/tenants/${tenantSlug}/contacts/sync`, { method: 'POST' });
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/contacts/sync`, {
+        method: 'POST',
+        timeoutMs: 60000
+      });
       await onRefresh();
       onNotify(
         `Sincronização concluída: ${res.total} contatos (${res.syncedFromEvolution || 0} via WhatsApp).`

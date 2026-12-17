@@ -18,6 +18,7 @@ const crmExtensions = require('../src/modules/business/crmExtensionsService');
 const messageQueueService = require('../src/modules/queue/messageQueueService');
 const aiService = require('../src/modules/ai/aiService');
 const webhookController = require('../src/modules/whatsapp/webhookController');
+const evolutionClient = require('../src/modules/whatsapp/evolutionClient');
 
 const createdApptIds = [];
 const createdNotifIds = [];
@@ -440,6 +441,43 @@ async function main() {
       where: { targetTenantId: guri.id }
     });
     assert(afterNotifCount > beforeNotifCount, 'Notificações da agenda devem persistir no sino');
+
+    // 9. Comprovante PDF real (pdfkit + QR) e filtragem de JIDs @lid na sincronização de contatos
+    const voucherPdf = await agendaService.generateAppointmentVoucherPdf(guri, {
+      id: 'cmtestvoucherabcd',
+      customerName: 'Cliente Teste PDF',
+      customerPhone: '5551999887766',
+      scheduledAt: new Date(),
+      agreedDuration: 90,
+      agreedPrice: 280,
+      title: 'Hidrojateamento Técnico',
+      address: 'Av. Prefeito Hugo Sperb, 100 - Igrejinha',
+      confirmationStatus: 'CONFIRMED',
+      source: 'PANEL',
+      notes: 'Validação automatizada de comprovante PDF'
+    });
+    assert(
+      Buffer.isBuffer(voucherPdf.buffer) && voucherPdf.buffer.subarray(0, 5).toString('ascii') === '%PDF-',
+      'Comprovante deve gerar PDF real válido (%PDF-)'
+    );
+    assert.strictEqual(voucherPdf.fileName, 'Comprovante-OS-ABCD.pdf');
+
+    const origClientPost = evolutionClient.client.post;
+    evolutionClient.client.post = async () => ({
+      data: [
+        { remoteJid: '171906284130370@lid', pushName: 'Contato Fantasma LID' },
+        { remoteJid: '12036300123456@g.us', pushName: 'Grupo Teste' },
+        { remoteJid: '555199106294@s.whatsapp.net', pushName: 'Murilo Real', profilePicUrl: 'https://example.com/pic.jpg' }
+      ]
+    });
+    try {
+      const parsedContacts = await evolutionClient.fetchContacts('inst-test');
+      assert.strictEqual(parsedContacts.length, 1, 'Deve retornar apenas contatos @s.whatsapp.net válidos');
+      assert.strictEqual(parsedContacts[0].phone, '555199106294');
+    } finally {
+      evolutionClient.client.post = origClientPost;
+    }
+    pass('9. Geração de PDF do comprovante da agenda + filtro anti-@lid em fetchContacts');
   } finally {
     // Restaura configuração original da Desentupidora Guri (Modo Equipe)
     await agendaService

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   ChevronLeft,
@@ -16,7 +17,8 @@ import {
   HelpCircle,
   Edit3,
   Trash2,
-  FileDown,
+  FileText,
+  MoreVertical,
   Users,
   List,
   CalendarDays,
@@ -25,6 +27,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import JellyRadio from '../reactbits/JellyRadio';
+import { NeoSortButton, AGENDA_SCOPE_OPTIONS } from '../NeoToolbarControls';
 
 export interface AgendaFeaturesConfig {
   manualAgenda: boolean;
@@ -148,8 +151,8 @@ function getConfirmationMeta(status?: string | null) {
   if (s === 'DECLINED') {
     return {
       key: 'DECLINED',
-      label: 'Desconfirmado',
-      shortLabel: 'Desconfirmado',
+      label: 'Cancelado',
+      shortLabel: 'Cancelado',
       dotClass: 'bg-rose-500',
       badgeClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
       Icon: XCircle
@@ -209,11 +212,44 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );
   const [selectedDayKey, setSelectedDayKey] = useState<string>(todayKey);
-  const [calendarScope, setCalendarScope] = useState<'day' | 'upcoming'>('upcoming');
+  const [calendarScope, setCalendarScope] = useState<'day' | 'upcoming'>('day');
   const [mobileCalendarExpanded, setMobileCalendarExpanded] = useState(false);
 
   const [sendingConfId, setSendingConfId] = useState<string | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{
+    appt: AgendaAppointmentItem;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!rowMenu) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setRowMenu(null);
+    }
+    function onMouseDown(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-agenda-row-menu]')) return;
+      setRowMenu(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [rowMenu]);
+
+  function openRowMenu(e: React.MouseEvent<HTMLButtonElement>, appt: AgendaAppointmentItem) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 196;
+    const menuHeight = 228;
+    const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    const y = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8));
+    setRowMenu((prev) => (prev?.appt.id === appt.id ? null : { appt, x, y }));
+  }
 
   // Contadores por status de confirmação
   const counts = useMemo(() => {
@@ -363,7 +399,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         nextStatus === 'CONFIRMED'
           ? 'Confirmado'
           : nextStatus === 'DECLINED'
-          ? 'Desconfirmado'
+          ? 'Cancelado'
           : 'Sem resposta';
       onNotify(`Status de ${appt.customerName} atualizado para "${label}".`);
     } catch (err: any) {
@@ -462,15 +498,15 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           )}
         </div>
 
-        {/* Barra de ações (1 linha limpa e equilibrada no Mobile e Desktop) */}
-        <div className="px-3.5 sm:px-5 py-3 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/70 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+        {/* Barra de ações padronizada: botão WhatsApp à esquerda + menu 3 pontos à direita */}
+        <div className="px-4 sm:px-5 py-3 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/70 flex items-center justify-between gap-3">
+          <div className="flex items-center min-w-0">
             {agendaFeatures.autoConfirmation && (
               <button
                 type="button"
                 disabled={isSending || !appt.customerPhone}
                 onClick={() => handleSendConfirmation(appt)}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-xl bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity active:scale-[0.98] whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-xl bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity active:scale-[0.98] whitespace-nowrap shrink-0"
                 title={
                   appt.customerPhone
                     ? 'Enviar mensagem pedindo confirmação (Sim/Não) no WhatsApp'
@@ -478,14 +514,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 }
               >
                 <Send className="w-3.5 h-3.5 shrink-0" />
-                <span className="sm:hidden">
-                  {isSending
-                    ? '...'
-                    : appt.confirmationStatus === 'AWAITING_REPLY'
-                    ? 'Reenviar'
-                    : 'Enviar'}
-                </span>
-                <span className="hidden sm:inline">
+                <span>
                   {isSending
                     ? 'Enviando...'
                     : appt.confirmationStatus === 'AWAITING_REPLY'
@@ -494,64 +523,19 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 </span>
               </button>
             )}
-
-            {conf.key !== 'CONFIRMED' && (
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => handleQuickConfirmationStatus(appt, 'CONFIRMED')}
-                className="inline-flex items-center justify-center gap-1 h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/20 transition-colors shrink-0"
-                title="Marcar manualmente como confirmado"
-                aria-label="Marcar como confirmado"
-              >
-                <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span className="hidden sm:inline">Confirmar</span>
-              </button>
-            )}
-
-            {conf.key !== 'DECLINED' && (
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => handleQuickConfirmationStatus(appt, 'DECLINED')}
-                className="inline-flex items-center justify-center h-9 w-9 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-500/20 transition-colors shrink-0"
-                title="Marcar como desconfirmado"
-                aria-label="Marcar como desconfirmado"
-              >
-                <XCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              </button>
-            )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onVoucher(appt)}
-              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors"
-              title="Voucher / Comprovante"
-              aria-label="Voucher"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onEdit(appt)}
-              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors"
-              title="Editar compromisso"
-              aria-label="Editar compromisso"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(appt)}
-              className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-error)] flex items-center justify-center transition-colors"
-              title="Excluir compromisso"
-              aria-label="Excluir compromisso"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            data-agenda-row-menu
+            disabled={isUpdating}
+            onClick={(e) => openRowMenu(e, appt)}
+            className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-text)]/40 flex items-center justify-center transition-colors shrink-0 disabled:opacity-40"
+            title="Mais ações"
+            aria-label="Mais ações do serviço"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
         </div>
       </div>
     );
@@ -561,7 +545,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
     { key: 'ALL' as const, label: 'Todos', count: counts.all, dot: 'bg-zinc-400' },
     { key: 'CONFIRMED' as const, label: 'Confirmados', count: counts.confirmed, dot: 'bg-emerald-500' },
     { key: 'AWAITING_REPLY' as const, label: 'Aguardando', count: counts.awaiting, dot: 'bg-amber-500' },
-    { key: 'DECLINED' as const, label: 'Desconfirmados', count: counts.declined, dot: 'bg-rose-500' },
+    { key: 'DECLINED' as const, label: 'Cancelados', count: counts.declined, dot: 'bg-rose-500' },
     { key: 'PENDING_OR_NONE' as const, label: 'Sem resposta', count: counts.pendingOrNone, dot: 'bg-orange-500' }
   ];
 
@@ -597,22 +581,11 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
   return (
     <div className="space-y-5 animate-fade-up" data-testid="agenda-view-tab">
-      {/* Cabeçalho principal (compacto, sem subtítulo, padrão Cobranças) */}
+      {/* Cabeçalho principal (compacto, padrão NEO Toolbar) */}
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="min-w-0 flex items-center gap-2 flex-wrap">
             <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                agendaFeatures.clientSelfBooking
-                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                  : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
-              }`}
-            >
-              {agendaFeatures.clientSelfBooking
-                ? 'Autoagendamento IA Ativo'
-                : 'Agenda Gerenciada pela Equipe'}
-            </span>
           </div>
 
           <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
@@ -628,14 +601,23 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               />
             </div>
 
+            <NeoSortButton
+              value={calendarScope}
+              onChange={(v) => setCalendarScope(v as 'day' | 'upcoming')}
+              options={AGENDA_SCOPE_OPTIONS}
+              defaultLabel="Filtrar"
+              testId="agenda-scope-filter"
+              dropdownWidth={236}
+            />
+
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
               size="sm"
               radius={10}
               gap={4}
-              swell={0.08}
-              barge={2}
-              shrink={0.02}
+              swell={0}
+              barge={0}
+              shrink={0}
               value={viewMode}
               onChange={(v) => setViewMode(v as 'calendar' | 'table')}
               items={[
@@ -676,69 +658,61 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
       {/* VISÃO 1: CALENDÁRIO + TIMELINE DO DIA */}
       {viewMode === 'calendar' && (
         <div className="space-y-4">
-          {/* Chips de Status acima da agenda */}
-          <div
-            data-testid="agenda-status-strip"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-          >
-            {renderStatusStrip('cal')}
-          </div>
-          {/* Mobile (< md): Faixa horizontal de dias + botão Expandir para Calendário Mensal */}
-          <div className="md:hidden space-y-2.5">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-bold text-[var(--nx-text)] truncate">
-                {calendarScope === 'upcoming'
-                  ? `Compromissos (${filteredAppointments.length})`
-                  : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setMobileCalendarExpanded((v) => !v)}
-                  data-testid="mobile-agenda-expand-btn"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[11px] font-semibold text-[var(--nx-text)] active:scale-95 transition-transform whitespace-nowrap"
-                >
-                  <CalendarDays className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                  <span>{mobileCalendarExpanded ? 'Compactar' : 'Expandir mês'}</span>
-                  {mobileCalendarExpanded ? (
-                    <ChevronUp className="w-3 h-3 text-[var(--nx-muted)]" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3 text-[var(--nx-muted)]" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
-                  }
-                  className="text-xs font-semibold text-[var(--nx-primary)] whitespace-nowrap"
-                >
-                  {calendarScope === 'upcoming' ? 'Por dia' : 'Ver todos'}
-                </button>
-              </div>
+          {/* Mobile (< md): Chips + Faixa horizontal de dias + Calendário expansível + Lista */}
+          <div className="md:hidden space-y-3">
+            <div
+              data-testid="agenda-mobile-status-strip"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            >
+              {renderStatusStrip('mob-cal')}
             </div>
 
-            {mobileCalendarExpanded ? (
-              <div
-                className="nx-spotlight-card p-3.5 !rounded-2xl space-y-3"
-                data-testid="mobile-agenda-month-grid"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-sm font-bold text-[var(--nx-text)]">
-                    {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
-                        setSelectedDayKey(todayKey);
-                        setCalendarScope('day');
-                      }}
-                      className="px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] active:scale-95"
-                    >
-                      Hoje
-                    </button>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-bold text-[var(--nx-text)] truncate">
+                  {calendarScope === 'upcoming'
+                    ? `Compromissos (${calendarDisplayedAppointments.length})`
+                    : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileCalendarExpanded((v) => !v)}
+                    data-testid="mobile-agenda-expand-btn"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[11px] font-semibold text-[var(--nx-text)] active:scale-95 transition-transform whitespace-nowrap"
+                  >
+                    <CalendarDays className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                    <span>{mobileCalendarExpanded ? 'Compactar' : 'Expandir mês'}</span>
+                    {mobileCalendarExpanded ? (
+                      <ChevronUp className="w-3 h-3 text-[var(--nx-muted)]" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3 text-[var(--nx-muted)]" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {mobileCalendarExpanded ? (
+                <div
+                  className="nx-spotlight-card p-3.5 !rounded-2xl space-y-3"
+                  data-testid="mobile-agenda-month-grid"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-[var(--nx-text)]">
+                      {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
+                          setSelectedDayKey(todayKey);
+                          setCalendarScope('day');
+                        }}
+                        className="h-8 px-3 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center justify-center active:scale-95"
+                      >
+                        Hoje
+                      </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -889,29 +863,90 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   );
                 })}
               </div>
+              )}
+            </div>
+
+            {/* Lista de serviços no Mobile */}
+            {loading && calendarDisplayedAppointments.length === 0 ? (
+              <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-muted)]">
+                Carregando agenda...
+              </div>
+            ) : calendarDisplayedAppointments.length === 0 ? (
+              <div className="nx-spotlight-card p-8 text-center space-y-3">
+                <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-60" />
+                <div className="text-sm font-bold text-[var(--nx-text)]">
+                  {calendarScope === 'day'
+                    ? 'Nenhum compromisso neste dia'
+                    : 'Nenhum compromisso encontrado'}
+                </div>
+                <p className="text-xs text-[var(--nx-muted)] max-w-sm mx-auto">
+                  {calendarScope === 'day'
+                    ? 'Selecione outro dia acima, mude o filtro para "Mostrar todos" ou cadastre um novo serviço.'
+                    : 'Adicione um serviço manualmente ou use o comando !agenda no WhatsApp.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {calendarScope === 'day' && appointments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCalendarScope('upcoming')}
+                      className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)]"
+                    >
+                      Mostrar todos ({appointments.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onCreateNew(selectedDayKey)}
+                    className="nx-btn-primary px-4 py-2 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Novo Serviço
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))}
+              </div>
             )}
           </div>
 
-          {/* Grid Desktop (Calendário mensal à esquerda + Lista do dia à direita) */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-            {/* Calendário Mensal (Desktop md+) */}
-            <div className="hidden md:block md:col-span-5 nx-spotlight-card p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-sm font-bold text-[var(--nx-text)]">
-                  {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+          {/* Desktop (md+): Card unificado com chips de status no topo e 2 colunas (Agenda | Serviços) */}
+          <div className="hidden md:block nx-spotlight-card overflow-hidden">
+            <div
+              data-testid="agenda-status-strip"
+              className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
+            >
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {renderStatusStrip('cal')}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 divide-x divide-[var(--nx-border)] items-stretch">
+              {/* Coluna Esquerda: Agenda (Calendário Mensal) */}
+              <div className="col-span-5 p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                    Agenda
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
-                      setSelectedDayKey(todayKey);
-                      setCalendarScope('day');
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
-                  >
-                    Hoje
-                  </button>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-[var(--nx-text)]">
+                    {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
+                        setSelectedDayKey(todayKey);
+                        setCalendarScope('day');
+                      }}
+                      className="h-8 px-3 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center justify-center hover:border-[var(--nx-primary)]"
+                    >
+                      Hoje
+                    </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -1002,7 +1037,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  Desconfirmado
+                  Cancelado
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-zinc-400" />
@@ -1011,33 +1046,28 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               </div>
             </div>
 
-            {/* Stream de compromissos (Desktop direita + Mobile completo) */}
-            <div className="md:col-span-7 space-y-4">
-              <div className="hidden md:flex items-center justify-between px-0.5">
-                <div className="text-sm font-bold text-[var(--nx-text)]">
-                  {calendarScope === 'upcoming'
-                    ? `Todos os compromissos (${calendarDisplayedAppointments.length})`
-                    : `Compromissos de ${selectedDayKey.split('-').reverse().join('/')} (${calendarDisplayedAppointments.length})`}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCalendarScope((s) => (s === 'upcoming' ? 'day' : 'upcoming'))
-                    }
-                    className="px-3 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
-                  >
-                    {calendarScope === 'upcoming' ? 'Filtrar pelo dia selecionado' : 'Mostrar todos'}
-                  </button>
+            {/* Coluna Direita: Serviços (Lista do dia selecionado ou Todos) */}
+            <div className="col-span-7 p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                    Serviços
+                  </span>
+                  <span className="text-[var(--nx-border-strong)]">·</span>
+                  <span className="text-xs font-bold text-[var(--nx-text)] truncate">
+                    {calendarScope === 'upcoming'
+                      ? `Todos os compromissos (${calendarDisplayedAppointments.length})`
+                      : `Dia ${selectedDayKey.split('-').reverse().join('/')} (${calendarDisplayedAppointments.length})`}
+                  </span>
                 </div>
               </div>
 
               {loading && calendarDisplayedAppointments.length === 0 ? (
-                <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-muted)]">
+                <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-bg)] p-8 text-center text-xs text-[var(--nx-muted)]">
                   Carregando agenda...
                 </div>
               ) : calendarDisplayedAppointments.length === 0 ? (
-                <div className="nx-spotlight-card p-10 text-center space-y-3">
+                <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-bg)] p-10 text-center space-y-3">
                   <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-60" />
                   <div className="text-sm font-bold text-[var(--nx-text)]">
                     {calendarScope === 'day'
@@ -1046,7 +1076,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   </div>
                   <p className="text-xs text-[var(--nx-muted)] max-w-sm mx-auto">
                     {calendarScope === 'day'
-                      ? 'Selecione outro dia no calendário, clique em "Mostrar todos" ou cadastre um novo serviço.'
+                      ? 'Selecione outro dia na agenda, altere o filtro no topo para "Mostrar todos" ou cadastre um novo serviço.'
                       : 'Adicione um serviço manualmente ou use o comando !agenda no WhatsApp.'}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1054,7 +1084,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setCalendarScope('upcoming')}
-                        className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)]"
+                        className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)]"
                       >
                         Mostrar todos ({appointments.length})
                       </button>
@@ -1070,11 +1100,12 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))}
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -1087,12 +1118,21 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {renderStatusStrip('mob-tbl')}
             </div>
-            {filteredAppointments.length === 0 ? (
-              <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
-                Nenhum compromisso encontrado neste filtro.
+            {calendarDisplayedAppointments.length === 0 ? (
+              <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)] space-y-2.5">
+                <div>Nenhum compromisso encontrado neste filtro.</div>
+                {calendarScope === 'day' && appointments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCalendarScope('upcoming')}
+                    className="px-3.5 py-1.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)]"
+                  >
+                    Mostrar todos ({appointments.length})
+                  </button>
+                )}
               </div>
             ) : (
-              filteredAppointments.map((appt) => renderAppointmentCard(appt))
+              calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))
             )}
           </div>
 
@@ -1119,14 +1159,23 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--nx-border)]">
-                  {filteredAppointments.length === 0 ? (
+                  {calendarDisplayedAppointments.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-10 text-center text-[var(--nx-subtle)]">
-                        Nenhum compromisso encontrado neste filtro.
+                      <td colSpan={6} className="py-10 text-center text-[var(--nx-subtle)] space-y-2.5">
+                        <div>Nenhum compromisso encontrado neste filtro.</div>
+                        {calendarScope === 'day' && appointments.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCalendarScope('upcoming')}
+                            className="px-3.5 py-1.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)]"
+                          >
+                            Mostrar todos ({appointments.length})
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ) : (
-                    filteredAppointments.map((appt) => {
+                    calendarDisplayedAppointments.map((appt) => {
                       const conf = getConfirmationMeta(appt.confirmationStatus);
                       const ConfIcon = conf.Icon;
                       const duration = Number(
@@ -1186,34 +1235,28 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                             {getSourceLabel(appt.source)}
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center gap-2">
                               {agendaFeatures.autoConfirmation && (
                                 <button
                                   type="button"
                                   disabled={isSending || !appt.customerPhone}
                                   onClick={() => handleSendConfirmation(appt)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-[11px] font-bold hover:opacity-90 disabled:opacity-40"
+                                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-[11px] font-bold hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                                   title="Enviar confirmação no WhatsApp"
                                 >
-                                  <Send className="w-3 h-3" />
-                                  {isSending ? '...' : 'WhatsApp'}
+                                  <Send className="w-3 h-3 shrink-0" />
+                                  {isSending ? 'Enviando...' : 'Enviar no WhatsApp'}
                                 </button>
                               )}
                               <button
                                 type="button"
-                                onClick={() => onEdit(appt)}
-                                className="p-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
-                                title="Editar"
+                                data-agenda-row-menu
+                                onClick={(e) => openRowMenu(e, appt)}
+                                className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center"
+                                title="Mais ações"
+                                aria-label="Mais ações"
                               >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDelete(appt)}
-                                className="p-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-error)]"
-                                title="Excluir"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <MoreVertical className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -1227,6 +1270,82 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           </div>
         </>
       )}
+
+      {/* Menu 3 pontinhos portado (padrão Cobranças) */}
+      {rowMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            data-agenda-row-menu
+            style={{ top: rowMenu.y, left: rowMenu.x }}
+            className="fixed z-[160] w-48 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 text-xs animate-fade-up"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = rowMenu.appt;
+                setRowMenu(null);
+                onEdit(target);
+              }}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center gap-2 font-medium"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              Editar
+            </button>
+            <button
+              type="button"
+              disabled={updatingStatusId === rowMenu.appt.id}
+              onClick={() => {
+                const target = rowMenu.appt;
+                setRowMenu(null);
+                handleQuickConfirmationStatus(target, 'CONFIRMED');
+              }}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 flex items-center gap-2 font-medium disabled:opacity-40"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Confirmar
+            </button>
+            <button
+              type="button"
+              disabled={updatingStatusId === rowMenu.appt.id}
+              onClick={() => {
+                const target = rowMenu.appt;
+                setRowMenu(null);
+                handleQuickConfirmationStatus(target, 'DECLINED');
+              }}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 font-medium disabled:opacity-40"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = rowMenu.appt;
+                setRowMenu(null);
+                onVoucher(target);
+              }}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center gap-2 font-medium"
+            >
+              <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              Comprovante
+            </button>
+            <div className="my-1 border-t border-[var(--nx-border)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const target = rowMenu.appt;
+                setRowMenu(null);
+                onDelete(target);
+              }}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 font-medium"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Excluir
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

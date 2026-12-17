@@ -1,3 +1,7 @@
+const fs = require('fs');
+const path = require('path');
+const PDFDocument = require('pdfkit');
+const QRCode = require('qrcode');
 const prisma = require('../../database/prisma');
 const { logger } = require('../../config');
 const tenantService = require('../tenants/tenantService');
@@ -2607,6 +2611,167 @@ async function updateConfirmationStatus(tenantId, appointmentId, confirmationSta
   return updated;
 }
 
+async function generateAppointmentVoucherPdf(tenant, appointment) {
+  if (!appointment) {
+    throw new Error('Agendamento não encontrado para gerar comprovante.');
+  }
+
+  const fontRegularPath = path.join(__dirname, '..', '..', 'assets', 'fonts', 'IBMPlexSans-Regular.ttf');
+  const fontBoldPath = path.join(__dirname, '..', '..', 'assets', 'fonts', 'IBMPlexSans-Bold.ttf');
+  const hasCustomFonts = fs.existsSync(fontRegularPath) && fs.existsSync(fontBoldPath);
+  const fReg = hasCustomFonts ? fontRegularPath : 'Helvetica';
+  const fBold = hasCustomFonts ? fontBoldPath : 'Helvetica-Bold';
+
+  const voucherCode =
+    String(appointment.voucherCode || '').trim() ||
+    `OS-${String(appointment.id || '0000').replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase()}`;
+
+  const timeZone = getTenantTimeZone(tenant);
+  const rawDate = appointment.scheduledAt || appointment.startTime || appointment.createdAt;
+  const startDt = rawDate ? new Date(rawDate) : null;
+  const dateLabel =
+    startDt && !Number.isNaN(startDt.getTime())
+      ? startDt.toLocaleDateString('pt-BR', { timeZone, day: '2-digit', month: '2-digit', year: 'numeric' })
+      : '—';
+  const timeLabel =
+    startDt && !Number.isNaN(startDt.getTime())
+      ? startDt.toLocaleTimeString('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false })
+      : '—';
+
+  const durationMin = Number(
+    appointment.agreedDuration ?? appointment.durationMin ?? appointment.service?.durationMinutes ?? appointment.service?.durationMin ?? 60
+  );
+  const priceValue = Number(appointment.agreedPrice ?? appointment.service?.price ?? 0);
+  const serviceTitle =
+    String(appointment.title || appointment.service?.name || 'Atendimento agendado') +
+    (appointment.variantLabel ? ` (${appointment.variantLabel})` : '');
+
+  const statusMap = {
+    CONFIRMED: { label: 'Confirmado', bg: '#DCFCE7', fg: '#166534' },
+    AWAITING_REPLY: { label: 'Aguardando confirmação', bg: '#FEF3C7', fg: '#92400E' },
+    AWAITING_CONFIRMATION: { label: 'Aguardando confirmação', bg: '#FEF3C7', fg: '#92400E' },
+    DECLINED: { label: 'Cancelado', bg: '#FEE2E2', fg: '#991B1B' },
+    NO_RESPONSE: { label: 'Sem resposta', bg: '#FFEDD5', fg: '#9A3412' },
+    PENDING: { label: 'Pendente', bg: '#E4E4E7', fg: '#27272A' }
+  };
+  const statusInfo = statusMap[String(appointment.confirmationStatus || '').toUpperCase()] || statusMap.PENDING;
+
+  const qrPayload = JSON.stringify({
+    code: voucherCode,
+    tenant: tenant?.slug || '',
+    id: appointment.id,
+    date: dateLabel,
+    time: timeLabel
+  });
+  const qrBuffer = await QRCode.toBuffer(qrPayload, {
+    type: 'png',
+    width: 180,
+    margin: 1,
+    color: { dark: '#0A0A0B', light: '#FFFFFF' }
+  });
+
+  const buffer = await new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 40 });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const pageW = doc.page.width;
+    const contentW = pageW - 80;
+
+    // Cabeçalho Carbono + Volt (Padrão visual NEO)
+    doc.rect(40, 40, contentW, 102).fill('#0A0A0B');
+    doc.rect(40, 40, 5, 102).fill('#D4FF00');
+
+    doc.fillColor('#D4FF00').font(fBold).fontSize(9)
+      .text('NEO · ORDEM DE SERVIÇO & COMPROVANTE DE AGENDA', 58, 56, { width: contentW - 140 });
+    doc.fillColor('#FFFFFF').font(fBold).fontSize(17)
+      .text(String(tenant?.name || 'Neoxy.ai'), 58, 72, { width: contentW - 140, ellipsis: true });
+    doc.fillColor('#A1A1AA').font(fReg).fontSize(10)
+      .text(`Código: #${voucherCode}  •  Emitido em ${new Date().toLocaleDateString('pt-BR', { timeZone })}`, 58, 98, {
+        width: contentW - 140
+      });
+
+    // QR Code no canto direito do cabeçalho
+    doc.roundedRect(pageW - 126, 49, 76, 84, 6).fill('#FFFFFF');
+    doc.image(qrBuffer, pageW - 121, 53, { width: 66, height: 66 });
+    doc.fillColor('#0A0A0B').font(fBold).fontSize(7)
+      .text(`#${voucherCode}`, pageW - 126, 121, { width: 76, align: 'center' });
+
+    // Card de Status & Serviço
+    let y = 160;
+    doc.roundedRect(40, y, contentW, 76, 8).fillAndStroke('#F6F6F4', '#E2E2DE');
+    doc.fillColor('#71717A').font(fBold).fontSize(8.5)
+      .text('SERVIÇO / ATENDIMENTO', 56, y + 14);
+    doc.fillColor('#0A0A0B').font(fBold).fontSize(14)
+      .text(serviceTitle, 56, y + 28, { width: contentW - 190, ellipsis: true });
+    doc.fillColor('#52525B').font(fReg).fontSize(9.5)
+      .text(
+        `Canal: ${String(appointment.source || 'PANEL')}${priceValue > 0 ? `  •  Valor: R$ ${priceValue.toFixed(2).replace('.', ',')}` : ''}`,
+        56,
+        y + 51
+      );
+
+    // Pílula de status
+    doc.roundedRect(pageW - 190, y + 22, 134, 24, 12).fill(statusInfo.bg);
+    doc.fillColor(statusInfo.fg).font(fBold).fontSize(9)
+      .text(statusInfo.label.toUpperCase(), pageW - 190, y + 29, { width: 134, align: 'center' });
+
+    // Grid de Dados Principais
+    y += 94;
+    const rows = [
+      ['Cliente', String(appointment.customerName || '—')],
+      ['Telefone / WhatsApp', String(appointment.customerPhone || '—')],
+      ['Data e Horário', `${dateLabel} às ${timeLabel}h (${durationMin} min)`],
+      ['Equipe / Profissional', String(appointment.professional?.name || 'Equipe Técnica')],
+      ['Local / Endereço', String(appointment.address || 'A confirmar no atendimento')]
+    ];
+
+    doc.roundedRect(40, y, contentW, rows.length * 42 + 16, 8).fillAndStroke('#FFFFFF', '#E2E2DE');
+    let rowY = y + 12;
+    rows.forEach(([label, value], idx) => {
+      doc.fillColor('#71717A').font(fBold).fontSize(8)
+        .text(label.toUpperCase(), 56, rowY, { width: contentW - 32 });
+      doc.fillColor('#0A0A0B').font(fReg).fontSize(10.5)
+        .text(value, 56, rowY + 12, { width: contentW - 32, ellipsis: true });
+      rowY += 42;
+      if (idx < rows.length - 1) {
+        doc.moveTo(56, rowY - 6).lineTo(pageW - 56, rowY - 6).strokeColor('#F0F0EC').lineWidth(0.8).stroke();
+      }
+    });
+
+    y += rows.length * 42 + 32;
+
+    if (appointment.notes) {
+      doc.roundedRect(40, y, contentW, 74, 8).fillAndStroke('#F6F6F4', '#E2E2DE');
+      doc.fillColor('#71717A').font(fBold).fontSize(8).text('OBSERVAÇÕES DO ATENDIMENTO', 56, y + 12);
+      doc.fillColor('#27272A').font(fReg).fontSize(9.5)
+        .text(String(appointment.notes).slice(0, 320), 56, y + 27, { width: contentW - 32, height: 38 });
+      y += 92;
+    }
+
+    // Rodapé
+    doc.moveTo(40, doc.page.height - 72).lineTo(pageW - 40, doc.page.height - 72).strokeColor('#E2E2DE').lineWidth(0.8).stroke();
+    doc.fillColor('#71717A').font(fReg).fontSize(8.5)
+      .text(
+        `Documento gerado automaticamente pelo sistema NEO (${tenant?.name || 'Neoxy.ai'}). Valide este atendimento informando o código #${voucherCode}.`,
+        40,
+        doc.page.height - 58,
+        { width: contentW, align: 'center' }
+      );
+
+    doc.end();
+  });
+
+  const safeCode = voucherCode.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return {
+    buffer,
+    fileName: `Comprovante-${safeCode}.pdf`,
+    voucherCode
+  };
+}
+
 module.exports = {
   DEFAULT_AGENDA_FEATURES,
   AGENDA_PRESETS,
@@ -2639,5 +2804,6 @@ module.exports = {
   createBotBookedAppointment,
   createAgendaBellNotification,
   runConfirmationScheduler,
-  startScheduler
+  startScheduler,
+  generateAppointmentVoucherPdf
 };

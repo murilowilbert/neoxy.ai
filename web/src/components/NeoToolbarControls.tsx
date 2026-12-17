@@ -62,6 +62,11 @@ export const DASHBOARD_SORT_OPTIONS: NeoSortOption[] = [
   { key: 'price-desc', label: 'Maior valor', icon: ArrowDownWideNarrow }
 ];
 
+export const AGENDA_SCOPE_OPTIONS: NeoSortOption[] = [
+  { key: 'day', label: 'Dia selecionado (Padrão)', icon: Clock },
+  { key: 'upcoming', label: 'Mostrar todos', icon: ArrowDownWideNarrow }
+];
+
 function clampPopoverPos(x: number, y: number, w = 224, h = 280) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;

@@ -55,7 +55,7 @@ import {
   SlidersHorizontal,
   Globe
 } from 'lucide-react';
-import { apiFetch, getToken, setToken } from '../lib/api';
+import { apiFetch, apiDownloadBlob, getToken, setToken } from '../lib/api';
 import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
@@ -349,6 +349,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   // Modal de Voucher / Ordem de Serviço PDF e Validador QR
   const [voucherAppt, setVoucherAppt] = useState<any | null>(null);
+  const [voucherPdfLoading, setVoucherPdfLoading] = useState(false);
   const [validatorInput, setValidatorInput] = useState('');
   const [validatorError, setValidatorError] = useState<string | null>(null);
 
@@ -1356,6 +1357,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       loadTenantData(selectedTenant.slug);
     } catch (err: any) {
       showToast(err.message);
+    }
+  }
+
+  async function handleDownloadVoucherPdf(appt: any) {
+    if (!selectedTenant || !appt?.id) return;
+    setVoucherPdfLoading(true);
+    try {
+      const code = `OS-${String(appt.id).slice(-4).toUpperCase()}`;
+      await apiDownloadBlob(
+        `/api/tenants/${selectedTenant.slug}/appointments/${appt.id}/voucher-pdf`,
+        {},
+        `Comprovante-${code}.pdf`
+      );
+      showToast(`Comprovante #${code} gerado em PDF.`);
+    } catch (err: any) {
+      showToast(err.message || 'Falha ao gerar PDF do comprovante.');
+    } finally {
+      setVoucherPdfLoading(false);
     }
   }
 
@@ -2883,10 +2902,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         {metrics.handoffSessions}
                       </span>
                     )}
-                    <ChevronRight
-                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                      data-open={expandedMenus.whatsapp ? 'true' : 'false'}
-                    />
+                    <span className="w-5 inline-flex items-center justify-center shrink-0">
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.whatsapp ? 'true' : 'false'}
+                      />
+                    </span>
                   </span>
                 )}
               </button>
@@ -2965,10 +2986,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {!sidebarCollapsed && <span>Catálogo</span>}
                   </span>
                   {!sidebarCollapsed && (
-                    <ChevronRight
-                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                      data-open={expandedMenus.catalog ? 'true' : 'false'}
-                    />
+                    <span className="w-5 inline-flex items-center justify-center shrink-0">
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.catalog ? 'true' : 'false'}
+                      />
+                    </span>
                   )}
                 </button>
 
@@ -3069,10 +3092,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {!sidebarCollapsed && <span>Serviços</span>}
                   </span>
                   {!sidebarCollapsed && (
-                    <ChevronRight
-                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                      data-open={expandedMenus.services ? 'true' : 'false'}
-                    />
+                    <span className="w-5 inline-flex items-center justify-center shrink-0">
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.services ? 'true' : 'false'}
+                      />
+                    </span>
                   )}
                 </button>
 
@@ -3184,7 +3209,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       {!sidebarCollapsed && <span>{item.label}</span>}
                     </span>
                     {!sidebarCollapsed && item.count !== undefined && (
-                      <span className="text-[11px] tabular-data opacity-80">{item.count}</span>
+                      <span className="w-5 inline-flex items-center justify-center text-[11px] tabular-data opacity-80 shrink-0">
+                        {item.count}
+                      </span>
                     )}
                   </button>
                 );
@@ -3219,10 +3246,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {!sidebarCollapsed && <span>Pessoas</span>}
                 </span>
                 {!sidebarCollapsed && (
-                  <ChevronRight
-                    className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                    data-open={expandedMenus.people ? 'true' : 'false'}
-                  />
+                  <span className="w-5 inline-flex items-center justify-center shrink-0">
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.people ? 'true' : 'false'}
+                    />
+                  </span>
                 )}
               </button>
 
@@ -3300,10 +3329,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {!sidebarCollapsed && <span>Web</span>}
                   </span>
                   {!sidebarCollapsed && (
-                    <ChevronRight
-                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                      data-open={expandedMenus.web ? 'true' : 'false'}
-                    />
+                    <span className="w-5 inline-flex items-center justify-center shrink-0">
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.web ? 'true' : 'false'}
+                      />
+                    </span>
                   )}
                 </button>
 
@@ -3376,10 +3407,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {!sidebarCollapsed && <span>Configurações</span>}
                 </span>
                 {!sidebarCollapsed && (
-                  <ChevronRight
-                    className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                    data-open={expandedMenus.profile ? 'true' : 'false'}
-                  />
+                  <span className="w-5 inline-flex items-center justify-center shrink-0">
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.profile ? 'true' : 'false'}
+                    />
+                  </span>
                 )}
               </button>
 
@@ -7245,11 +7278,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--nx-border)]">
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="px-3.5 py-2 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center gap-1.5"
+                disabled={voucherPdfLoading}
+                onClick={() => handleDownloadVoucherPdf(voucherAppt)}
+                className="px-3.5 py-2 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                <Printer className="w-3.5 h-3.5" />
-                Imprimir / PDF
+                <FileDown className="w-3.5 h-3.5" />
+                {voucherPdfLoading ? 'Gerando PDF...' : 'Baixar Comprovante PDF'}
               </button>
 
               <button

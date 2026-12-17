@@ -1302,44 +1302,31 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </div>
                 ) : (
                 <form onSubmit={handleSave} noValidate className="space-y-4">
-                  {/* Foto de perfil (sincronizada automaticamente pelo WhatsApp ou upload manual) */}
-                  <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)]">
-                    <ClientAvatar
-                      name={form.tradeName || form.legalName || form.representativeName}
-                      avatarUrl={modalEffectiveAvatar}
-                      linked={modalIsLinked}
-                      size="lg"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-[var(--nx-text)]">Foto de perfil</span>
-                        {modalIsLinked && !form.customAvatar && (
-                          <span className="text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                            · Sincronizada com WhatsApp
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[var(--nx-muted)] mt-0.5">
-                        {modalIsLinked && !form.customAvatar
-                          ? 'Atualiza automaticamente quando o cliente muda a foto no WhatsApp.'
-                          : 'Vinculada automaticamente ao selecionar no WhatsApp, ou envie manualmente.'}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 mt-2">
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={handlePhotoFileChange}
-                          className="hidden"
-                        />
+                  {/* Bloco Superior: Foto quadrada compacta à esquerda + Dados principais à direita */}
+                  <div className="grid grid-cols-1 sm:grid-cols-[152px_1fr] gap-3.5 items-stretch">
+                    <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3 flex flex-col items-center justify-center gap-2 text-center">
+                      <ClientAvatar
+                        name={form.tradeName || form.legalName || form.representativeName}
+                        avatarUrl={modalEffectiveAvatar}
+                        linked={modalIsLinked}
+                        size="lg"
+                      />
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handlePhotoFileChange}
+                        className="hidden"
+                      />
+                      <div className="flex flex-col items-center gap-1 w-full">
                         <button
                           type="button"
                           disabled={uploadingPhoto}
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] transition-colors"
+                          className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] transition-colors"
                         >
                           <Upload className="w-3 h-3" />
-                          {uploadingPhoto ? 'Enviando...' : 'Enviar foto'}
+                          <span>{uploadingPhoto ? 'Enviando...' : 'Enviar foto'}</span>
                         </button>
                         {form.customAvatar && liveMatchedContact?.avatarUrl && (
                           <button
@@ -1351,172 +1338,175 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                                 avatarUrl: liveMatchedContact.avatarUrl || ''
                               }))
                             }
-                            className="inline-flex items-center gap-1 h-8 px-3 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15 transition-colors"
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                           >
-                            <RefreshCw className="w-3 h-3" />
-                            Usar foto do WhatsApp
+                            <RefreshCw className="w-2.5 h-2.5" />
+                            <span>Usar WhatsApp</span>
                           </button>
                         )}
                         {modalEffectiveAvatar && (
                           <button
                             type="button"
                             onClick={() => setForm((p) => ({ ...p, avatarUrl: '', customAvatar: true }))}
-                            className="h-8 px-2.5 rounded-full text-[11px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-error)] transition-colors"
+                            className="text-[10px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-error)] transition-colors"
                           >
                             Remover
                           </button>
                         )}
                       </div>
                     </div>
-                  </div>
 
-                  {/* Linha 1: CPF/CNPJ (com detecção automática PF/PJ) + Telefone WhatsApp */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="nx-field !mb-0 relative">
-                      <input
-                        type="text"
-                        placeholder=" "
-                        value={form.document}
-                        data-testid="client-document-input"
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, document: formatCpfCnpj(e.target.value) }))
-                        }
-                        style={{ paddingRight: docDigits.length > 0 ? '62px' : undefined }}
-                      />
-                      <label>CPF / CNPJ</label>
-                      {docDigits.length > 0 && (
-                        <span
-                          data-testid="client-doc-type-badge"
-                          className="absolute right-3 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)] pointer-events-none"
-                        >
-                          {isCompanyMode ? 'CNPJ' : 'CPF'}
-                        </span>
+                    <div className="flex flex-col justify-between gap-3.5 min-w-0">
+                      {/* Linha 1: CPF/CNPJ + Telefone WhatsApp */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div className="nx-field !mb-0 relative">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={form.document}
+                            data-testid="client-document-input"
+                            onChange={(e) =>
+                              setForm((p) => ({ ...p, document: formatCpfCnpj(e.target.value) }))
+                            }
+                            style={{ paddingRight: docDigits.length > 0 ? '62px' : undefined }}
+                          />
+                          <label>CPF / CNPJ</label>
+                          {docDigits.length > 0 && (
+                            <span
+                              data-testid="client-doc-type-badge"
+                              className="absolute right-3 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)] pointer-events-none"
+                            >
+                              {isCompanyMode ? 'CNPJ' : 'CPF'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="nx-field !mb-0 relative">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={form.phone}
+                            onChange={(e) => {
+                              const nextPhone = e.target.value;
+                              setForm((p) => ({
+                                ...p,
+                                phone: nextPhone,
+                                linkedContactPhone:
+                                  nextPhone.replace(/\D/g, '') === p.linkedContactPhone.replace(/\D/g, '')
+                                    ? p.linkedContactPhone
+                                    : '',
+                                whatsappLinked:
+                                  nextPhone.replace(/\D/g, '') === p.linkedContactPhone.replace(/\D/g, '')
+                                    ? p.whatsappLinked
+                                    : false
+                              }));
+                            }}
+                            style={{ paddingRight: '46px' }}
+                          />
+                          <label>Telefone WhatsApp</label>
+                          <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                            <WhatsAppPickerButton
+                              active={waPanelOpen}
+                              onClick={() => setWaPanelOpen((o) => !o)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Linha 2: Nome / Nome Fantasia + Razão Social ou E-mail (PF) */}
+                      {isCompanyMode ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
+                            <input
+                              type="text"
+                              placeholder=" "
+                              value={form.tradeName}
+                              data-testid="client-tradename-input"
+                              className={fieldErrors.tradeName ? 'has-error' : undefined}
+                              onChange={(e) => {
+                                setForm((p) => ({ ...p, tradeName: e.target.value }));
+                                if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
+                              }}
+                            />
+                            <label>Nome Fantasia *</label>
+                            {fieldErrors.tradeName && (
+                              <p className="nx-field-error">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{fieldErrors.tradeName}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="nx-field !mb-0">
+                            <input
+                              type="text"
+                              placeholder=" "
+                              value={form.legalName}
+                              onChange={(e) => setForm((p) => ({ ...p, legalName: e.target.value }))}
+                            />
+                            <label>Razão Social</label>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
+                            <input
+                              type="text"
+                              placeholder=" "
+                              value={form.tradeName}
+                              data-testid="client-tradename-input"
+                              className={fieldErrors.tradeName ? 'has-error' : undefined}
+                              onChange={(e) => {
+                                setForm((p) => ({ ...p, tradeName: e.target.value }));
+                                if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
+                              }}
+                            />
+                            <label>Nome completo *</label>
+                            {fieldErrors.tradeName && (
+                              <p className="nx-field-error">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{fieldErrors.tradeName}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
+                            <input
+                              type="email"
+                              placeholder=" "
+                              value={form.email}
+                              className={fieldErrors.email ? 'has-error' : undefined}
+                              onChange={(e) => {
+                                setForm((p) => ({ ...p, email: e.target.value }));
+                                if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                              }}
+                            />
+                            <label>E-mail</label>
+                            {fieldErrors.email && (
+                              <p className="nx-field-error">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                <span>{fieldErrors.email}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
-
-                    <div className="nx-field !mb-0 relative">
-                      <input
-                        type="text"
-                        placeholder=" "
-                        value={form.phone}
-                        onChange={(e) => {
-                          const nextPhone = e.target.value;
-                          setForm((p) => ({
-                            ...p,
-                            phone: nextPhone,
-                            linkedContactPhone:
-                              nextPhone.replace(/\D/g, '') === p.linkedContactPhone.replace(/\D/g, '')
-                                ? p.linkedContactPhone
-                                : '',
-                            whatsappLinked:
-                              nextPhone.replace(/\D/g, '') === p.linkedContactPhone.replace(/\D/g, '')
-                                ? p.whatsappLinked
-                                : false
-                          }));
-                        }}
-                        style={{ paddingRight: '46px' }}
-                      />
-                      <label>Telefone WhatsApp</label>
-                      <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
-                        <WhatsAppPickerButton
-                          active={waPanelOpen}
-                          onClick={() => setWaPanelOpen((o) => !o)}
-                        />
-                      </div>
-                    </div>
                   </div>
 
-                  {/* Campos adaptativos: Pessoa Física (<= 11 dígitos) vs Empresa / CNPJ (> 11 dígitos) */}
-                  {isCompanyMode ? (
-                    <>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
-                          <input
-                            type="text"
-                            placeholder=" "
-                            value={form.tradeName}
-                            data-testid="client-tradename-input"
-                            className={fieldErrors.tradeName ? 'has-error' : undefined}
-                            onChange={(e) => {
-                              setForm((p) => ({ ...p, tradeName: e.target.value }));
-                              if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
-                            }}
-                          />
-                          <label>Nome Fantasia *</label>
-                          {fieldErrors.tradeName && (
-                            <p className="nx-field-error">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>{fieldErrors.tradeName}</span>
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="nx-field !mb-0">
-                          <input
-                            type="text"
-                            placeholder=" "
-                            value={form.legalName}
-                            onChange={(e) => setForm((p) => ({ ...p, legalName: e.target.value }))}
-                          />
-                          <label>Razão Social</label>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div className="nx-field !mb-0">
-                          <input
-                            type="text"
-                            placeholder=" "
-                            value={form.representativeName}
-                            onChange={(e) =>
-                              setForm((p) => ({ ...p, representativeName: e.target.value }))
-                            }
-                          />
-                          <label>Nome do Representante</label>
-                        </div>
-
-                        <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
-                          <input
-                            type="email"
-                            placeholder=" "
-                            value={form.email}
-                            className={fieldErrors.email ? 'has-error' : undefined}
-                            onChange={(e) => {
-                              setForm((p) => ({ ...p, email: e.target.value }));
-                              if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
-                            }}
-                          />
-                          <label>E-mail</label>
-                          {fieldErrors.email && (
-                            <p className="nx-field-error">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>{fieldErrors.email}</span>
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
+                  {/* Campos complementares para Empresa / CNPJ (> 11 dígitos) */}
+                  {isCompanyMode && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div className={`nx-field !mb-0 ${shaking && fieldErrors.tradeName ? 'nx-shake' : ''}`}>
+                      <div className="nx-field !mb-0">
                         <input
                           type="text"
                           placeholder=" "
-                          value={form.tradeName}
-                          data-testid="client-tradename-input"
-                          className={fieldErrors.tradeName ? 'has-error' : undefined}
-                          onChange={(e) => {
-                            setForm((p) => ({ ...p, tradeName: e.target.value }));
-                            if (fieldErrors.tradeName) setFieldErrors((p) => ({ ...p, tradeName: undefined }));
-                          }}
+                          value={form.representativeName}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, representativeName: e.target.value }))
+                          }
                         />
-                        <label>Nome completo *</label>
-                        {fieldErrors.tradeName && (
-                          <p className="nx-field-error">
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{fieldErrors.tradeName}</span>
-                          </p>
-                        )}
+                        <label>Nome do Representante</label>
                       </div>
 
                       <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>

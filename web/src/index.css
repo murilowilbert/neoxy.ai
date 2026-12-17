@@ -24,16 +24,28 @@ html {
   scrollbar-gutter: stable;
   scroll-behavior: smooth;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.nx-sidebar-scroll:hover {
-  scrollbar-color: rgba(113, 113, 122, 0.34) transparent;
-}
+@supports not selector(::-webkit-scrollbar) {
+  .nx-sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
 
-:root.dark .nx-sidebar-scroll:hover {
-  scrollbar-color: rgba(161, 161, 170, 0.30) transparent;
+  .nx-sidebar-scroll:hover {
+    scrollbar-color: rgba(113, 113, 122, 0.34) transparent;
+  }
+
+  :root.dark .nx-sidebar-scroll:hover {
+    scrollbar-color: rgba(161, 161, 170, 0.30) transparent;
+  }
+
+  .nx-modal-main,
+  .nx-card-scroll,
+  .nx-time-col {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(113, 113, 122, 0.32) transparent;
+  }
 }
 
 .nx-sidebar-scroll::-webkit-scrollbar {
@@ -1460,49 +1472,65 @@ input[type='number'] {
   max-height: 92svh;
   animation: nxScaleIn 0.2s ease;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.34) transparent;
 }
 
 .nx-modal-main::-webkit-scrollbar,
-.nx-card-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+.nx-card-scroll::-webkit-scrollbar,
+.nx-modal-side::-webkit-scrollbar,
+.nx-time-col::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.nx-modal-main::-webkit-scrollbar-button,
+.nx-card-scroll::-webkit-scrollbar-button,
+.nx-modal-side::-webkit-scrollbar-button,
+.nx-time-col::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .nx-modal-main::-webkit-scrollbar-track,
-.nx-card-scroll::-webkit-scrollbar-track {
+.nx-card-scroll::-webkit-scrollbar-track,
+.nx-modal-side::-webkit-scrollbar-track,
+.nx-time-col::-webkit-scrollbar-track {
   background: transparent;
-  margin: 14px 0;
+  margin: 16px 0;
 }
 
 .nx-modal-main::-webkit-scrollbar-thumb,
-.nx-card-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(113, 113, 122, 0.32);
+.nx-card-scroll::-webkit-scrollbar-thumb,
+.nx-modal-side::-webkit-scrollbar-thumb,
+.nx-time-col::-webkit-scrollbar-thumb {
+  background-color: rgba(17, 17, 19, 0.16);
   border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
+  transition: background-color 0.2s ease;
 }
 
 .nx-modal-main::-webkit-scrollbar-thumb:hover,
-.nx-card-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(113, 113, 122, 0.54);
+.nx-card-scroll::-webkit-scrollbar-thumb:hover,
+.nx-modal-side::-webkit-scrollbar-thumb:hover,
+.nx-time-col::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(17, 17, 19, 0.36);
 }
 
 :root.dark .nx-modal-main::-webkit-scrollbar-thumb,
-:root.dark .nx-card-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(161, 161, 170, 0.28);
+:root.dark .nx-card-scroll::-webkit-scrollbar-thumb,
+:root.dark .nx-modal-side::-webkit-scrollbar-thumb,
+:root.dark .nx-time-col::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
 }
 
 :root.dark .nx-modal-main::-webkit-scrollbar-thumb:hover,
-:root.dark .nx-card-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(161, 161, 170, 0.48);
+:root.dark .nx-card-scroll::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-modal-side::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-time-col::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(212, 255, 0, 0.55);
 }
 
 .nx-card-scroll {
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.30) transparent;
 }
 
 .nx-modal-main--wide {
@@ -2114,7 +2142,7 @@ input[type='number'] {
 }
 
 .nx-time-col {
-  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
 .nx-time-cell {

@@ -502,40 +502,130 @@ async function deleteContact(tenantId, contactId) {
   return res;
 }
 
+async function enrichMissingAvatarsInBackground(tenantId, instanceName, overrideCfg, candidatePhones = []) {
+  if (!instanceName || !Array.isArray(candidatePhones) || candidatePhones.length === 0) return;
+  try {
+    const queue = candidatePhones.slice(0, 50);
+    let updatedCount = 0;
+    const CONCURRENCY = 6;
+    for (let i = 0; i < queue.length; i += CONCURRENCY) {
+      const batch = queue.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        batch.map(async (phone) => {
+          const avatarUrl = await evolutionClient
+            .fetchProfilePictureUrl(instanceName, phone, overrideCfg)
+            .catch(() => null);
+          if (avatarUrl) {
+            await prisma.whatsAppContact
+              .updateMany({ where: { tenantId, phone }, data: { avatarUrl } })
+              .catch(() => {});
+            updatedCount += 1;
+          }
+        })
+      );
+    }
+    if (updatedCount > 0) {
+      realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { avatarsUpdated: updatedCount });
+    }
+  } catch {
+    // Falha silenciosa em enriquecimento de fundo
+  }
+}
+
 async function syncContactsFromWhatsApp(tenant) {
   const tenantId = tenant.id;
-  const accounts = await prisma.tenantWhatsAppSession.findMany({ where: { tenantId } });
-  const instanceName = accounts[0]?.instanceName || null;
+  const whatsappSyncService = require('../whatsapp/whatsappSyncService');
+  const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
+
+  const accounts = await prisma.tenantWhatsAppSession.findMany({
+    where: { tenantId },
+    orderBy: { updatedAt: 'desc' }
+  });
+  const connectedAcc = accounts.find((a) => a.status === 'CONNECTED') || accounts[0] || null;
+  const instanceName = connectedAcc?.instanceName || null;
+
+  // Remove registros @lid fantasma sincronizados anteriormente (14+ dígitos sem nome nem flags)
+  const existingContacts = await prisma.whatsAppContact.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      phone: true,
+      name: true,
+      pushName: true,
+      avatarUrl: true,
+      pinned: true,
+      aiBlocked: true,
+      canUseAgendaCommand: true,
+      source: true,
+      lastMessageAt: true
+    }
+  });
+
+  const staleLidIds = existingContacts
+    .filter(
+      (c) =>
+        c.source === 'evolution_sync' &&
+        !c.name &&
+        !c.pushName &&
+        !c.pinned &&
+        !c.aiBlocked &&
+        !c.canUseAgendaCommand &&
+        String(c.phone || '').length >= 14
+    )
+    .map((c) => c.id);
+
+  if (staleLidIds.length > 0) {
+    await prisma.whatsAppContact.deleteMany({ where: { id: { in: staleLidIds } } }).catch(() => {});
+  }
+
+  const staleIdSet = new Set(staleLidIds);
+  const byPhone = new Map();
+  for (const c of existingContacts) {
+    if (!staleIdSet.has(c.id)) byPhone.set(c.phone, c);
+  }
+
+  const toCreate = [];
+  const toUpdate = [];
+  const missingAvatarPriority = [];
 
   let syncedFromEvolution = 0;
   if (instanceName) {
-    const evoContacts = await evolutionClient.fetchContacts(instanceName);
+    const evoContacts = await evolutionClient.fetchContacts(instanceName, overrideCfg);
     for (const c of evoContacts) {
-      let avatarUrl = c.avatarUrl || null;
-      if (!avatarUrl && syncedFromEvolution < 30) {
-        avatarUrl = await evolutionClient.fetchProfilePictureUrl(instanceName, c.phone);
-      }
-      await prisma.whatsAppContact.upsert({
-        where: { tenantId_phone: { tenantId, phone: c.phone } },
-        update: {
-          ...(c.pushName ? { pushName: c.pushName } : {}),
-          ...(c.name ? { name: c.name } : {}),
-          ...(avatarUrl ? { avatarUrl } : {})
-        },
-        create: {
+      syncedFromEvolution += 1;
+      const prev = byPhone.get(c.phone);
+      const nextAvatar = c.avatarUrl || prev?.avatarUrl || null;
+      if (!prev) {
+        const createdRow = {
           tenantId,
           phone: c.phone,
           name: c.name || null,
           pushName: c.pushName || null,
-          avatarUrl,
+          avatarUrl: c.avatarUrl || null,
           source: 'evolution_sync'
+        };
+        toCreate.push(createdRow);
+        byPhone.set(c.phone, createdRow);
+      } else {
+        const patch = {};
+        if (c.pushName && c.pushName !== prev.pushName) patch.pushName = c.pushName;
+        if (c.name && c.name !== prev.name) patch.name = c.name;
+        if (c.avatarUrl && c.avatarUrl !== prev.avatarUrl) patch.avatarUrl = c.avatarUrl;
+        if (Object.keys(patch).length > 0) {
+          toUpdate.push({ phone: c.phone, patch });
+          Object.assign(prev, patch);
         }
-      });
-      syncedFromEvolution += 1;
+      }
+      if (!nextAvatar) {
+        missingAvatarPriority.push({
+          phone: c.phone,
+          score: (prev?.pinned ? 3 : 0) + (c.name || prev?.name ? 2 : 0) + (c.pushName || prev?.pushName ? 1 : 0)
+        });
+      }
     }
   }
 
-  // Também puxa telefones de Agendamentos e Sessões de Chat
+  // Também puxa telefones de Agendamentos e Sessões de Chat em memória
   const [sessions, appointments] = await Promise.all([
     prisma.chatSession.findMany({ where: { tenantId } }),
     prisma.appointment.findMany({ where: { tenantId } })
@@ -545,38 +635,101 @@ async function syncContactsFromWhatsApp(tenant) {
   for (const s of sessions) {
     const phone = normalizePhone(s.customerPhone);
     if (!phone) continue;
-    await prisma.whatsAppContact.upsert({
-      where: { tenantId_phone: { tenantId, phone } },
-      update: { lastMessageAt: s.lastInteraction },
-      create: {
+    const prev = byPhone.get(phone);
+    if (!prev) {
+      const row = {
         tenantId,
         phone,
         name: s.customerName || null,
         source: 'whatsapp',
         lastMessageAt: s.lastInteraction
-      }
-    });
+      };
+      toCreate.push(row);
+      byPhone.set(phone, row);
+    } else if (
+      s.lastInteraction &&
+      (!prev.lastMessageAt || new Date(s.lastInteraction).getTime() > new Date(prev.lastMessageAt).getTime())
+    ) {
+      toUpdate.push({ phone, patch: { lastMessageAt: s.lastInteraction } });
+      prev.lastMessageAt = s.lastInteraction;
+    }
+    if (!prev?.avatarUrl) {
+      missingAvatarPriority.push({ phone, score: 5 });
+    }
     syncedLocal += 1;
   }
 
   for (const a of appointments) {
     const phone = normalizePhone(a.customerPhone);
     if (!phone) continue;
-    await prisma.whatsAppContact.upsert({
-      where: { tenantId_phone: { tenantId, phone } },
-      update: a.customerName ? { name: a.customerName } : {},
-      create: {
+    const prev = byPhone.get(phone);
+    if (!prev) {
+      const row = {
         tenantId,
         phone,
         name: a.customerName || null,
         source: 'whatsapp'
-      }
-    });
+      };
+      toCreate.push(row);
+      byPhone.set(phone, row);
+    } else if (a.customerName && !prev.name) {
+      toUpdate.push({ phone, patch: { name: a.customerName } });
+      prev.name = a.customerName;
+    }
     syncedLocal += 1;
+  }
+
+  // Execução em lote (rápida — evita milhares de queries sequenciais e timeouts)
+  if (toCreate.length > 0) {
+    for (let i = 0; i < toCreate.length; i += 200) {
+      const chunk = toCreate.slice(i, i + 200);
+      await prisma.whatsAppContact.createMany({ data: chunk }).catch(async () => {
+        for (const row of chunk) {
+          await prisma.whatsAppContact
+            .upsert({
+              where: { tenantId_phone: { tenantId, phone: row.phone } },
+              update: {},
+              create: row
+            })
+            .catch(() => {});
+        }
+      });
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const UPDATE_BATCH = 40;
+    for (let i = 0; i < toUpdate.length; i += UPDATE_BATCH) {
+      const batch = toUpdate.slice(i, i + UPDATE_BATCH);
+      await Promise.all(
+        batch.map((item) =>
+          prisma.whatsAppContact
+            .updateMany({ where: { tenantId, phone: item.phone }, data: item.patch })
+            .catch(() => {})
+        )
+      );
+    }
   }
 
   const all = await listContacts(tenantId);
   realtimeBus.emitTenantEvent(tenantId, 'contacts_updated', { total: all.length });
+
+  // Enriquece fotos de perfil em segundo plano (sem bloquear nem estourar timeout da UI)
+  if (instanceName && missingAvatarPriority.length > 0) {
+    const seenPhones = new Set();
+    const sortedCandidates = missingAvatarPriority
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.phone)
+      .filter((ph) => {
+        if (seenPhones.has(ph)) return false;
+        seenPhones.add(ph);
+        return true;
+      });
+    setImmediate(() => {
+      enrichMissingAvatarsInBackground(tenantId, instanceName, overrideCfg, sortedCandidates);
+    });
+  }
+
   return {
     syncedFromEvolution,
     syncedLocal,

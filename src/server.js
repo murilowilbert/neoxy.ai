@@ -1336,6 +1336,31 @@ app.patch('/api/admin/tenants/:slug/agenda-features', requireAuth, requireSuperA
   }
 });
 
+app.get('/api/tenants/:slug/appointments/:appointmentId/voucher-pdf', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const appt = await prisma.appointment.findFirst({
+      where: {
+        id: String(req.params.appointmentId || ''),
+        tenantId: req.tenant.id
+      },
+      include: {
+        service: true,
+        professional: true
+      }
+    });
+    if (!appt) {
+      return res.status(404).json({ success: false, error: 'Agendamento não encontrado.' });
+    }
+
+    const { buffer, fileName } = await agendaService.generateAppointmentVoucherPdf(req.tenant, appt);
+    res.setHeader('Content-Type', 'application/pdf');
+    setDownloadDisposition(res, fileName);
+    return res.send(buffer);
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 app.delete('/api/tenants/:slug/appointments/:appointmentId', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
     await businessModuleService.deleteAppointment(req.tenant.id, req.params.appointmentId);

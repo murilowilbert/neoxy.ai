@@ -42,6 +42,11 @@ export async function apiFetch(
       throw new Error(data.error || `Erro HTTP ${res.status}`);
     }
     return data;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('A requisição demorou mais que o esperado. Tente novamente.');
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -102,6 +107,11 @@ export async function apiDownloadBlob(
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
     return filename;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('O download demorou mais que o esperado. Tente novamente.');
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
