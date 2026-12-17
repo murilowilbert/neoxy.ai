@@ -2229,6 +2229,15 @@ input[type='number'] {
   transform: translate(-50%, 0) scale(1);
 }
 
+.nx-tooltip--right {
+  transform: translate(-4px, -50%) scale(0.96);
+}
+
+.nx-tooltip--right.is-visible {
+  opacity: 1;
+  transform: translate(0, -50%) scale(1);
+}
+
 .nx-tooltip__text {
   display: block;
   overflow: hidden;
@@ -2257,6 +2266,15 @@ input[type='number'] {
   border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+.nx-tooltip--right .nx-tooltip__arrow {
+  left: -4.5px;
+  top: 50%;
+  background: #151519;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  transform: translateY(-50%) rotate(45deg);
+}
+
 :root.dark .nx-tooltip--top .nx-tooltip__arrow {
   border-right-color: rgba(212, 255, 0, 0.26);
   border-bottom-color: rgba(212, 255, 0, 0.26);
@@ -2265,6 +2283,11 @@ input[type='number'] {
 :root.dark .nx-tooltip--bottom .nx-tooltip__arrow {
   border-left-color: rgba(212, 255, 0, 0.26);
   border-top-color: rgba(212, 255, 0, 0.26);
+}
+
+:root.dark .nx-tooltip--right .nx-tooltip__arrow {
+  border-left-color: rgba(212, 255, 0, 0.26);
+  border-bottom-color: rgba(212, 255, 0, 0.26);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -561,9 +561,6 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
             size="sm"
             radius={10}
             gap={6}
-            swell={0.08}
-            barge={3}
-            shrink={0.02}
             value={activeLocation?.id || locations[0]?.id}
             onChange={(val) => setSelectedLocId(val)}
             items={locations.map((loc, idx) => ({

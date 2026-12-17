@@ -1,11 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+
+type TooltipPlacement = 'top' | 'bottom' | 'right';
+
+interface AnchorRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
 
 interface TooltipState {
   text: string;
+  anchorRect: AnchorRect;
+  requestedPlacement: 'auto' | 'right';
   x: number;
   y: number;
-  placement: 'top' | 'bottom';
+  placement: TooltipPlacement;
   arrowOffset: number;
   visible: boolean;
 }
@@ -38,12 +51,54 @@ function restoreTitle(el: HTMLElement | null) {
   }
 }
 
+function computeTooltipCoords(
+  rect: AnchorRect,
+  requestedPlacement: 'auto' | 'right',
+  tipWidth: number
+): { x: number; y: number; placement: TooltipPlacement; arrowOffset: number } {
+  const margin = 10;
+
+  if (requestedPlacement === 'right') {
+    const x = Math.min(window.innerWidth - tipWidth - 12, rect.right + margin);
+    const y = Math.min(window.innerHeight - 24, Math.max(24, rect.top + rect.height / 2));
+    return { x, y, placement: 'right', arrowOffset: 0 };
+  }
+
+  const halfW = tipWidth / 2;
+  const rawX = rect.left + rect.width / 2;
+  const clampedX = Math.min(
+    window.innerWidth - 12 - halfW,
+    Math.max(12 + halfW, rawX)
+  );
+  const arrowOffset = Math.max(-halfW + 14, Math.min(halfW - 14, rawX - clampedX));
+  const placement: TooltipPlacement = rect.top < 64 ? 'bottom' : 'top';
+  const y = placement === 'bottom' ? rect.bottom + margin : rect.top - margin;
+  return { x: clampedX, y, placement, arrowOffset };
+}
+
 export const NeoTooltipLayer: React.FC = () => {
   const [tip, setTip] = useState<TooltipState | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const activeElRef = useRef<HTMLElement | null>(null);
   const showTimerRef = useRef<number | null>(null);
   const observerRef = useRef<MutationObserver | null>(null);
+
+  // Recalcula posição real usando offsetWidth já renderizado com o texto atual (evita seta deslocada)
+  useLayoutEffect(() => {
+    if (!tip || !tipRef.current) return;
+    const realWidth = tipRef.current.offsetWidth;
+    if (realWidth <= 0) return;
+
+    const next = computeTooltipCoords(tip.anchorRect, tip.requestedPlacement, realWidth);
+    if (
+      Math.abs(next.x - tip.x) > 0.5 ||
+      Math.abs(next.y - tip.y) > 0.5 ||
+      Math.abs(next.arrowOffset - tip.arrowOffset) > 0.5 ||
+      next.placement !== tip.placement
+    ) {
+      setTip((prev) => (prev ? { ...prev, ...next } : null));
+    }
+  }, [tip?.text, tip?.anchorRect, tip?.requestedPlacement, tip?.visible]);
 
   useEffect(() => {
     const clearTimer = () => {
@@ -70,23 +125,26 @@ export const NeoTooltipLayer: React.FC = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
-      const margin = 10;
-      const estimatedW = Math.min(280, Math.max(64, text.length * 7.2 + 24));
-      const tipW = tipRef.current?.offsetWidth || estimatedW;
-      const halfW = tipW / 2;
+      const anchorRect: AnchorRect = {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height
+      };
+      const requestedPlacement =
+        el.getAttribute('data-tooltip-placement') === 'right' ? 'right' : 'auto';
+      const estimatedW = Math.min(280, Math.max(56, text.length * 7.2 + 24));
+      const coords = computeTooltipCoords(anchorRect, requestedPlacement, estimatedW);
 
-      const rawX = rect.left + rect.width / 2;
-      const clampedX = Math.min(
-        window.innerWidth - 12 - halfW,
-        Math.max(12 + halfW, rawX)
-      );
-      const arrowOffset = Math.max(-halfW + 14, Math.min(halfW - 14, rawX - clampedX));
-
-      const preferBottom = rect.top < 64;
-      const placement: 'top' | 'bottom' = preferBottom ? 'bottom' : 'top';
-      const y = placement === 'bottom' ? rect.bottom + margin : rect.top - margin;
-
-      setTip({ text, x: clampedX, y, placement, arrowOffset, visible });
+      setTip({
+        text,
+        anchorRect,
+        requestedPlacement,
+        ...coords,
+        visible
+      });
     };
 
     const activate = (el: HTMLElement, immediate = false) => {
@@ -104,7 +162,6 @@ export const NeoTooltipLayer: React.FC = () => {
       activeElRef.current = el;
       clearTimer();
 
-      // Watch dynamic title updates (e.g. ThemeToggle switching "Modo escuro" <-> "Modo claro")
       disconnectObserver();
       const obs = new MutationObserver(() => {
         if (!activeElRef.current) return;
@@ -115,7 +172,10 @@ export const NeoTooltipLayer: React.FC = () => {
           positionFor(activeElRef.current, updated, true);
         }
       });
-      obs.observe(el, { attributes: true, attributeFilter: ['title', 'data-tooltip'] });
+      obs.observe(el, {
+        attributes: true,
+        attributeFilter: ['title', 'data-tooltip', 'data-tooltip-placement']
+      });
       observerRef.current = obs;
 
       if (immediate) {
@@ -158,6 +218,10 @@ export const NeoTooltipLayer: React.FC = () => {
       }
     };
 
+    const onPointerDown = () => {
+      if (activeElRef.current || showTimerRef.current !== null) hide();
+    };
+
     const onFocusIn = (e: FocusEvent) => {
       const target = findTarget(e.target);
       if (!target) return;
@@ -180,6 +244,7 @@ export const NeoTooltipLayer: React.FC = () => {
 
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('keydown', onKeyDown, true);
@@ -192,6 +257,7 @@ export const NeoTooltipLayer: React.FC = () => {
       restoreTitle(activeElRef.current);
       document.removeEventListener('pointerover', onPointerOver, true);
       document.removeEventListener('pointerout', onPointerOut, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('keydown', onKeyDown, true);

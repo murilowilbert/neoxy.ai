@@ -616,9 +616,6 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               size="sm"
               radius={9}
               gap={4}
-              swell={0}
-              barge={0}
-              shrink={0}
               value={viewMode}
               onChange={(v) => setViewMode(v as 'calendar' | 'table')}
               items={[

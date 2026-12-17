@@ -1,14 +1,30 @@
 .jelly-radio {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--jr-gap, 6px);
-  padding: var(--jr-pad-y, 4px) var(--jr-pad-x, 8px);
+  padding: var(--jr-pad-y, 4px) var(--jr-pad-x, 4px);
   border-radius: 14px;
   border: 1px solid var(--nx-border-strong);
   background: var(--nx-surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 4px rgba(0, 0, 0, 0.04);
   user-select: none;
   vertical-align: middle;
+}
+
+.jelly-radio__indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--jr-active, var(--nx-volt-gradient));
+  border: 1px solid rgba(9, 9, 11, 0.14);
+  border-radius: var(--jr-radius, 10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 4px 14px rgba(189, 254, 1, 0.30);
+  will-change: transform, width;
 }
 
 :root.dark .jelly-radio {
@@ -38,9 +54,8 @@
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
-  transform-origin: center center;
-  will-change: transform;
-  transition: background 0.2s ease, color 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  z-index: 2;
+  transition: color 0.18s ease, border-color 0.2s ease;
 }
 
 .jelly-radio__chip:hover:not([data-on='true']) {
@@ -49,13 +64,16 @@
 }
 
 .jelly-radio__chip[data-on='true'] {
-  background: var(--jr-active, var(--nx-volt-gradient));
   color: var(--jr-active-text, #09090B);
+  z-index: 2;
+}
+
+.jelly-radio__chip[data-on='true'][data-indicator='false'] {
+  background: var(--jr-active, var(--nx-volt-gradient));
   border-color: rgba(9, 9, 11, 0.14);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
     0 4px 14px rgba(189, 254, 1, 0.30);
-  z-index: 2;
 }
 
 .jelly-radio__chip:focus-visible {

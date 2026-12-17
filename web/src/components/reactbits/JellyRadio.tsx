@@ -1,5 +1,4 @@
 import React, {
-  forwardRef,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -7,15 +6,7 @@ import React, {
   type CSSProperties,
   type ReactNode
 } from 'react';
-import {
-  animate,
-  motion,
-  motionValue,
-  useReducedMotion,
-  useTransform,
-  type HTMLMotionProps,
-  type MotionValue
-} from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 
 import './JellyRadio.css';
 
@@ -54,28 +45,6 @@ export interface JellyRadioProps {
   className?: string;
 }
 
-interface ChipValues {
-  x: MotionValue<number>;
-  sx: MotionValue<number>;
-  sy: MotionValue<number>;
-}
-
-interface ChipProps extends HTMLMotionProps<'button'> {
-  mv: ChipValues;
-}
-
-interface Config {
-  swell: number;
-  barge: number;
-  shrink: number;
-  jelly: number;
-  bounce: number;
-  stagger: number;
-  stiffness: number;
-  reduce: boolean | null;
-  count: number;
-}
-
 const DEFAULT_ITEMS: JellyRadioItem[] = ['Off', 'Low', 'Medium', 'High', 'Max'];
 const SIZES: Record<string, [number, number, number]> = {
   sm: [30, 12, 10],
@@ -83,41 +52,18 @@ const SIZES: Record<string, [number, number, number]> = {
   lg: [44, 14, 18]
 };
 
-const spring = (k: number, m: number, bounce: number) => ({
-  type: 'spring' as const,
-  stiffness: k,
-  damping: 2 * Math.sqrt(k * m) * (1 - bounce),
-  mass: m
-});
-
-const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip({ mv, children, ...rest }, ref) {
-  const transform = useTransform(() => `translateX(${mv.x.get()}px) scale(${mv.sx.get()}, ${mv.sy.get()})`);
-  return (
-    <motion.button ref={ref} style={{ transform }} {...rest}>
-      {children}
-    </motion.button>
-  );
-});
-
 const JellyRadio: React.FC<JellyRadioProps> = ({
   items = DEFAULT_ITEMS,
   value,
   defaultValue,
   onChange,
-  chipColor = 'var(--nx-surface-alt)',
+  chipColor = 'transparent',
   activeColor = 'var(--nx-volt-gradient)',
   textColor = 'var(--nx-muted)',
   activeTextColor = '#09090B',
   size = 'sm',
   gap = 6,
   radius = 10,
-  swell = 0.16,
-  barge = 4,
-  shrink = 0.04,
-  jelly = 1,
-  bounce = 0.28,
-  stagger = 22,
-  stiffness = 580,
   disabled = false,
   ariaLabel = 'Options',
   className = ''
@@ -132,98 +78,61 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
   const reduce = useReducedMotion();
   const groupRef = useRef<HTMLDivElement>(null);
   const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const widths = useRef<number[]>([]);
-  const mvs = useRef<ChipValues[]>([]);
-  const applied = useRef(at);
-  const cfg = useRef<Config>({} as Config);
-  cfg.current = { swell, barge, shrink, jelly, bounce, stagger, stiffness, reduce, count: list.length };
+  const [pillRect, setPillRect] = useState<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    ready: boolean;
+  }>({ x: 0, y: 0, w: 0, h: 0, ready: false });
+  const instantNextRef = useRef(true);
   const [h, font, px] = SIZES[size] ?? SIZES.md;
   const itemsKey = list.map(it => it.value).join('|');
 
-  const mvFor = (i: number) => {
-    let mv = mvs.current[i];
-    if (!mv) {
-      mv = { x: motionValue(0), sx: motionValue(1), sy: motionValue(1) };
-      mvs.current[i] = mv;
-    }
-    return mv;
-  };
-
-  const apply = (sel: number, instant: boolean) => {
-    const C = cfg.current;
-    const group = groupRef.current;
-    const rtl = group ? getComputedStyle(group).direction === 'rtl' : false;
-    const push = ((widths.current[sel] ?? 0) * C.swell) / 2 + C.barge;
-    for (let i = 0; i < C.count; i++) {
-      const mv = mvFor(i);
-      const on = i === sel;
-      const far = Math.abs(i - sel);
-      const dir = Math.sign(i - sel) * (rtl ? -1 : 1);
-      const x = dir * push;
-      const s = on ? 1 + C.swell : 1 - C.shrink;
-      if (instant || C.reduce) {
-        mv.x.jump(x);
-        mv.sx.jump(s);
-        mv.sy.jump(s);
-        continue;
+  const syncIndicator = () => {
+    const el = chipRefs.current[at];
+    if (!el) return;
+    const x = el.offsetLeft;
+    const y = el.offsetTop;
+    const w = el.offsetWidth;
+    const ch = el.offsetHeight;
+    if (w <= 0 || ch <= 0) return;
+    setPillRect(prev => {
+      if (
+        prev.ready &&
+        Math.abs(prev.x - x) < 0.5 &&
+        Math.abs(prev.y - y) < 0.5 &&
+        Math.abs(prev.w - w) < 0.5 &&
+        Math.abs(prev.h - ch) < 0.5
+      ) {
+        return prev;
       }
-      const k = C.stiffness * (1 - 0.12 * Math.min(far, 3));
-      const inFlight = mv.x.isAnimating() || mv.sx.isAnimating() || mv.sy.isAnimating();
-      const delay = inFlight ? 0 : (far * C.stagger) / 1000;
-      animate(mv.x, x, { ...spring(k, 0.9, C.bounce), delay });
-      const j = C.jelly;
-      animate(mv.sx, s, {
-        ...spring(k * (1 + 0.24 * j), 0.9 - 0.1 * j, Math.min(0.85, C.bounce + 0.3 * j)),
-        delay
-      });
-      animate(mv.sy, s, { ...spring(k * (1 - 0.14 * j), 0.9 + 0.05 * j, C.bounce), delay: delay + 0.05 * j });
-    }
-  };
-
-  const measure = () => {
-    const group = groupRef.current;
-    if (!group) return;
-    widths.current = chipRefs.current.map(el => el?.offsetWidth ?? 0);
-    const chipH = chipRefs.current[0]?.offsetHeight ?? 0;
-    const maxW = Math.max(0, ...widths.current);
-    group.style.setProperty('--jr-pad-x', `${Math.ceil((maxW * swell * 1.3) / 2 + barge) + 3}px`);
-    group.style.setProperty('--jr-pad-y', `${Math.ceil((chipH * swell) / 2) + 3}px`);
+      return { x, y, w, h: ch, ready: true };
+    });
   };
 
   useLayoutEffect(() => {
-    const settle = () => {
-      measure();
-      apply(applied.current, true);
-    };
-    settle();
-    const observer = new ResizeObserver(settle);
+    syncIndicator();
+    const observer = new ResizeObserver(() => {
+      instantNextRef.current = true;
+      syncIndicator();
+    });
     if (groupRef.current) observer.observe(groupRef.current);
-    document.fonts?.ready.then(settle);
+    document.fonts?.ready.then(() => {
+      instantNextRef.current = true;
+      syncIndicator();
+    });
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey, size, gap, swell, barge, shrink]);
+  }, [itemsKey, size, gap, at]);
 
   useEffect(() => {
-    if (applied.current === at) return;
-    applied.current = at;
-    apply(at, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    instantNextRef.current = false;
   }, [at]);
 
-  useEffect(
-    () => () =>
-      mvs.current.forEach(mv => {
-        mv.x.destroy();
-        mv.sx.destroy();
-        mv.sy.destroy();
-      }),
-    []
-  );
-
-  const commit = (i: number, instant: boolean) => {
+  const commit = (i: number) => {
     if (disabled || i === at || !list[i] || list[i].disabled) return;
-    applied.current = i;
-    apply(i, instant);
+    instantNextRef.current = false;
     if (value === undefined) setInner(list[i].value);
     onChange?.(list[i].value, i);
   };
@@ -247,7 +156,7 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
     else if (e.key === ' ' || e.key === 'Enter') next = i;
     if (next === null) return;
     e.preventDefault();
-    commit(next, false);
+    commit(next);
     chipRefs.current[next]?.focus();
   };
 
@@ -268,14 +177,33 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
           '--jr-radius': `${radius}px`,
           '--jr-h': `${h}px`,
           '--jr-font': `${font}px`,
-          '--jr-px': `${px}px`
+          '--jr-px': `${px}px`,
+          '--jr-pad-x': '4px',
+          '--jr-pad-y': '4px'
         } as CSSProperties
       }
     >
+      {pillRect.ready && (
+        <motion.div
+          aria-hidden="true"
+          className="jelly-radio__indicator"
+          initial={false}
+          animate={{
+            x: pillRect.x,
+            y: pillRect.y,
+            width: pillRect.w,
+            height: pillRect.h
+          }}
+          transition={
+            reduce || instantNextRef.current
+              ? { duration: 0 }
+              : { type: 'spring', stiffness: 460, damping: 32, mass: 0.85 }
+          }
+        />
+      )}
       {list.map((it, i) => (
-        <Chip
+        <button
           key={it.value}
-          mv={mvFor(i)}
           ref={el => {
             chipRefs.current[i] = el;
           }}
@@ -288,14 +216,15 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
           disabled={disabled || !!it.disabled}
           className="jelly-radio__chip"
           data-on={i === at ? 'true' : 'false'}
-          onClick={e => commit(i, e.detail === 0)}
+          data-indicator={pillRect.ready ? 'true' : 'false'}
+          onClick={() => commit(i)}
           onKeyDown={e => onKeyDown(e, i)}
         >
           <span className="jelly-radio__skin">
             {it.icon ? <span className="jelly-radio__icon">{it.icon}</span> : null}
             {it.label ? <span className="jelly-radio__label">{it.label}</span> : null}
           </span>
-        </Chip>
+        </button>
       ))}
     </div>
   );

@@ -386,9 +386,6 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
                 size="sm"
                 radius={9}
                 gap={4}
-                swell={0.08}
-                barge={2}
-                shrink={0.02}
                 value={chartStyle}
                 onChange={(val) => setChartStyle(val as 'area' | 'bar')}
                 items={[
@@ -402,9 +399,6 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
                 size="sm"
                 radius={9}
                 gap={4}
-                swell={0.08}
-                barge={2}
-                shrink={0.02}
                 value={chartRange}
                 onChange={(val) => setChartRange(val as 'today' | '7d')}
                 items={[

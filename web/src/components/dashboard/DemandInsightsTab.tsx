@@ -193,9 +193,6 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
               size="sm"
               radius={10}
               gap={5}
-              swell={0.08}
-              barge={3}
-              shrink={0.02}
               value={days}
               onChange={(val) => setDays(val)}
               items={PERIOD_OPTIONS.map((opt) => ({

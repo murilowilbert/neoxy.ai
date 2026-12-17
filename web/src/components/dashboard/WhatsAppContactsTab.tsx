@@ -402,9 +402,6 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
               size="sm"
               radius={10}
               gap={5}
-              swell={0.08}
-              barge={3}
-              shrink={0.02}
               value={filter}
               onChange={(val) => setFilter(val as 'all' | 'allowed' | 'blocked' | 'agenda')}
               items={[

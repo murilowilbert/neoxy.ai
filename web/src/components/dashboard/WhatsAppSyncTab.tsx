@@ -792,9 +792,6 @@ export const WhatsAppSyncTab: React.FC<WhatsAppSyncTabProps> = ({
                     size="sm"
                     radius={10}
                     gap={6}
-                    swell={0.08}
-                    barge={3}
-                    shrink={0.02}
                     value={pairMode}
                     onChange={(val) => setPairMode(val as 'qr' | 'pairing')}
                     items={[

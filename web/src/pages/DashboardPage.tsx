@@ -193,6 +193,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [selectedTenant, setSelectedTenant] = useState<any>(initialTenant);
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [collapsedFlyout, setCollapsedFlyout] = useState<{
+    group: 'whatsapp' | 'catalog' | 'services' | 'people' | 'web' | 'profile';
+    top: number;
+    left: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [stockActionsSheetOpen, setStockActionsSheetOpen] = useState(false);
@@ -708,11 +713,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }));
   }
 
+  useEffect(() => {
+    if (!sidebarCollapsed) {
+      setCollapsedFlyout(null);
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!collapsedFlyout) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCollapsedFlyout(null);
+    };
+    const handleDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-sidebar-flyout]') || target?.closest('[data-sidebar-flyout-trigger]')) return;
+      setCollapsedFlyout(null);
+    };
+    const handleScroll = () => setCollapsedFlyout(null);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('mousedown', handleDown);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('mousedown', handleDown);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [collapsedFlyout]);
+
+  function openCollapsedFlyout(
+    e: React.MouseEvent<HTMLButtonElement>,
+    group: 'whatsapp' | 'catalog' | 'services' | 'people' | 'web' | 'profile'
+  ) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const estimatedH = group === 'catalog' || group === 'services' || group === 'profile' ? 235 : 155;
+    const top = Math.max(12, Math.min(rect.top, window.innerHeight - estimatedH - 12));
+    const left = Math.min(rect.right + 10, window.innerWidth - 236);
+    setCollapsedFlyout((prev) => (prev?.group === group ? null : { group, top, left }));
+  }
+
   function selectTab(tab: string, preferredGroup?: string) {
     const parentGroup = getParentGroupForTab(tab, preferredGroup);
     if (tab === 'promotions') {
       setActivePromotionsGroup(parentGroup === 'services' ? 'services' : 'catalog');
     }
+    setCollapsedFlyout(null);
     setExpandedMenus(
       parentGroup
         ? { ...EMPTY_EXPANDED_MENUS, [parentGroup]: true }
@@ -2779,7 +2823,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div
                 className="flex items-center cursor-pointer"
                 onClick={() => selectTab('overview')}
-                title={sidebarCollapsed ? 'NEO — Resumo' : 'NEO — Resumo'}
+                data-tooltip={sidebarCollapsed ? 'NEO — Resumo' : undefined}
+                data-tooltip-placement="right"
               >
                 {sidebarCollapsed ? (
                   <div className="w-9 h-9 rounded-xl nx-volt-badge flex items-center justify-center shadow-sm shrink-0">
@@ -2843,7 +2888,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   type="button"
                   onClick={() => setSidebarCollapsed(false)}
                   className="hidden md:flex h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center shrink-0"
-                  title="Expandir menu lateral"
+                  data-tooltip="Expandir menu lateral"
+                  data-tooltip-placement="right"
                   aria-label="Expandir menu lateral"
                 >
                   <PanelLeftOpen className="w-4 h-4" />
@@ -2858,7 +2904,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => selectTab('overview')}
-              title="Resumo"
+              data-tooltip={sidebarCollapsed ? 'Resumo' : undefined}
+              data-tooltip-placement="right"
               aria-label="Resumo"
               className={`w-full flex items-center ${
                 sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
@@ -2878,15 +2925,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => {
+                data-sidebar-flyout-trigger
+                onClick={(e) => {
                   if (sidebarCollapsed) {
-                    selectTab('inbox');
+                    openCollapsedFlyout(e, 'whatsapp');
                   } else {
                     toggleSidebarGroup('whatsapp');
                   }
                 }}
-                title="WhatsApp"
+                data-tooltip={
+                  sidebarCollapsed && collapsedFlyout?.group !== 'whatsapp' ? 'WhatsApp' : undefined
+                }
+                data-tooltip-placement="right"
                 aria-label="WhatsApp"
+                aria-expanded={
+                  sidebarCollapsed ? collapsedFlyout?.group === 'whatsapp' : expandedMenus.whatsapp
+                }
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
                 } rounded-lg text-xs font-medium transition-colors ${
@@ -2894,6 +2948,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     ? sidebarCollapsed
                       ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                       : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                    : sidebarCollapsed && collapsedFlyout?.group === 'whatsapp'
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                     : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                 }`}
               >
@@ -2907,7 +2963,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             ? 'nx-notif-dot-primary'
                             : 'nx-notif-dot'
                         } absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500`}
-                        title={`${metrics.handoffSessions} atendimento(s) aguardando humano`}
+                        aria-hidden="true"
                       />
                     )}
                   </span>
@@ -2977,15 +3033,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div>
                 <button
                   type="button"
-                  onClick={() => {
+                  data-sidebar-flyout-trigger
+                  onClick={(e) => {
                     if (sidebarCollapsed) {
-                      selectTab('catalog');
+                      openCollapsedFlyout(e, 'catalog');
                     } else {
                       toggleSidebarGroup('catalog');
                     }
                   }}
-                  title="Catálogo"
+                  data-tooltip={
+                    sidebarCollapsed && collapsedFlyout?.group !== 'catalog' ? 'Catálogo' : undefined
+                  }
+                  data-tooltip-placement="right"
                   aria-label="Catálogo"
+                  aria-expanded={
+                    sidebarCollapsed ? collapsedFlyout?.group === 'catalog' : expandedMenus.catalog
+                  }
                   className={`w-full flex items-center ${
                     sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
                   } rounded-lg text-xs font-medium transition-colors ${
@@ -2996,6 +3059,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                      : sidebarCollapsed && collapsedFlyout?.group === 'catalog'
+                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                       : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                   }`}
                 >
@@ -3083,15 +3148,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div>
                 <button
                   type="button"
-                  onClick={() => {
+                  data-sidebar-flyout-trigger
+                  onClick={(e) => {
                     if (sidebarCollapsed) {
-                      selectTab('services');
+                      openCollapsedFlyout(e, 'services');
                     } else {
                       toggleSidebarGroup('services');
                     }
                   }}
-                  title="Serviços"
+                  data-tooltip={
+                    sidebarCollapsed && collapsedFlyout?.group !== 'services' ? 'Serviços' : undefined
+                  }
+                  data-tooltip-placement="right"
                   aria-label="Serviços"
+                  aria-expanded={
+                    sidebarCollapsed ? collapsedFlyout?.group === 'services' : expandedMenus.services
+                  }
                   className={`w-full flex items-center ${
                     sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
                   } rounded-lg text-xs font-medium transition-colors ${
@@ -3102,6 +3174,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                      : sidebarCollapsed && collapsedFlyout?.group === 'services'
+                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                       : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                   }`}
                 >
@@ -3210,7 +3284,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     key={item.key}
                     type="button"
                     onClick={() => selectTab(item.key)}
-                    title={item.label}
+                    data-tooltip={sidebarCollapsed ? item.label : undefined}
+                    data-tooltip-placement="right"
                     aria-label={item.label}
                     className={`w-full flex items-center ${
                       sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
@@ -3239,15 +3314,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => {
+                data-sidebar-flyout-trigger
+                onClick={(e) => {
                   if (sidebarCollapsed) {
-                    selectTab(enabledModules.includes('services') ? 'professionals' : 'clients');
+                    openCollapsedFlyout(e, 'people');
                   } else {
                     toggleSidebarGroup('people');
                   }
                 }}
-                title="Pessoas"
+                data-tooltip={
+                  sidebarCollapsed && collapsedFlyout?.group !== 'people' ? 'Pessoas' : undefined
+                }
+                data-tooltip-placement="right"
                 aria-label="Pessoas"
+                aria-expanded={
+                  sidebarCollapsed ? collapsedFlyout?.group === 'people' : expandedMenus.people
+                }
                 data-testid="sidebar-people-group"
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
@@ -3256,6 +3338,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     ? sidebarCollapsed
                       ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                       : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                    : sidebarCollapsed && collapsedFlyout?.group === 'people'
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                     : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                 }`}
               >
@@ -3322,15 +3406,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div>
                 <button
                   type="button"
-                  onClick={() => {
+                  data-sidebar-flyout-trigger
+                  onClick={(e) => {
                     if (sidebarCollapsed) {
-                      selectTab('web_links');
+                      openCollapsedFlyout(e, 'web');
                     } else {
                       toggleSidebarGroup('web');
                     }
                   }}
-                  title="Web"
+                  data-tooltip={
+                    sidebarCollapsed && collapsedFlyout?.group !== 'web' ? 'Web' : undefined
+                  }
+                  data-tooltip-placement="right"
                   aria-label="Web"
+                  aria-expanded={
+                    sidebarCollapsed ? collapsedFlyout?.group === 'web' : expandedMenus.web
+                  }
                   data-testid="sidebar-web-group"
                   className={`w-full flex items-center ${
                     sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
@@ -3339,6 +3430,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       ? sidebarCollapsed
                         ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                         : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                      : sidebarCollapsed && collapsedFlyout?.group === 'web'
+                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                       : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                   }`}
                 >
@@ -3387,15 +3480,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => {
+                data-sidebar-flyout-trigger
+                onClick={(e) => {
                   if (sidebarCollapsed) {
-                    selectTab('whatsapp_sync');
+                    openCollapsedFlyout(e, 'profile');
                   } else {
                     toggleSidebarGroup('profile');
                   }
                 }}
-                title="Configurações"
+                data-tooltip={
+                  sidebarCollapsed && collapsedFlyout?.group !== 'profile' ? 'Configurações' : undefined
+                }
+                data-tooltip-placement="right"
                 aria-label="Configurações"
+                aria-expanded={
+                  sidebarCollapsed ? collapsedFlyout?.group === 'profile' : expandedMenus.profile
+                }
                 data-testid="sidebar-configuracoes-btn"
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
@@ -3404,6 +3504,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     ? sidebarCollapsed
                       ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
                       : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                    : sidebarCollapsed && collapsedFlyout?.group === 'profile'
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
                     : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
                 }`}
               >
@@ -3418,7 +3520,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             ? 'nx-notif-dot-primary'
                             : 'nx-notif-dot'
                         } absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500`}
-                        title="WhatsApp não sincronizado"
+                        aria-hidden="true"
                       />
                     )}
                   </span>
@@ -3514,7 +3616,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => selectTab('superadmin')}
-                title="Super Admin"
+                data-tooltip={sidebarCollapsed ? 'Super Admin' : undefined}
+                data-tooltip-placement="right"
                 aria-label="Super Admin"
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2.5'
@@ -3544,7 +3647,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               setToken(null);
               onLogout();
             }}
-            title="Sair"
+            data-tooltip={sidebarCollapsed ? 'Sair' : undefined}
+            data-tooltip-placement="right"
             aria-label="Sair"
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
           >
@@ -3553,6 +3657,212 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </button>
         </div>
       </aside>
+
+      {/* Menu lateral flutuante quando a sidebar desktop está contraída */}
+      {sidebarCollapsed &&
+        collapsedFlyout &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const group = collapsedFlyout.group;
+            const titleMap: Record<typeof group, string> = {
+              whatsapp: 'WhatsApp',
+              catalog: 'Catálogo',
+              services: 'Serviços',
+              people: 'Pessoas',
+              web: 'Web',
+              profile: 'Configurações'
+            };
+
+            const items: Array<{
+              key: string;
+              label: string;
+              count?: number;
+              active: boolean;
+              preferredGroup?: string;
+              dot?: 'connected' | 'disconnected';
+            }> =
+              group === 'whatsapp'
+                ? [
+                    {
+                      key: 'inbox',
+                      label: 'Conversas',
+                      count: inboxSessions.length,
+                      active: activeTab === 'inbox'
+                    },
+                    {
+                      key: 'contacts',
+                      label: 'Contatos',
+                      count: contacts.length,
+                      active: activeTab === 'contacts'
+                    }
+                  ]
+                : group === 'catalog'
+                ? [
+                    {
+                      key: 'catalog',
+                      label: 'Produtos & Estoque',
+                      count: catalog.length,
+                      active: activeTab === 'catalog'
+                    },
+                    {
+                      key: 'promotions',
+                      label: 'Promoções & Ofertas',
+                      count: promotions.filter((p) => p.active).length,
+                      active:
+                        activeTab === 'promotions' &&
+                        (activePromotionsGroup === 'catalog' || !enabledModules.includes('services')),
+                      preferredGroup: 'catalog'
+                    },
+                    {
+                      key: 'catalog_popular',
+                      label: 'Mais Procurados',
+                      active: activeTab === 'catalog_popular'
+                    },
+                    {
+                      key: 'catalog_opportunities',
+                      label: 'Oportunidades',
+                      active: activeTab === 'catalog_opportunities'
+                    }
+                  ]
+                : group === 'services'
+                ? [
+                    {
+                      key: 'services',
+                      label: 'Grade de Serviços',
+                      count: services.length,
+                      active: activeTab === 'services'
+                    },
+                    {
+                      key: 'promotions',
+                      label: 'Promoções & Ofertas',
+                      count: promotions.filter((p) => p.active).length,
+                      active:
+                        activeTab === 'promotions' &&
+                        (activePromotionsGroup === 'services' || !enabledModules.includes('stock')),
+                      preferredGroup: 'services'
+                    },
+                    {
+                      key: 'services_popular',
+                      label: 'Mais Procurados',
+                      active: activeTab === 'services_popular'
+                    },
+                    {
+                      key: 'services_opportunities',
+                      label: 'Oportunidades',
+                      active: activeTab === 'services_opportunities'
+                    }
+                  ]
+                : group === 'people'
+                ? [
+                    ...(enabledModules.includes('services')
+                      ? [
+                          {
+                            key: 'professionals',
+                            label: 'Equipe',
+                            count: professionals.length,
+                            active: activeTab === 'professionals'
+                          }
+                        ]
+                      : []),
+                    {
+                      key: 'clients',
+                      label: 'Clientes',
+                      count: clients.length,
+                      active: activeTab === 'clients'
+                    }
+                  ]
+                : group === 'web'
+                ? [
+                    {
+                      key: 'web_links',
+                      label: 'Links',
+                      active: activeTab === 'web_links'
+                    }
+                  ]
+                : [
+                    {
+                      key: 'whatsapp_sync',
+                      label: 'Sincronização',
+                      active: activeTab === 'whatsapp_sync',
+                      dot: whatsappSyncStatus
+                        ? whatsappSyncStatus.isConnected
+                          ? 'connected'
+                          : 'disconnected'
+                        : undefined
+                    },
+                    {
+                      key: 'ai_settings',
+                      label: 'Ajustes da IA',
+                      active: activeTab === 'ai_settings'
+                    },
+                    {
+                      key: 'settings',
+                      label: 'Módulos',
+                      active: activeTab === 'settings'
+                    },
+                    {
+                      key: 'profile_hours',
+                      label: 'Dados Comerciais',
+                      active: activeTab === 'profile_hours'
+                    }
+                  ];
+
+            return (
+              <div
+                data-sidebar-flyout
+                data-testid="sidebar-collapsed-flyout"
+                role="menu"
+                aria-label={titleMap[group]}
+                style={{ top: collapsedFlyout.top, left: collapsedFlyout.left }}
+                className="fixed z-[170] w-56 rounded-2xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 animate-fade-up"
+              >
+                <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--nx-subtle)] border-b border-[var(--nx-border)] mb-1">
+                  {titleMap[group]}
+                </div>
+                <div className="space-y-0.5">
+                  {items.map((it) => (
+                    <button
+                      key={`${group}-${it.key}-${it.preferredGroup || 'default'}`}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        selectTab(it.key, it.preferredGroup);
+                        setCollapsedFlyout(null);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors ${
+                        it.active
+                          ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] font-semibold'
+                          : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                      }`}
+                    >
+                      <span className="truncate">{it.label}</span>
+                      {it.count !== undefined && (
+                        <span
+                          className={`text-[10px] tabular-data px-1.5 py-0.5 rounded-full ${
+                            it.active
+                              ? 'bg-white/15 text-current dark:bg-black/15'
+                              : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                          }`}
+                        >
+                          {it.count}
+                        </span>
+                      )}
+                      {it.dot && (
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            it.dot === 'connected' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
 
       {/* ÁREA DE TRABALHO PRINCIPAL (pb-28 no mobile para respiro limpo acima da dock inferior) */}
       <main className="flex-1 min-w-0 px-4 py-4 pb-28 sm:p-8 md:pb-8 overflow-y-auto nx-main-scroll w-full max-w-[1680px] mx-auto">
@@ -3919,11 +4229,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   size="sm"
                   gap={5}
                   radius={9}
-                  swell={0.14}
-                  barge={3}
-                  shrink={0.04}
-                  jelly={0.95}
-                  bounce={0.28}
                   chipColor="transparent"
                   activeColor="var(--nx-volt-gradient)"
                   textColor="var(--nx-muted)"
@@ -4680,11 +4985,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   size="sm"
                   gap={5}
                   radius={9}
-                  swell={0.14}
-                  barge={3}
-                  shrink={0.04}
-                  jelly={0.95}
-                  bounce={0.28}
                   chipColor="transparent"
                   activeColor="var(--nx-volt-gradient)"
                   textColor="var(--nx-muted)"
