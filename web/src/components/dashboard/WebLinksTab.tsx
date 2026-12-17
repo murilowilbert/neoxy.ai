@@ -28,6 +28,7 @@ import { LinkHubBlocksEditor } from './linkhub/LinkHubBlocksEditor';
 import { type LinkHubSectionStat } from './linkhub/LinkHubSectionInsightsPopover';
 import { LinkHubThemeStudio } from './linkhub/LinkHubThemeStudio';
 import { PhoneMockupFrame } from './linkhub/PhoneMockupFrame';
+import JellyRadio from '../reactbits/JellyRadio';
 
 interface DailyPoint {
   date: string;
@@ -303,26 +304,26 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-[var(--nx-text)]">Web · Links</h2>
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                className={`inline-flex items-center gap-2 h-7 pl-[9px] pr-3 rounded-full text-[11px] font-semibold leading-none border ${
                   page.active
                     ? 'bg-[var(--nx-accent-bg)] text-[var(--nx-accent)] border-[var(--nx-accent-border)]'
                     : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
                 }`}
               >
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${
+                  className={`w-2 h-2 rounded-full shrink-0 ${
                     page.active ? 'bg-emerald-500' : 'bg-zinc-400'
                   }`}
                 />
-                {page.active ? 'No ar' : 'Pausado'}
+                <span className="leading-none">{page.active ? 'No ar' : 'Pausado'}</span>
               </span>
               {hasUnsavedChanges && (
                 <span
                   data-testid="linkhub-unsaved-badge"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30"
+                  className="inline-flex items-center gap-2 h-7 pl-[9px] pr-3 rounded-full text-[11px] font-semibold leading-none bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  Alterações não publicadas
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                  <span className="leading-none">Alterações não publicadas</span>
                 </span>
               )}
             </div>
@@ -335,20 +336,20 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
                 <button
                   type="button"
                   onClick={handleDiscardChanges}
-                  className="h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5"
+                  className="h-10 pl-3 pr-3.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center gap-2 whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Descartar</span>
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span className="leading-none">Descartar</span>
                 </button>
                 <button
                   type="button"
                   data-testid="linkhub-publish-btn"
                   disabled={saving}
                   onClick={handlePublishVisualChanges}
-                  className="nx-btn-primary h-10 px-4 text-xs"
+                  className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Publicando...' : 'Publicar alterações'}</span>
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span className="leading-none">{saving ? 'Publicando...' : 'Publicar alterações'}</span>
                 </button>
               </>
             )}
@@ -356,85 +357,88 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
             <button
               type="button"
               onClick={handleCopyPublicUrl}
-              className="h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5"
+              className="h-10 pl-3 pr-3.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center gap-2 whitespace-nowrap"
             >
-              {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedUrl ? 'Copiado' : 'Copiar link'}</span>
+              {copiedUrl ? <Check className="w-4 h-4 text-emerald-500 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+              <span className="leading-none">{copiedUrl ? 'Copiado' : 'Copiar link'}</span>
             </button>
 
             <a
               href={publicRelativePath}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5"
+              className="h-10 px-3 sm:pl-3 sm:pr-3.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Abrir página</span>
+              <ExternalLink className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline leading-none">Abrir página</span>
             </a>
           </div>
         </div>
 
-        {/* 3 SUB-ABAS LIMPAS: EDITOR VISUAL | INSIGHTS | DOMÍNIO & QR (1 linha sem quebra no mobile) */}
+        {/* 3 SUB-ABAS LIMPAS: EDITOR VISUAL | INSIGHTS | DOMÍNIO & QR (Segmented Control com Jelly) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-[var(--nx-border)]">
-          <div
-            className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)]"
-            role="tablist"
-            aria-label="Seções de Web Links"
-          >
-            {(
-              [
-                { id: 'editor', label: 'Editor Visual', mobileLabel: 'Editor', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
-                { id: 'insights', label: 'Insights', mobileLabel: 'Insights', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
-                { id: 'domain', label: 'Domínio & QR', mobileLabel: 'Domínio', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> }
-              ] as Array<{ id: StudioSubTab; label: string; mobileLabel: string; icon: React.ReactNode }>
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={subTab === t.id}
-                data-testid={`linkhub-subtab-${t.id}`}
-                onClick={() => setSubTab(t.id)}
-                className={`h-9 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-                  subTab === t.id
-                    ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                    : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                {t.icon}
-                <span className="sm:hidden">{t.mobileLabel}</span>
-                <span className="hidden sm:inline">{t.label}</span>
-              </button>
-            ))}
-          </div>
+          <JellyRadio
+            ariaLabel="Seções de Web Links"
+            variant="segmented"
+            className="h-10 w-full sm:w-auto shrink-0"
+            size="sm"
+            value={subTab}
+            onChange={(val) => setSubTab(val as StudioSubTab)}
+            items={[
+              {
+                value: 'editor',
+                testId: 'linkhub-subtab-editor',
+                icon: <Layers className="w-4 h-4 shrink-0" />,
+                label: (
+                  <>
+                    <span className="sm:hidden">Editor</span>
+                    <span className="hidden sm:inline">Editor Visual</span>
+                  </>
+                )
+              },
+              {
+                value: 'insights',
+                testId: 'linkhub-subtab-insights',
+                icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+                label: 'Insights'
+              },
+              {
+                value: 'domain',
+                testId: 'linkhub-subtab-domain',
+                icon: <Globe className="w-4 h-4 shrink-0" />,
+                label: (
+                  <>
+                    <span className="sm:hidden">Domínio</span>
+                    <span className="hidden sm:inline">Domínio & QR</span>
+                  </>
+                )
+              }
+            ]}
+          />
 
           {/* Filtro de período disponível no Editor (para Insights por sessão) e em Insights */}
           {subTab !== 'domain' && (
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)]">
-                {([7, 30, 90] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setDays(d)}
-                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold tabular-data transition-colors ${
-                      days === d
-                        ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                        : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    {d}d
-                  </button>
-                ))}
-              </div>
+              <JellyRadio
+                ariaLabel="Período de métricas Web Links"
+                variant="segmented"
+                className="h-10 shrink-0"
+                size="sm"
+                value={String(days)}
+                onChange={(val) => setDays(Number(val) as 7 | 30 | 90)}
+                items={([7, 30, 90] as const).map((d) => ({
+                  value: String(d),
+                  label: <span className="tabular-data">{d}d</span>
+                }))}
+              />
               <button
                 type="button"
                 onClick={() => loadData(days)}
                 aria-label="Atualizar dados"
                 title="Atualizar dados"
-                className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-text)] flex items-center justify-center"
+                className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-text)] flex items-center justify-center shrink-0"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
           )}
@@ -453,36 +457,34 @@ export const WebLinksTab: React.FC<WebLinksTabProps> = ({ tenantSlug, onNotify }
                 mobileView === 'preview' ? 'hidden lg:block' : 'block'
               }`}
             >
-              {/* Seletor Sessões | Aparência (1 linha limpa no mobile e desktop) */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)]">
-                <button
-                  type="button"
-                  data-testid="linkhub-pane-sections"
-                  onClick={() => setEditorPane('sections')}
-                  className={`h-10 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-                    editorPane === 'sections'
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                      : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
-                  }`}
-                >
-                  <Layers className="w-4 h-4 shrink-0" />
-                  <span>Sessões ({draftBlocks.length})</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="linkhub-pane-appearance"
-                  onClick={() => setEditorPane('appearance')}
-                  className={`h-10 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-                    editorPane === 'appearance'
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                      : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
-                  }`}
-                >
-                  <Palette className="w-4 h-4 shrink-0" />
-                  <span className="sm:hidden">Aparência</span>
-                  <span className="hidden sm:inline">Aparência (Cores & Fontes)</span>
-                </button>
-              </div>
+              {/* Seletor Sessões | Aparência (Segmented Control 50/50 com Jelly) */}
+              <JellyRadio
+                ariaLabel="Painel do editor de links"
+                variant="segmented"
+                className="h-10 w-full"
+                size="sm"
+                value={editorPane}
+                onChange={(val) => setEditorPane(val as 'sections' | 'appearance')}
+                items={[
+                  {
+                    value: 'sections',
+                    testId: 'linkhub-pane-sections',
+                    icon: <Layers className="w-4 h-4 shrink-0" />,
+                    label: `Sessões (${draftBlocks.length})`
+                  },
+                  {
+                    value: 'appearance',
+                    testId: 'linkhub-pane-appearance',
+                    icon: <Palette className="w-4 h-4 shrink-0" />,
+                    label: (
+                      <>
+                        <span className="sm:hidden">Aparência</span>
+                        <span className="hidden sm:inline">Aparência (Cores & Fontes)</span>
+                      </>
+                    )
+                  }
+                ]}
+              />
 
               {editorPane === 'sections' ? (
                 <LinkHubBlocksEditor

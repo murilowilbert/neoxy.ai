@@ -353,9 +353,9 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       {userEmail}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <LanguageToggle />
-                    <ThemeToggle />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <LanguageToggle variant="ghost" className="!h-9 !w-9" />
+                    <ThemeToggle variant="ghost" className="!h-9 !w-9" />
                     <button
                       type="button"
                       onClick={() => {
@@ -363,9 +363,9 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                         onLogout();
                       }}
                       aria-label="Sair da conta"
-                      className="h-9 px-3 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5"
+                      className="h-9 px-3 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
+                      <LogOut className="w-4 h-4" />
                       <span>Sair</span>
                     </button>
                   </div>

@@ -808,7 +808,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
           <div className="relative w-full sm:w-72 lg:w-80">
-            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               inputMode="search"
@@ -822,10 +822,10 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
             type="button"
             onClick={openCreate}
             data-testid="clients-new-btn"
-            className="nx-btn-primary h-11 sm:h-10 px-4 text-xs w-full sm:w-auto justify-center shrink-0"
+            className="nx-btn-primary h-11 sm:h-10 pl-3.5 pr-[18px] text-xs leading-none w-full sm:w-auto justify-center shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            <span>Novo Cliente</span>
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Novo Cliente</span>
           </button>
         </div>
       </div>
@@ -1132,28 +1132,28 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       type="button"
                       data-testid="client-chip-data"
                       onClick={() => setModalSubTab('data')}
-                      className={`inline-flex items-center gap-1.5 h-9 pl-[10px] pr-3.5 rounded-full text-xs font-semibold border transition-all ${
+                      className={`inline-flex items-center gap-2 h-9 pl-[9px] pr-4 rounded-full text-xs font-semibold leading-none border transition-all ${
                         modalSubTab === 'data'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
                           : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                       }`}
                     >
-                      <User className="w-3.5 h-3.5 shrink-0" />
-                      <span>Dados</span>
+                      <User className="w-4 h-4 shrink-0" />
+                      <span className="leading-none">Dados</span>
                     </button>
 
                     <button
                       type="button"
                       data-testid="client-chip-history"
                       onClick={() => setModalSubTab('history')}
-                      className={`inline-flex items-center gap-2 h-9 pl-[10px] pr-[6px] rounded-full text-xs font-semibold border transition-all ${
+                      className={`inline-flex items-center gap-2 h-9 pl-[9px] pr-[6px] rounded-full text-xs font-semibold leading-none border transition-all ${
                         modalSubTab === 'history'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
                           : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                       }`}
                     >
-                      <History className="w-3.5 h-3.5 shrink-0" />
-                      <span>Histórico</span>
+                      <History className="w-4 h-4 shrink-0" />
+                      <span className="leading-none">Histórico</span>
                       <span
                         className={`inline-flex items-center justify-center h-[22px] min-w-[22px] px-1.5 rounded-full text-[10px] leading-none tabular-data ${
                           modalSubTab === 'history'
@@ -1172,7 +1172,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     {/* Barra de Pesquisa, Filtro e Mês do Histórico */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <div className="relative flex-1">
-                        <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={historySearch}
@@ -1188,7 +1188,6 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         onChange={(k) => setHistorySort(k as any)}
                         defaultLabel="Filtrar"
                         testId="client-history-sort-btn"
-                        buttonClassName="nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       />
 
                       <NeoMonthPickerButton
@@ -1242,10 +1241,10 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                                     {formatMoneyBrl(b.amount)}
                                   </span>
                                   <span
-                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold ${stMeta.pillClass}`}
+                                    className={`inline-flex items-center gap-1.5 h-6 pl-[7px] pr-2.5 rounded-full border text-[10.5px] font-semibold leading-none ${stMeta.pillClass}`}
                                   >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
-                                    {stMeta.label}
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${stMeta.dotClass}`} />
+                                    <span className="leading-none">{stMeta.label}</span>
                                   </span>
                                   {b.paused && (
                                     <span

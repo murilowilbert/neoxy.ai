@@ -313,18 +313,18 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
           <button
             type="button"
             onClick={() => openCreate('PERCENT')}
-            className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] transition-colors active:scale-[0.98]"
+            className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium leading-none text-[var(--nx-text)] transition-colors active:scale-[0.98]"
           >
-            <Percent className="w-3.5 h-3.5 text-[var(--nx-volt-ink)] shrink-0" />
-            <span className="truncate">Desconto %</span>
+            <Percent className="w-4 h-4 text-[var(--nx-volt-ink)] shrink-0" />
+            <span className="truncate leading-none">Desconto %</span>
           </button>
           <button
             type="button"
             onClick={() => openCreate('FIXED_PRICE')}
-            className="nx-btn-primary h-11 sm:h-10 px-4 text-xs active:scale-[0.98]"
+            className="nx-btn-primary h-11 sm:h-10 pl-3.5 pr-[18px] text-xs leading-none active:scale-[0.98]"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">Preço Fixo</span>
+            <span className="truncate leading-none">Preço Fixo</span>
           </button>
         </div>
       </div>

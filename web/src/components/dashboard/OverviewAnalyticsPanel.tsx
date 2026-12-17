@@ -383,9 +383,9 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <JellyRadio
                 ariaLabel="Estilo do gráfico"
+                variant="segmented"
+                className="h-9 shrink-0"
                 size="sm"
-                radius={9}
-                gap={4}
                 value={chartStyle}
                 onChange={(val) => setChartStyle(val as 'area' | 'bar')}
                 items={[
@@ -396,9 +396,9 @@ export const OverviewAnalyticsPanel: React.FC<OverviewAnalyticsPanelProps> = ({
 
               <JellyRadio
                 ariaLabel="Período do gráfico"
+                variant="segmented"
+                className="h-9 shrink-0"
                 size="sm"
-                radius={9}
-                gap={4}
                 value={chartRange}
                 onChange={(val) => setChartRange(val as 'today' | '7d')}
                 items={[

@@ -443,10 +443,10 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             </div>
 
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${conf.badgeClass}`}
+              className={`inline-flex items-center gap-1.5 h-7 pl-2 pr-3 rounded-full text-[11px] font-semibold leading-none border ${conf.badgeClass}`}
             >
               <ConfIcon className="w-3.5 h-3.5 shrink-0" />
-              {conf.label}
+              <span className="leading-none">{conf.label}</span>
             </span>
           </div>
 
@@ -564,7 +564,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           }`}
         >
           <span className={`w-2 h-2 rounded-full shrink-0 ${pill.dot}`} />
-          <span>{pill.label}</span>
+          <span className="leading-none">{pill.label}</span>
           <span
             className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
               active
@@ -590,7 +590,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
           <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
             <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-60">
-              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 inputMode="search"
@@ -612,30 +612,21 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
+              variant="segmented"
               className="h-10 shrink-0"
               size="sm"
-              radius={9}
-              gap={4}
               value={viewMode}
               onChange={(v) => setViewMode(v as 'calendar' | 'table')}
               items={[
                 {
                   value: 'calendar',
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      <CalendarDays className="w-3.5 h-3.5" />
-                      Calendário
-                    </span>
-                  )
+                  icon: <CalendarDays className="w-4 h-4 shrink-0" />,
+                  label: 'Calendário'
                 },
                 {
                   value: 'table',
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      <List className="w-3.5 h-3.5" />
-                      Tabela
-                    </span>
-                  )
+                  icon: <List className="w-4 h-4 shrink-0" />,
+                  label: 'Tabela'
                 }
               ]}
             />
@@ -643,11 +634,11 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             <button
               type="button"
               onClick={() => onCreateNew(selectedDayKey)}
-              className="nx-btn-primary h-10 px-4 text-xs whitespace-nowrap shrink-0"
+              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap shrink-0"
               data-testid="agenda-new-btn"
             >
-              <Plus className="w-4 h-4" />
-              <span>Novo Serviço</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="leading-none">Novo Serviço</span>
             </button>
           </div>
         </div>
@@ -1217,10 +1208,10 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                           <td className="py-3.5 px-4">
                             <div className="space-y-1">
                               <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${conf.badgeClass}`}
+                                className={`inline-flex items-center gap-1.5 h-7 pl-2 pr-3 rounded-full text-[11px] font-semibold leading-none border ${conf.badgeClass}`}
                               >
-                                <ConfIcon className="w-3 h-3" />
-                                {conf.label}
+                                <ConfIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="leading-none">{conf.label}</span>
                               </span>
                               {appt.confirmationReplyText && (
                                 <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[190px]">

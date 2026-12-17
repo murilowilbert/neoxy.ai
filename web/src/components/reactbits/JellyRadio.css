@@ -18,13 +18,21 @@
   left: 0;
   pointer-events: none;
   z-index: 1;
+  border-radius: var(--jr-radius, 10px);
+  will-change: transform, width;
+}
+
+.jelly-radio__indicator-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   background: var(--jr-active, var(--nx-volt-gradient));
   border: 1px solid rgba(9, 9, 11, 0.14);
-  border-radius: var(--jr-radius, 10px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
     0 4px 14px rgba(189, 254, 1, 0.30);
-  will-change: transform, width;
+  transform-origin: center;
+  will-change: transform;
 }
 
 :root.dark .jelly-radio {
@@ -85,7 +93,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+  line-height: 1;
   pointer-events: none;
 }
 
@@ -93,10 +102,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .jelly-radio__label {
   white-space: nowrap;
+  line-height: 1;
 }
 
 .jelly-radio.h-10 {
@@ -110,4 +121,127 @@
   padding: 0 12px;
   border-radius: 9px;
   font-size: 12.5px;
+}
+
+/* ─── Variante Segmented Control (sem padding externo, divisória 1px e animação jelly) ─── */
+.jelly-radio--segmented,
+.jelly-radio--segmented.h-9,
+.jelly-radio--segmented.h-10 {
+  display: inline-grid;
+  grid-template-columns: repeat(var(--jr-cols, 2), minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--nx-border-strong);
+  background: var(--nx-surface);
+  box-shadow: none;
+}
+
+.jelly-radio--segmented.jelly-radio--segmented-auto,
+.jelly-radio--segmented.jelly-radio--segmented-auto.h-9,
+.jelly-radio--segmented.jelly-radio--segmented-auto.h-10 {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.jelly-radio--segmented.h-9 {
+  height: 2.25rem;
+  border-radius: 10px;
+}
+
+.jelly-radio--segmented.h-10 {
+  height: 2.5rem;
+  border-radius: 12px;
+}
+
+:root.dark .jelly-radio--segmented,
+:root.dark .jelly-radio--segmented.h-9,
+:root.dark .jelly-radio--segmented.h-10 {
+  background: var(--nx-surface);
+  border-color: var(--nx-border-strong);
+  box-shadow: none;
+}
+
+.jelly-radio--segmented .jelly-radio__indicator {
+  border-radius: 0;
+}
+
+.jelly-radio--segmented .jelly-radio__indicator-fill {
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.jelly-radio--segmented .jelly-radio__chip,
+.jelly-radio--segmented.h-9 .jelly-radio__chip,
+.jelly-radio--segmented.h-10 .jelly-radio__chip {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 14px;
+  border: none;
+  border-radius: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.jelly-radio--segmented.h-9 .jelly-radio__chip {
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.jelly-radio--segmented.jelly-radio--segmented-auto .jelly-radio__chip,
+.jelly-radio--segmented.jelly-radio--segmented-auto.h-9 .jelly-radio__chip,
+.jelly-radio--segmented.jelly-radio--segmented-auto.h-10 .jelly-radio__chip {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.jelly-radio--segmented .jelly-radio__chip--icon-only,
+.jelly-radio--segmented.h-10 .jelly-radio__chip--icon-only {
+  min-width: 40px;
+  padding: 0 11px;
+}
+
+.jelly-radio--segmented .jelly-radio__chip + .jelly-radio__chip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--nx-border-strong);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.jelly-radio--segmented .jelly-radio__chip:hover:not([data-on='true']) {
+  color: var(--nx-text);
+  border-color: transparent;
+  background: rgba(10, 10, 11, 0.03);
+}
+
+:root.dark .jelly-radio--segmented .jelly-radio__chip:hover:not([data-on='true']) {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.jelly-radio--segmented .jelly-radio__chip[data-on='true'][data-indicator='false'] {
+  border: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.jelly-radio--segmented .jelly-radio__chip:focus-visible {
+  outline: 2px solid #D4FF00;
+  outline-offset: -2px;
+}
+
+.jelly-radio--segmented .jelly-radio__skin {
+  gap: 8px;
+}
+
+.jelly-radio--segmented .jelly-radio__skin--icon-label {
+  padding-right: 2px;
 }

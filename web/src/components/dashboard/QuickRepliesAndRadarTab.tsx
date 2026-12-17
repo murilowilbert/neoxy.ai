@@ -164,10 +164,10 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
         <button
           type="button"
           onClick={openNew}
-          className="nx-btn-primary h-11 sm:h-auto w-full sm:w-auto px-4 py-2 text-xs shrink-0 active:scale-[0.98]"
+          className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto pl-3.5 pr-[18px] text-xs leading-none shrink-0 active:scale-[0.98]"
         >
-          <Plus className="w-3.5 h-3.5" />
-          Novo Atalho / Gatilho
+          <Plus className="w-4 h-4 shrink-0" />
+          <span className="leading-none">Novo Atalho / Gatilho</span>
         </button>
       </div>
 

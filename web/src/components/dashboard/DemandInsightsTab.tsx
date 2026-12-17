@@ -169,9 +169,10 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
         {/* Controles de Pesquisa e Seletor de Período */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-4 border-t border-[var(--nx-border)]">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              inputMode="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
@@ -179,20 +180,21 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
                   ? 'Pesquisar por nome, categoria ou código SKU...'
                   : 'Pesquisar por nome do serviço ou categoria...'
               }
-              className="w-full pl-10 pr-3.5 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+              className="nx-search-input w-full"
             />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--nx-subtle)]">
-              <Calendar className="w-3.5 h-3.5" />
-              Período:
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-[var(--nx-subtle)]">
+              <Calendar className="w-4 h-4 shrink-0" />
+              <span>Período:</span>
             </span>
             <JellyRadio
               ariaLabel="Selecionar período de análise"
+              variant="segmented"
+              layout="auto"
+              className="h-10 shrink-0"
               size="sm"
-              radius={10}
-              gap={5}
               value={days}
               onChange={(val) => setDays(val)}
               items={PERIOD_OPTIONS.map((opt) => ({

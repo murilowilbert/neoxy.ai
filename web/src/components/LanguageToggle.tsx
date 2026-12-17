@@ -93,7 +93,10 @@ export const FlagCircleIcon: React.FC<{ lang: Language; size?: number }> = ({ la
   );
 };
 
-export const LanguageToggle: React.FC<{ className?: string }> = ({ className = '' }) => {
+export const LanguageToggle: React.FC<{
+  className?: string;
+  variant?: 'default' | 'ghost';
+}> = ({ className = '', variant = 'default' }) => {
   const { lang, setLang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
@@ -107,9 +110,14 @@ export const LanguageToggle: React.FC<{ className?: string }> = ({ className = '
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const popW = 168;
-    const rawLeft = rect.right - popW;
+    const popH = 148;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < popH + 16 && rect.top > popH + 16;
+    const rawLeft = rect.left + popW <= window.innerWidth - 12 ? rect.left : rect.right - popW;
     const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rawLeft));
-    const top = Math.min(window.innerHeight - 156, rect.bottom + 8);
+    const top = openUp
+      ? Math.max(12, rect.top - popH - 8)
+      : Math.min(window.innerHeight - popH - 12, rect.bottom + 8);
     setPos({ top, left });
   };
 
@@ -145,21 +153,32 @@ export const LanguageToggle: React.FC<{ className?: string }> = ({ className = '
 
   const tooltipLabel = `${TOOLTIP_PREFIX[lang]}: ${active.label}`;
 
+  const btnBaseClass =
+    variant === 'ghost'
+      ? `h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center shrink-0 ${
+          open ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]' : ''
+        }`
+      : `h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
+          open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
+        }`;
+
   return (
     <>
       <button
         ref={btnRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
-          open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
-        } ${className}`}
+        className={`group ${btnBaseClass} ${className}`}
         aria-label={tooltipLabel}
         aria-expanded={open}
         aria-haspopup="listbox"
         title={tooltipLabel}
       >
-        <span className="rounded-full ring-1 ring-black/10 dark:ring-white/15 overflow-hidden flex items-center justify-center">
+        <span
+          className={`rounded-full ring-1 ring-black/10 dark:ring-white/15 overflow-hidden flex items-center justify-center transition-opacity ${
+            variant === 'ghost' ? 'opacity-85 group-hover:opacity-100' : ''
+          }`}
+        >
           <FlagCircleIcon lang={lang} size={18} />
         </span>
       </button>

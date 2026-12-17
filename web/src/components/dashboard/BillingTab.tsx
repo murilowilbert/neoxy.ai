@@ -1057,7 +1057,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           {/* Barra Global Compacta (linha única no desktop, CTA primário ancorado à direita) */}
           <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
             <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-56">
-              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 inputMode="search"
@@ -1090,14 +1090,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               disabled={exportingPdf}
               onClick={handleExportPdf}
               data-testid="billing-export-btn"
-              className="h-10 px-3 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               {exportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
-                <FileDown className="w-3.5 h-3.5" />
+                <FileDown className="w-4 h-4 shrink-0" />
               )}
-              <span>Exportar</span>
+              <span className="leading-none">Exportar</span>
             </button>
 
             {/* CTA Primário (+) */}
@@ -1106,10 +1106,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               onClick={openCreateModal}
               data-testid="billing-add-btn"
               title="Nova cobrança ou subir Nota Fiscal / Boleto"
-              className="nx-btn-primary h-10 px-4 text-xs whitespace-nowrap shrink-0"
+              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span>Nova</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="leading-none">Nova</span>
             </button>
           </div>
         </div>
@@ -1133,7 +1133,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
-                <span>{tab.label}</span>
+                <span className="leading-none">{tab.label}</span>
                 <span
                   className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
                     active
@@ -1204,10 +1204,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         top: pos.top
                       });
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold shrink-0 active:scale-95 transition-transform ${stMeta.pillClass}`}
+                    className={`inline-flex items-center gap-2 h-7 pl-[9px] pr-3 rounded-full border text-[11px] font-semibold leading-none shrink-0 active:scale-95 transition-transform ${stMeta.pillClass}`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
-                    <span>{stMeta.label}</span>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${stMeta.dotClass}`} />
+                    <span className="leading-none">{stMeta.label}</span>
                   </button>
                 </div>
 
@@ -1266,7 +1266,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
                     aria-label="Baixar arquivos"
                   >
-                    <Download className="w-4 h-4" strokeWidth={2.2} />
+                    <Download className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
@@ -1396,11 +1396,11 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                               top: pos.top
                             });
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11.5px] font-semibold transition-all hover:brightness-95 active:scale-95 ${stMeta.pillClass}`}
+                          className={`inline-flex items-center gap-2 h-7 pl-[9px] pr-3 rounded-full border text-[11.5px] font-semibold leading-none transition-all hover:brightness-95 active:scale-95 ${stMeta.pillClass}`}
                           title="Clique para alterar o status"
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
-                          <span>{stMeta.label}</span>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${stMeta.dotClass}`} />
+                          <span className="leading-none">{stMeta.label}</span>
                         </button>
                       </td>
 
@@ -1506,7 +1506,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                             aria-label="Baixar Nota Fiscal ou Boleto"
                             className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] inline-flex items-center justify-center transition-colors"
                           >
-                            <Download className="w-4 h-4" strokeWidth={2.2} />
+                            <Download className="w-4 h-4" />
                           </button>
 
                           <button

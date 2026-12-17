@@ -47,6 +47,7 @@ interface GlobalSearchPopoverProps {
   quickReplies: any[];
   onSelectResult: (item: SearchableItem) => void;
   className?: string;
+  variant?: 'default' | 'ghost';
 }
 
 function normalizeStr(v: string): string {
@@ -65,7 +66,8 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
   contacts,
   quickReplies,
   onSelectResult,
-  className = ''
+  className = '',
+  variant = 'default'
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -518,8 +520,14 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
         type="button"
         data-testid="sidebar-global-search-btn"
         onClick={() => setOpen((o) => !o)}
-        className={`h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
-          open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
+        className={`${
+          variant === 'ghost'
+            ? `h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center shrink-0 ${
+                open ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]' : ''
+              }`
+            : `h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
+                open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
+              }`
         } ${className}`}
         aria-label="Pesquisar funções e itens no painel (Ctrl+K)"
         aria-expanded={open}
@@ -577,7 +585,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
                   </div>
 
                   {/* Campo de busca amplo (16px evita zoom automático no iOS Safari) */}
-                  <div className="flex items-center gap-2.5 px-3.5 h-12 rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] focus-within:border-[var(--nx-primary)] focus-within:ring-2 focus-within:ring-[var(--nx-primary-ring)] transition-all">
+                  <div className="flex items-center gap-2.5 px-3.5 h-12 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] focus-within:border-[var(--nx-primary)] focus-within:ring-2 focus-within:ring-[var(--nx-primary-ring)] transition-all">
                     <Search className="w-4 h-4 text-[var(--nx-subtle)] shrink-0" />
                     <input
                       ref={inputRef}

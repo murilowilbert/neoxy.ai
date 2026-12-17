@@ -636,24 +636,25 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
             {isLive && (
               <span
                 data-testid="inbox-live-badge"
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300"
+                className="inline-flex items-center gap-1.5 h-6 pl-[7px] pr-2.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10.5px] font-bold leading-none text-emerald-700 dark:text-emerald-300"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Ao vivo
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span className="leading-none">Ao vivo</span>
               </span>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-          <div className="relative flex-1 sm:flex-none">
-            <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative flex-1 sm:flex-none sm:w-56">
+            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              inputMode="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar nome ou número..."
-              className="pl-8 pr-3 py-2 sm:py-1.5 w-full sm:w-52 rounded-xl sm:rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-sm sm:text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+              className="nx-search-input w-full"
             />
           </div>
 
@@ -661,17 +662,17 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
             <button
               type="button"
               onClick={toggleAll}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+              className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 pl-3 pr-3.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium leading-none text-[var(--nx-text)] transition-colors whitespace-nowrap shrink-0"
             >
               {allCollapsed ? (
                 <>
-                  <Maximize2 className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                  Expandir todas
+                  <Maximize2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
+                  <span className="leading-none">Expandir todas</span>
                 </>
               ) : (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                  Minimizar todas
+                  <Minimize2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
+                  <span className="leading-none">Minimizar todas</span>
                 </>
               )}
             </button>

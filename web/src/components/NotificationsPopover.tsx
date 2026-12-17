@@ -37,6 +37,7 @@ interface NotificationsPopoverProps {
   onNavigateTab: (tab: string) => void;
   onToast?: (msg: string) => void;
   className?: string;
+  variant?: 'default' | 'ghost';
 }
 
 const CATEGORY_META: Record<
@@ -99,7 +100,8 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
   tenants,
   onNavigateTab,
   onToast,
-  className = ''
+  className = '',
+  variant = 'default'
 }) => {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -292,8 +294,14 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
         type="button"
         data-testid="sidebar-notifications-btn"
         onClick={() => setOpen((o) => !o)}
-        className={`relative h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
-          open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
+        className={`relative ${
+          variant === 'ghost'
+            ? `h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center shrink-0 ${
+                open ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]' : ''
+              }`
+            : `h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all flex items-center justify-center shrink-0 ${
+                open ? 'border-[var(--nx-volt)] shadow-[0_0_0_3px_var(--nx-primary-ring)]' : ''
+              }`
         } ${className}`}
         aria-label={unreadCount > 0 ? `Notificações (${unreadCount} não lidas)` : 'Notificações'}
         aria-expanded={open}
@@ -304,7 +312,9 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
         {unreadCount > 0 && (
           <span
             data-testid="notifications-unread-dot"
-            className="nx-notif-dot absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-rose-500"
+            className={`nx-notif-dot absolute rounded-full bg-rose-500 ${
+              variant === 'ghost' ? 'top-1.5 right-1.5 w-2 h-2' : 'top-1 right-1 w-2.5 h-2.5'
+            }`}
           />
         )}
       </button>

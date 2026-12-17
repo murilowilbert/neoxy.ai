@@ -547,10 +547,10 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
             type="button"
             onClick={handleAddLocation}
             data-testid="btn-add-location"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] transition-colors shrink-0 self-start sm:self-center"
+            className="inline-flex items-center justify-center gap-2 h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-semibold leading-none text-[var(--nx-text)] transition-colors shrink-0 self-start sm:self-center whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Adicionar unidade
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Adicionar unidade</span>
           </button>
         </div>
 
@@ -558,19 +558,20 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
         <div className="flex items-center gap-2 flex-wrap pb-3 border-b border-[var(--nx-border)]">
           <JellyRadio
             ariaLabel="Selecionar unidade comercial"
+            variant="segmented"
+            layout="auto"
+            className="h-10 shrink-0"
             size="sm"
-            radius={10}
-            gap={6}
             value={activeLocation?.id || locations[0]?.id}
             onChange={(val) => setSelectedLocId(val)}
             items={locations.map((loc, idx) => ({
               value: loc.id,
-              icon: <MapPin className="w-3.5 h-3.5 shrink-0" />,
+              icon: <MapPin className="w-4 h-4 shrink-0" />,
               label: (
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 leading-none">
                   <span>{loc.name || (idx === 0 ? 'Matriz' : `Filial ${idx + 1}`)}</span>
                   {loc.isPrimary && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-black/15 dark:bg-black/25">
+                    <span className="inline-flex items-center h-4 px-1.5 rounded-full text-[9px] font-bold leading-none uppercase bg-black/15 dark:bg-black/25">
                       Principal
                     </span>
                   )}

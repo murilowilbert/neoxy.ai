@@ -190,7 +190,7 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
       </div>
 
       <div className="px-4 py-3 border-b border-[var(--nx-border)] shrink-0">
-        <div className="flex items-center gap-2 h-11 sm:h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] focus-within:border-[var(--nx-primary)]">
+        <div className="flex items-center gap-2 h-11 sm:h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] focus-within:border-[var(--nx-primary)]">
           <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--nx-subtle)] shrink-0" />
           <input
             ref={inputRef}

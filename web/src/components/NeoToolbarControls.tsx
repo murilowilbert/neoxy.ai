@@ -115,7 +115,7 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
   defaultLabel = 'Filtrar',
   resetKey,
   testId,
-  buttonClassName = 'nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0',
+  buttonClassName = 'nx-btn-sort h-10 pl-3 pr-2.5 text-xs inline-flex items-center gap-2 leading-none whitespace-nowrap shrink-0',
   dropdownWidth = 220,
   align = 'left'
 }) => {
@@ -176,10 +176,10 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
         className={`${buttonClassName} ${showOptionState ? 'nx-btn-sort--active' : ''}`}
       >
         <TriggerIcon
-          className={`w-3.5 h-3.5 shrink-0 ${showOptionState ? 'text-[var(--nx-primary)]' : ''}`}
+          className={`w-4 h-4 shrink-0 ${showOptionState ? 'text-[var(--nx-primary)]' : ''}`}
         />
-        <span className="truncate">{triggerLabel}</span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
+        <span className="truncate leading-none">{triggerLabel}</span>
+        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0 -ml-0.5" />
       </button>
 
       {open &&
@@ -212,10 +212,10 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
                   }`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{opt.label}</span>
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate leading-none">{opt.label}</span>
                   </span>
-                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  {isActive && <Check className="w-4 h-4 shrink-0" />}
                 </button>
               );
             })}
@@ -239,7 +239,7 @@ export const NeoMonthPickerButton: React.FC<NeoMonthPickerButtonProps> = ({
   onChange,
   allLabel = 'Todos',
   testId,
-  buttonClassName = 'nx-btn-sort h-10 px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0'
+  buttonClassName = 'nx-btn-sort h-10 pl-3 pr-2.5 text-xs inline-flex items-center gap-2 leading-none whitespace-nowrap shrink-0'
 }) => {
   const currentYear = useMemo(() => Number(getTodayIsoBrt().slice(0, 4)) || new Date().getFullYear(), []);
   const [open, setOpen] = useState(false);
@@ -293,9 +293,9 @@ export const NeoMonthPickerButton: React.FC<NeoMonthPickerButtonProps> = ({
         }}
         className={buttonClassName}
       >
-        <Calendar className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0" />
-        <span className="truncate">{displayLabel}</span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
+        <Calendar className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
+        <span className="truncate leading-none">{displayLabel}</span>
+        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0 -ml-0.5" />
       </button>
 
       {open &&

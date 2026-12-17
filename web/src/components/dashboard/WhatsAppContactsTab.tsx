@@ -385,7 +385,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1">
           <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
-            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               inputMode="search"
@@ -399,9 +399,10 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
           <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
             <JellyRadio
               ariaLabel="Filtrar contatos por status da IA"
+              variant="segmented"
+              layout="auto"
+              className="h-10 shrink-0"
               size="sm"
-              radius={10}
-              gap={5}
               value={filter}
               onChange={(val) => setFilter(val as 'all' | 'allowed' | 'blocked' | 'agenda')}
               items={[
@@ -419,26 +420,26 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
             type="button"
             onClick={handleSync}
             disabled={syncing}
-            className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors active:scale-[0.98]"
+            className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium leading-none text-[var(--nx-text)] transition-colors active:scale-[0.98]"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>Sincronizar</span>
+            <RefreshCw className={`w-4 h-4 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
+            <span className="leading-none">Sincronizar</span>
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors active:scale-[0.98]"
+            className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium leading-none text-[var(--nx-text)] transition-colors active:scale-[0.98]"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
+            <Download className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Exportar CSV</span>
           </button>
           <button
             type="button"
             onClick={openNewContact}
-            className="nx-btn-primary col-span-2 sm:col-span-1 h-11 sm:h-10 px-4 text-xs w-full sm:w-auto active:scale-[0.98]"
+            className="nx-btn-primary col-span-2 sm:col-span-1 h-11 sm:h-10 pl-3.5 pr-[18px] text-xs leading-none w-full sm:w-auto active:scale-[0.98]"
           >
-            <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-            <span>Novo Contato</span>
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Novo Contato</span>
           </button>
         </div>
       </div>
@@ -813,7 +814,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                       value={pickerSearch}
                       onChange={(e) => setPickerSearch(e.target.value)}
                       placeholder="Pesquisar contato pelo nome ou usuário do WhatsApp..."
-                      className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
                     />
                   </div>
 

@@ -2030,9 +2030,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       return 0;
     });
 
-  const serviceCategories = Array.from(new Set(services.map((s) => s.category || 'Serviços')));
-  const catalogCategories = Array.from(new Set(catalog.map((c) => c.category || 'Geral')));
-
   // Totais da Equipe & Comissões
   const totalTeamRevenue = professionals.reduce((acc, p) => acc + Number(p.totalRevenue || 0), 0);
   const totalTeamCommission = professionals.reduce((acc, p) => acc + Number(p.totalCommission || 0), 0);
@@ -2079,7 +2076,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       hasFilters && hasSecondary ? 'grid-cols-3' : hasFilters || hasSecondary ? 'grid-cols-2' : 'grid-cols-1';
 
     return (
-      <>
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
         {/* VERSÃO MOBILE (< md): 3 linhas simétricas de ponta a ponta (zero espaço vazio) */}
         <div className="md:hidden w-full space-y-3" data-testid="mobile-section-toolbar">
           {/* Linha 1: Título à esquerda + CTA Principal NEO Volt à direita */}
@@ -2094,10 +2091,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={options.onPrimaryClick}
-              className="nx-btn-primary h-11 px-4 text-xs shrink-0 active:scale-[0.98]"
+              className="nx-btn-primary h-11 pl-3.5 pr-[18px] text-xs leading-none shrink-0 active:scale-[0.98]"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>{options.primaryButtonLabel}</span>
+              <span className="leading-none">{options.primaryButtonLabel}</span>
             </button>
           </div>
 
@@ -2134,12 +2131,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => setFilterOpen(true)}
                 data-testid="mobile-toolbar-filter-btn"
-                className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98] ${
+                className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-3 text-xs font-semibold leading-none active:scale-[0.98] ${
                   filterBy !== 'all' ? 'nx-btn-sort--active' : ''
                 }`}
               >
-                <Filter className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
+                <Filter className="w-4 h-4 shrink-0" />
+                <span className="truncate leading-none">
                   {filterBy === 'all' ? 'Filtrar' : activeFilterLabel}
                 </span>
               </button>
@@ -2149,12 +2146,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               type="button"
               onClick={() => setSortOpen(true)}
               data-testid="mobile-toolbar-sort-btn"
-              className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98] ${
+              className={`nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-3 text-xs font-semibold leading-none active:scale-[0.98] ${
                 sortBy !== 'recent' ? 'nx-btn-sort--active' : ''
               }`}
             >
-              <ActiveMobileSortIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{mobileSortShort[sortBy] || 'Filtrar'}</span>
+              <ActiveMobileSortIcon className="w-4 h-4 shrink-0" />
+              <span className="truncate leading-none">{mobileSortShort[sortBy] || 'Filtrar'}</span>
             </button>
 
             {hasSecondary && (
@@ -2162,10 +2159,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => setStockActionsSheetOpen(true)}
                 data-testid="mobile-toolbar-actions-btn"
-                className="nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-2.5 text-xs font-semibold active:scale-[0.98]"
+                className="nx-btn-sort !h-11 !w-full !justify-center !rounded-xl !px-3 text-xs font-semibold leading-none active:scale-[0.98]"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Estoque</span>
+                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                <span className="truncate leading-none">Estoque</span>
               </button>
             )}
           </div>
@@ -2411,10 +2408,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     key={act.id}
                     type="button"
                     onClick={act.onClick}
-                    className="nx-btn-sort"
+                    className="nx-btn-sort !pl-3 !pr-3.5"
                   >
                     {act.icon}
-                    {act.label}
+                    <span className="leading-none">{act.label}</span>
                   </button>
                 ))}
                 <div className="h-6 w-px bg-[var(--nx-border)] mx-0.5" />
@@ -2424,20 +2421,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div className="nx-sort-wrapper" ref={searchWrapRef}>
               <button
                 type="button"
-                className={`nx-btn-sort ${searchQuery ? 'nx-btn-sort--active' : ''}`}
+                className={`nx-btn-sort ${
+                  searchQuery ? 'nx-btn-sort--active !pl-3 !pr-3.5' : '!w-10 !px-0 justify-center'
+                }`}
                 onClick={() => {
                   setSearchExpanded((o) => !o);
                   if (!searchExpanded) setTimeout(() => searchInputRef.current?.focus(), 50);
                 }}
                 aria-label="Pesquisar"
               >
-                <Search className="w-4 h-4" />
-                {searchQuery ? <span className="max-w-[110px] truncate">{searchQuery}</span> : null}
+                <Search className="w-4 h-4 shrink-0" />
+                {searchQuery ? <span className="max-w-[110px] truncate leading-none">{searchQuery}</span> : null}
               </button>
 
               {searchExpanded && (
                 <div className="nx-sort-dropdown" style={{ minWidth: '290px', padding: '8px' }}>
-                  <div className="flex items-center gap-2 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)]">
+                  <div className="flex items-center gap-2 h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]">
                     <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] shrink-0" />
                     <input
                       ref={searchInputRef}
@@ -2469,21 +2468,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {filterBy === 'all' ? (
                   <button
                     type="button"
-                    className="nx-btn-sort"
+                    className="nx-btn-sort !pl-3 !pr-3.5"
                     onClick={() => setFilterOpen((o) => !o)}
                   >
-                    <Filter className="w-3.5 h-3.5" />
-                    Filtrar
+                    <Filter className="w-4 h-4 shrink-0" />
+                    <span className="leading-none">Filtrar</span>
                   </button>
                 ) : (
                   <div className="nx-filter-active-group">
                     <button
                       type="button"
-                      className="nx-btn-sort nx-btn-sort--active"
+                      className="nx-btn-sort nx-btn-sort--active !pl-3 !pr-3.5"
                       onClick={() => setFilterOpen((o) => !o)}
                     >
-                      <Filter className="w-3.5 h-3.5" />
-                      {activeFilterLabel}
+                      <Filter className="w-4 h-4 shrink-0" />
+                      <span className="leading-none">{activeFilterLabel}</span>
                     </button>
                     <button
                       type="button"
@@ -2537,20 +2536,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               defaultLabel="Filtrar"
               resetKey={activeTab}
               testId="desktop-toolbar-sort-btn"
-              buttonClassName="nx-btn-sort"
             />
 
             <button
               type="button"
               onClick={options.onPrimaryClick}
-              className="nx-btn-primary h-10 px-4 text-xs"
+              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none"
             >
-              <Plus className="w-4 h-4" />
-              {options.primaryButtonLabel}
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="leading-none">{options.primaryButtonLabel}</span>
             </button>
           </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -2618,7 +2616,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           ) : (
             <>
               <div className="p-3 border-b border-[var(--nx-border)]">
-                <div className="flex items-center gap-2 h-8 px-2.5 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-bg)]">
+                <div className="flex items-center gap-2 h-8 px-2.5 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]">
                   <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)]" />
                   <input
                     type="text"
@@ -2765,8 +2763,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <NeoxyLogo variant="lockup" height={17} />
         </button>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <GlobalSearchPopover
+            variant="ghost"
             enabledModules={enabledModules}
             isSuperAdmin={user?.role === 'SUPER_ADMIN'}
             catalog={catalog}
@@ -2782,6 +2781,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             }}
           />
           <NotificationsPopover
+            variant="ghost"
             isSuperAdmin={user?.role === 'SUPER_ADMIN'}
             selectedTenantSlug={selectedTenant?.slug}
             tenants={tenants}
@@ -2794,7 +2794,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               setTimeout(() => setToast(null), 3500);
             }}
           />
-          <ThemeToggle />
+          <ThemeToggle variant="ghost" />
         </div>
       </header>
 
@@ -2811,50 +2811,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         >
           <div
             className={`${
-              sidebarCollapsed ? 'flex flex-col items-center gap-2.5' : 'space-y-3'
+              sidebarCollapsed
+                ? 'flex flex-col items-center gap-2'
+                : 'flex items-center justify-between gap-2'
             } mb-4 pb-3.5 border-b border-[var(--nx-border)]`}
           >
-            {/* Linha 1: Logo NEO (sem texto "Operação") + Minimizar sidebar */}
+            {/* Logo NEO */}
             <div
-              className={`flex items-center ${
-                sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
-              }`}
+              className="flex items-center cursor-pointer shrink-0"
+              onClick={() => selectTab('overview')}
+              data-tooltip={sidebarCollapsed ? 'NEO — Resumo' : undefined}
+              data-tooltip-placement="right"
             >
-              <div
-                className="flex items-center cursor-pointer"
-                onClick={() => selectTab('overview')}
-                data-tooltip={sidebarCollapsed ? 'NEO — Resumo' : undefined}
-                data-tooltip-placement="right"
-              >
-                {sidebarCollapsed ? (
-                  <div className="w-9 h-9 rounded-xl nx-volt-badge flex items-center justify-center shadow-sm shrink-0">
-                    <NeoxyLogo variant="cube" height={20} tone="black" />
-                  </div>
-                ) : (
-                  <NeoxyLogo variant="lockup" height={16} />
-                )}
-              </div>
-
-              {!sidebarCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => setSidebarCollapsed(true)}
-                  className="hidden md:flex h-8 w-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center shrink-0"
-                  title="Minimizar menu lateral"
-                  aria-label="Minimizar menu lateral"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
+              {sidebarCollapsed ? (
+                <div className="w-9 h-9 rounded-xl nx-volt-badge flex items-center justify-center shadow-sm shrink-0">
+                  <NeoxyLogo variant="cube" height={20} tone="black" />
+                </div>
+              ) : (
+                <NeoxyLogo variant="lockup" height={16} />
               )}
             </div>
 
-            {/* Linha 2: Barra de utilidades compacta — Lupa, Sino, Idioma e Tema */}
+            {/* 3 botões ghost quadrados arredondados (h-8 w-8 rounded-lg): Pesquisar, Sino e Recolher/Expandir sidebar */}
             <div
               className={`flex items-center ${
-                sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-1.5'
+                sidebarCollapsed ? 'flex-col gap-1' : 'gap-0.5 shrink-0'
               }`}
             >
               <GlobalSearchPopover
+                variant="ghost"
                 enabledModules={enabledModules}
                 isSuperAdmin={user?.role === 'SUPER_ADMIN'}
                 catalog={catalog}
@@ -2870,6 +2855,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 }}
               />
               <NotificationsPopover
+                variant="ghost"
                 isSuperAdmin={user?.role === 'SUPER_ADMIN'}
                 selectedTenantSlug={selectedTenant?.slug}
                 tenants={tenants}
@@ -2881,18 +2867,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   setTimeout(() => setToast(null), 3500);
                 }}
               />
-              <LanguageToggle />
-              <ThemeToggle />
-              {sidebarCollapsed && (
+              {sidebarCollapsed ? (
                 <button
                   type="button"
                   onClick={() => setSidebarCollapsed(false)}
-                  className="hidden md:flex h-9 w-9 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)]/80 text-[var(--nx-text)] hover:border-[var(--nx-volt)] hover:shadow-[0_0_0_3px_var(--nx-primary-ring)] transition-all items-center justify-center shrink-0"
+                  className="hidden md:flex h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors items-center justify-center shrink-0"
                   data-tooltip="Expandir menu lateral"
                   data-tooltip-placement="right"
                   aria-label="Expandir menu lateral"
                 >
                   <PanelLeftOpen className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(true)}
+                  className="hidden md:flex h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors items-center justify-center shrink-0"
+                  title="Recolher menu lateral"
+                  aria-label="Recolher menu lateral"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -3641,20 +3635,48 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="text-[11px] text-[var(--nx-subtle)] truncate tabular-data">{user.email}</div>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setToken(null);
-              onLogout();
-            }}
-            data-tooltip={sidebarCollapsed ? 'Sair' : undefined}
-            data-tooltip-placement="right"
-            aria-label="Sair"
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+          <div
+            className={`flex items-center ${
+              sidebarCollapsed ? 'flex-col gap-1.5' : 'gap-1.5'
+            }`}
           >
-            <LogOut className="w-3.5 h-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>Sair</span>}
-          </button>
+            {sidebarCollapsed ? (
+              <>
+                <LanguageToggle variant="ghost" />
+                <ThemeToggle variant="ghost" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToken(null);
+                    onLogout();
+                  }}
+                  data-tooltip="Sair"
+                  data-tooltip-placement="right"
+                  aria-label="Sair"
+                  className="h-8 w-8 flex items-center justify-center rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors shrink-0"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToken(null);
+                    onLogout();
+                  }}
+                  aria-label="Sair"
+                  className="flex-1 h-9 flex items-center justify-center gap-2 px-3 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Sair</span>
+                </button>
+                <LanguageToggle variant="ghost" className="!h-9 !w-9" />
+                <ThemeToggle variant="ghost" className="!h-9 !w-9" />
+              </>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -4224,11 +4246,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               viewToggle: (
                 <JellyRadio
                   ariaLabel="Modo de visualização de serviços"
+                  variant="segmented"
+                  className="h-10 shrink-0"
                   value={serviceViewMode}
                   onChange={(val) => setServiceViewMode(val as 'list' | 'grid' | 'compact')}
                   size="sm"
-                  gap={5}
-                  radius={9}
                   chipColor="transparent"
                   activeColor="var(--nx-volt-gradient)"
                   textColor="var(--nx-muted)"
@@ -4236,19 +4258,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   items={[
                     {
                       value: 'list',
-                      icon: <List className="w-4 h-4" />,
+                      icon: <List className="w-4 h-4 shrink-0" />,
                       title: 'Linhas',
                       ariaLabel: 'Visualizar em linhas'
                     },
                     {
                       value: 'grid',
-                      icon: <LayoutGrid className="w-4 h-4" />,
+                      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
                       title: 'Grade padrão',
                       ariaLabel: 'Visualizar em grade padrão'
                     },
                     {
                       value: 'compact',
-                      icon: <Grid3X3 className="w-4 h-4" />,
+                      icon: <Grid3X3 className="w-4 h-4 shrink-0" />,
                       title: sidebarCollapsed ? 'Grade compacta (6 por linha)' : 'Grade compacta (5 por linha)',
                       ariaLabel: 'Visualizar em grade compacta'
                     }
@@ -4256,7 +4278,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 />
               ),
               searchPlaceholder: 'Buscar serviço, categoria, SKU...',
-              filterOptions: serviceCategories.map((c) => ({ key: c, label: c })),
               primaryButtonLabel: 'Novo Serviço',
               onPrimaryClick: openCreateService
             })}
@@ -4665,10 +4686,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={openCreateProf}
-                className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto px-4 text-xs"
+                className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto pl-3.5 pr-[18px] text-xs leading-none"
               >
-                <Plus className="w-4 h-4" />
-                Novo Profissional / Recurso
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="leading-none">Novo Profissional / Recurso</span>
               </button>
             </div>
 
@@ -4696,7 +4717,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 >
                   <div className="p-5">
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]">
+                      <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold leading-none bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]">
                         {prof.role}
                       </span>
                     </div>
@@ -4792,10 +4813,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => openCreateAppt()}
-                className="nx-btn-primary h-11 sm:h-[38px] w-full sm:w-auto px-4 text-xs"
+                className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto pl-3.5 pr-[18px] text-xs leading-none"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Novo Agendamento
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="leading-none">Novo Agendamento</span>
               </button>
             </div>
 
@@ -4980,11 +5001,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               viewToggle: (
                 <JellyRadio
                   ariaLabel="Modo de visualização do catálogo"
+                  variant="segmented"
+                  className="h-10 shrink-0"
                   value={catalogViewMode}
                   onChange={(val) => setCatalogViewMode(val as 'list' | 'grid' | 'compact')}
                   size="sm"
-                  gap={5}
-                  radius={9}
                   chipColor="transparent"
                   activeColor="var(--nx-volt-gradient)"
                   textColor="var(--nx-muted)"
@@ -4992,19 +5013,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   items={[
                     {
                       value: 'list',
-                      icon: <List className="w-4 h-4" />,
+                      icon: <List className="w-4 h-4 shrink-0" />,
                       title: 'Linhas',
                       ariaLabel: 'Visualizar em linhas'
                     },
                     {
                       value: 'grid',
-                      icon: <LayoutGrid className="w-4 h-4" />,
+                      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
                       title: sidebarCollapsed ? 'Grade padrão (4 por linha)' : 'Grade padrão (3 por linha)',
                       ariaLabel: 'Visualizar em grade padrão'
                     },
                     {
                       value: 'compact',
-                      icon: <Grid3X3 className="w-4 h-4" />,
+                      icon: <Grid3X3 className="w-4 h-4 shrink-0" />,
                       title: sidebarCollapsed ? 'Grade compacta (6 por linha)' : 'Grade compacta (5 por linha)',
                       ariaLabel: 'Visualizar em grade compacta'
                     }
@@ -5012,7 +5033,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 />
               ),
               searchPlaceholder: 'Buscar SKU, EAN, produto, marca...',
-              filterOptions: catalogCategories.map((c) => ({ key: c, label: c })),
               primaryButtonLabel: 'Novo Produto',
               onPrimaryClick: openCreateCatalog,
               secondaryActions: [
