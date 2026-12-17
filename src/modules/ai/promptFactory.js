@@ -247,7 +247,7 @@ ${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Na
         : reviewMode === 'both'
         ? 'a avaliação no Google Meu Negócio + enquete rápida'
         : 'uma enquete rápida de satisfação no WhatsApp'
-    }.\n` : ''}${sentimentEnabled ? `- Termômetro de Sentimento (OBRIGATÓRIO EM TODA RESPOSTA): Sempre termine com UMA tag invisível indicando o humor atual do cliente: [SENTIMENT:POSITIVE], [SENTIMENT:NEUTRAL], [SENTIMENT:FRUSTRATED] ou [SENTIMENT:URGENT]. Se o cliente estiver irritado, reclamando de atraso/defeito ou pedindo cancelamento, use [SENTIMENT:FRUSTRATED], responda com empatia imediata e adicione [HANDOFF]. Em emergências operacionais onde a equipe ainda precisa do endereço/dados do local, use [SENTIMENT:URGENT] e só adicione [HANDOFF] após coletar o endereço.\n` : ''}`;
+    }.\n` : ''}${sentimentEnabled ? `- Termômetro de Sentimento (OBRIGATÓRIO EM TODA RESPOSTA): Sempre termine com UMA tag invisível indicando o humor atual do cliente: [SENTIMENT:POSITIVE], [SENTIMENT:NEUTRAL], [SENTIMENT:FRUSTRATED] ou [SENTIMENT:URGENT]. Se o cliente estiver irritado ou reclamando de atraso/defeito, use [SENTIMENT:FRUSTRATED], responda com empatia imediata e adicione [HANDOFF]. Se o cliente estiver apenas cancelando ou remarcando um agendamento com educação, use [SENTIMENT:NEUTRAL] e execute a ação de agenda sem precisar travar a conversa em [HANDOFF]. Em emergências operacionais onde a equipe ainda precisa do endereço/dados do local, use [SENTIMENT:URGENT] e só adicione [HANDOFF] após coletar o endereço.\n` : ''}`;
 
     const AMENITY_LABELS = {
       ownParking: 'Possui estacionamento próprio',
@@ -337,9 +337,10 @@ ${catalogMediaEnabled ? '- FOTOS DO CATÁLOGO: Sempre que recomendar um produto 
 
 ${whatsappToolsSection}
 # FECHAMENTO, SILÊNCIO E HANDOFF
-- Tag [HANDOFF]: Utilize no FINAL da mensagem quando a conversa precisar de intervenção humana (ex: separação de mercadoria, confirmação de agendamento complexo, análise de documento, desconto, cliente irritado/urgente ou solicitação explícita de atendente).
+- Inteligência Adaptativa: Conduza a conversa com elasticidade. Se o cliente mandar saudação ("bom dia", "boa tarde", "oi", "olá"), SEMPRE responda com simpatia e pergunte como pode ajudar. Se ele mudou de ideia (ex: confirmou um serviço e depois pediu para cancelar ou remarcar), ou perguntou sobre agendamentos ou cobranças/boletos, use os dados reais e as tags de ação da sessão para resolver de forma útil e natural.
+- Tag [HANDOFF]: Utilize no FINAL da mensagem somente quando a conversa realmente precisar de intervenção humana (ex: separação de mercadoria, orçamento personalizado fora do catálogo, análise de documento complexo, desconto, cliente irritado/urgente ou solicitação explícita de atendente).
 - Tag [MISSED_DEMAND:Nome do item]: Utilize no FINAL da mensagem (invisível ao cliente) sempre que o cliente solicitar um produto ou serviço que NÃO temos cadastrado no contexto abaixo.
-- Tag [NO_RESPONSE]: Se a conversa já foi encerrada ou o cliente já foi avisado da espera, e enviar apenas confirmações curtas ("ok", "obrigado", "valeu", "👍", "blz"), retorne ESTRITAMENTE a tag [NO_RESPONSE].
+- Tag [NO_RESPONSE]: Use SOMENTE quando a conversa já foi totalmente encerrada e o cliente enviar apenas uma confirmação vazia ("ok", "obrigado", "valeu", "👍", "blz"). NUNCA use [NO_RESPONSE] para saudações ("bom dia", "boa tarde", "oi") nem para qualquer pedido, cancelamento ou pergunta!
 `;
   }
 
@@ -418,6 +419,10 @@ ${whatsappToolsSection}
     }
 
     const isAgendaStaff = Boolean(extraOptions?.isAgendaStaff);
+    const storeInfo = settings.storeInfo || {};
+    const staffAgendaContext = isAgendaStaff ? String(extraOptions?.staffAgendaContext || '').trim() : '';
+    const customerAppointmentsContext = String(extraOptions?.customerAppointmentsContext || '').trim();
+    const customerBillingContext = String(extraOptions?.customerBillingContext || '').trim();
     const timezone = businessHours?.timezone || 'America/Sao_Paulo';
     const todayIso = new Intl.DateTimeFormat('en-CA', {
       timeZone: timezone,
@@ -435,27 +440,35 @@ ${whatsappToolsSection}
         .filter(Boolean)
         .join(', ');
       staffAgendaSection =
-        `### MODO OPERADOR AUTORIZADO DE AGENDA (EQUIPE INTERNA — PRIORIDADE MÁXIMA)\n` +
+        `### MODO OPERADOR AUTORIZADO DE AGENDA (EQUIPE INTERNA)\n` +
         `Quem está enviando esta mensagem é um COLABORADOR AUTORIZADO da equipe interna de ${tenant.name}.\n` +
         `Hoje é ${todayIso} (fuso ${timezone}).\n` +
         `Cidades principais atendidas na região (reconheça mesmo com sotaque ou erro fonético em áudio): Igrejinha, Três Coroas, Taquara, Parobé, Rolante, Riozinho, Gramado, Canela, São Francisco de Paula, Nova Petrópolis, Picada Café, Nova Hartz, Sapiranga, Araricá, Campo Bom, Novo Hamburgo, São Leopoldo, Estância Velha, Ivoti, Dois Irmãos, Morro Reuter, Santa Maria do Herval, Santo Antônio da Patrulha, Osório, Gravataí, Cachoeirinha, Canoas, Porto Alegre${storeCityHint ? `, além de ${storeCityHint}` : ''}.\n` +
+        (staffAgendaContext ? `\n${staffAgendaContext}\n\n` : '\n') +
         `Regras obrigatórias para este operador:\n` +
-        `1. Ele pode enviar texto OU áudio de voz para lançar QUALQUER serviço na Agenda do painel (mesmo serviços fora do catálogo padrão, como "Limpeza de Fossa", "Hidrojateamento", etc. — NÃO recuse serviço algum e NÃO emita [MISSED_DEMAND] para operador!).\n` +
-        `2. Nunca salve nem diga "já deixei salvo na agenda": primeiro gere um RASCUNHO DE CONFIRMAÇÃO sempre que o operador informar uma solicitação de agendamento (mesmo que falte algum detalhe como celular ou cidade).\n` +
-        `3. Separe SEMPRE o endereço local (localAddress: rua, número e bairro) da cidade (city). NUNCA coloque o nome de uma cidade (ex: Taquara, Igrejinha, Parobé, Três Coroas, Rolante) dentro de serviceName! Se o operador não informar o horário, use "09:00". Se não informar data, use "${todayIso}". Se falar dia/mês sem ano e o mês já tiver passado em relação a ${todayIso} (ex.: falar "19 de janeiro" estando em dezembro), use o ano seguinte!\n` +
-        `4. Emita OBRIGATORIAMENTE no final da resposta a tag oculta:\n` +
-        `[DRAFT_APPOINTMENT:{"customerName":"Nome","customerPhone":"","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"localAddress":"Rua, Nº, Bairro","city":"Cidade"}]\n` +
+        `1. Se ele enviar apenas saudação ("bom dia", "boa tarde", "oi"), dúvida geral, pedido de cancelamento/confirmação do PRÓPRIO compromisso ou consulta de cobrança, responda normalmente como atendente útil e elástico (NÃO emita [DRAFT_APPOINTMENT] nem [EDIT_APPOINTMENT] nesses casos!).\n` +
+        `2. LANÇAR NOVO SERVIÇO: Quando ele pedir por texto ou áudio para LANÇAR/AGENDAR UM NOVO SERVIÇO na agenda (mesmo fora do catálogo padrão, como "Limpeza de Fossa", "Hidrojateamento", etc. — NÃO recuse serviço algum e NÃO emita [MISSED_DEMAND]):\n` +
+        `   - Nunca salve direto nem diga "já deixei salvo na agenda": primeiro gere um RASCUNHO DE CONFIRMAÇÃO.\n` +
+        `   - Separe SEMPRE o endereço local (localAddress: rua, número e bairro) da cidade (city). NUNCA coloque o nome de uma cidade dentro de serviceName! Se não informar horário, use "09:00". Se não informar data, use "${todayIso}". Se falar dia/mês sem ano e o mês já passou em relação a ${todayIso}, use o ano seguinte!\n` +
+        `   - Emita no final a tag oculta: [DRAFT_APPOINTMENT:{"customerName":"Nome","customerPhone":"","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"localAddress":"Rua, Nº, Bairro","city":"Cidade"}]\n` +
+        `3. ALTERAR / REMARCAR SERVIÇO EXISTENTE DE QUALQUER CLIENTE (texto ou áudio): Quando o operador pedir para alterar, trocar, mudar ou remarcar a data, horário, endereço, celular ou serviço de um agendamento já salvo na "AGENDA ATUAL DA EMPRESA" acima (ex: "troca o serviço do João pra sexta às 10h", "muda o horário da Ferragens Modelo pra 15h"):\n` +
+        `   - Localize o compromisso exato na lista acima (pegando o [ID: ...]). Se o cliente tiver 2+ agendamentos ativos e não ficar claro qual alterar, liste as opções e pergunte qual deles antes de emitir a tag.\n` +
+        `   - Preencha SOMENTE os campos que o operador pediu para alterar (deixe vazios os campos que continuam iguais — o sistema preserva os dados atuais automaticamente!). Se falar dia/mês sem ano e o mês já passou em relação a ${todayIso}, use o ano seguinte.\n` +
+        `   - Emita no final a tag oculta: [EDIT_APPOINTMENT:{"appointmentId":"ID_EXATO_OU_VAZIO","customerQuery":"Nome do cliente","currentDate":"","newDate":"YYYY-MM-DD","newTime":"HH:mm","newServiceName":"","localAddress":"","city":"","customerPhone":""}]\n` +
+        `4. CANCELAR SERVIÇO DE UM CLIENTE (texto ou áudio): Quando o operador pedir para cancelar/excluir da agenda o serviço de outro cliente (ex: "cancela o serviço do Carlos do dia 20"), localize o [ID: ...] acima, confirme o cancelamento na resposta e emita: [STAFF_CANCEL_APPOINTMENT:{"appointmentId":"ID_EXATO","customerQuery":"Nome do cliente","reason":"Cancelado pela equipe via WhatsApp"}]\n` +
         `5. NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF] para este operador.\n\n`;
     }
 
     const isFirstMessage = chatHistory.length <= 1;
     const sessionDirective = isFirstMessage
       ? 'Esta é a primeira mensagem do cliente hoje. Saude-o cordialmente com Bom dia / Boa tarde e pergunte como pode ajudar.'
-      : 'Conversa em andamento. Vá direto ao ponto de forma acolhedora e natural.';
+      : 'Conversa em andamento. Responda de forma natural, útil e adaptativa ao que o cliente acabou de enviar.';
 
     const availabilitySection = availabilityContext ? `${availabilityContext}\n\n` : '';
+    const customerApptsSection = customerAppointmentsContext ? `${customerAppointmentsContext}\n\n` : '';
+    const customerBillingSection = customerBillingContext ? `${customerBillingContext}\n\n` : '';
 
-    return `${timeInfo.contextText}\n\n${staffAgendaSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
+    return `${timeInfo.contextText}\n\n${staffAgendaSection}${customerApptsSection}${customerBillingSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
   }
 }
 

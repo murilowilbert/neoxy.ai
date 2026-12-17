@@ -61,6 +61,9 @@ class AIService {
     documentParts = [],
     activePromotions = [],
     availabilityContext = '',
+    customerAppointmentsContext = '',
+    customerBillingContext = '',
+    staffAgendaContext = '',
     isAgendaStaff = false
   }) {
     const MAX_RETRIES = 3;
@@ -78,7 +81,12 @@ class AIService {
       },
       activePromotions,
       availabilityContext,
-      { isAgendaStaff }
+      {
+        isAgendaStaff,
+        staffAgendaContext,
+        customerAppointmentsContext,
+        customerBillingContext
+      }
     );
 
     const model = this.getModel(tenant);
@@ -172,7 +180,13 @@ class AIService {
         poll: null,
         docExtract: null,
         bookAppointment: null,
-        draftAppointment: null
+        draftAppointment: null,
+        editAppointment: null,
+        staffCancelAppointment: null,
+        cancelAppointment: null,
+        confirmAppointment: null,
+        rescheduleAppointment: null,
+        sendBillingFiles: false
       };
     }
 
@@ -181,6 +195,7 @@ class AIService {
     const sendLocation = /\[SEND_LOCATION\]/i.test(rawText);
     const sendVcard = /\[SEND_VCARD\]/i.test(rawText);
     const sendReview = /\[SEND_REVIEW\]/i.test(rawText);
+    const sendBillingFiles = /\[SEND_BILLING_FILES\]/i.test(rawText);
 
     // Termômetro de sentimento: [SENTIMENT:POSITIVE|NEUTRAL|FRUSTRATED|URGENT]
     const sentimentMatch = rawText.match(/\[SENTIMENT:(POSITIVE|NEUTRAL|FRUSTRATED|URGENT)\]/i);
@@ -263,6 +278,73 @@ class AIService {
     const bookAppointmentRaw = parseAppointmentTag(/\[BOOK_APPOINTMENT:(\{[\s\S]*?\})\]/i);
     const bookAppointment = bookAppointmentRaw && bookAppointmentRaw.date ? bookAppointmentRaw : null;
 
+    // Ações adaptativas em compromissos existentes do cliente
+    const parseJsonTag = (regex) => {
+      const m = rawText.match(regex);
+      if (!m) return null;
+      try {
+        const parsed = JSON.parse(m[1]);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+    const cancelApptRaw = parseJsonTag(/\[CANCEL_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const cancelAppointment = cancelApptRaw
+      ? {
+          appointmentId: cancelApptRaw.appointmentId ? String(cancelApptRaw.appointmentId).trim() : '',
+          reason: cancelApptRaw.reason ? String(cancelApptRaw.reason).trim() : ''
+        }
+      : null;
+
+    const confirmApptRaw = parseJsonTag(/\[CONFIRM_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const confirmAppointment = confirmApptRaw
+      ? {
+          appointmentId: confirmApptRaw.appointmentId ? String(confirmApptRaw.appointmentId).trim() : ''
+        }
+      : null;
+
+    const rescheduleApptRaw = parseJsonTag(/\[RESCHEDULE_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const rescheduleAppointment = rescheduleApptRaw
+      ? {
+          appointmentId: rescheduleApptRaw.appointmentId ? String(rescheduleApptRaw.appointmentId).trim() : '',
+          newDate: rescheduleApptRaw.newDate ? String(rescheduleApptRaw.newDate).trim() : '',
+          newTime: rescheduleApptRaw.newTime ? String(rescheduleApptRaw.newTime).trim() : '',
+          reason: rescheduleApptRaw.reason ? String(rescheduleApptRaw.reason).trim() : ''
+        }
+      : null;
+
+    const editApptRaw = parseJsonTag(/\[EDIT_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const editAppointment = editApptRaw
+      ? {
+          appointmentId: editApptRaw.appointmentId ? String(editApptRaw.appointmentId).trim() : '',
+          customerQuery: editApptRaw.customerQuery ? String(editApptRaw.customerQuery).trim() : '',
+          customerName: editApptRaw.customerName ? String(editApptRaw.customerName).trim() : '',
+          newCustomerName: editApptRaw.newCustomerName ? String(editApptRaw.newCustomerName).trim() : '',
+          currentDate: editApptRaw.currentDate ? String(editApptRaw.currentDate).trim() : '',
+          date: editApptRaw.date ? String(editApptRaw.date).trim() : '',
+          newDate: editApptRaw.newDate ? String(editApptRaw.newDate).trim() : '',
+          time: editApptRaw.time ? String(editApptRaw.time).trim() : '',
+          newTime: editApptRaw.newTime ? String(editApptRaw.newTime).trim() : '',
+          serviceName: editApptRaw.serviceName ? String(editApptRaw.serviceName).trim() : '',
+          newServiceName: editApptRaw.newServiceName ? String(editApptRaw.newServiceName).trim() : '',
+          localAddress: editApptRaw.localAddress ? String(editApptRaw.localAddress).trim() : '',
+          city: editApptRaw.city ? String(editApptRaw.city).trim() : '',
+          address: editApptRaw.address ? String(editApptRaw.address).trim() : '',
+          customerPhone: editApptRaw.customerPhone ? String(editApptRaw.customerPhone).trim() : '',
+          durationMinutes: editApptRaw.durationMinutes ? Number(editApptRaw.durationMinutes) : null
+        }
+      : null;
+
+    const staffCancelRaw = parseJsonTag(/\[STAFF_CANCEL_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const staffCancelAppointment = staffCancelRaw
+      ? {
+          appointmentId: staffCancelRaw.appointmentId ? String(staffCancelRaw.appointmentId).trim() : '',
+          customerQuery: staffCancelRaw.customerQuery ? String(staffCancelRaw.customerQuery).trim() : '',
+          reason: staffCancelRaw.reason ? String(staffCancelRaw.reason).trim() : ''
+        }
+      : null;
+
     // Extrai códigos de fotos recomendados pela IA: {{COD:12345}}
     const photoRegex = /\{\{COD:([^\}]+)\}\}/g;
     const photoCodes = [];
@@ -287,12 +369,18 @@ class AIService {
       .replace(/\[SEND_LOCATION\]/gi, '')
       .replace(/\[SEND_VCARD\]/gi, '')
       .replace(/\[SEND_REVIEW\]/gi, '')
+      .replace(/\[SEND_BILLING_FILES\]/gi, '')
       .replace(/\[SENTIMENT:[^\]]+\]/gi, '')
       .replace(/\[REACT:[^\]]+\]/gi, '')
       .replace(/\[POLL:[^\]]+\]/gi, '')
       .replace(/\[DOC_EXTRACT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[DRAFT_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[EDIT_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[STAFF_CANCEL_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[BOOK_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[CANCEL_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[CONFIRM_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[RESCHEDULE_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
       .replace(/\n{3,}/g, '\n\n')
@@ -317,7 +405,13 @@ class AIService {
       poll,
       docExtract,
       bookAppointment,
-      draftAppointment
+      draftAppointment,
+      editAppointment,
+      staffCancelAppointment,
+      cancelAppointment,
+      confirmAppointment,
+      rescheduleAppointment,
+      sendBillingFiles
     };
   }
 

@@ -1825,6 +1825,134 @@ async function sendCustomerBillingReply({
   return sentFiles;
 }
 
+/**
+ * Monta resumo enxuto das cobranças em aberto deste cliente para o contexto da IA,
+ * permitindo respostas adaptativas sobre boletos/notas fiscais em qualquer ponto da conversa.
+ */
+async function buildCustomerBillingContext(tenant, customerPhone, pushName = '') {
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('billing') && !mods.includes('documents')) return '';
+
+  const lookup = await findRecentOpenBillingsForCustomer(tenant.id, {
+    customerPhone,
+    pushName
+  });
+
+  if (!lookup.identified) {
+    return [
+      '=== MÓDULO DE COBRANÇAS / BOLETOS (ATIVO) ===',
+      'Se o cliente perguntar sobre boleto, cobrança em aberto, fatura ou nota fiscal, peça educadamente o CPF ou CNPJ para localizar o cadastro.'
+    ].join('\n');
+  }
+
+  if (lookup.openBillings.length === 0) {
+    return [
+      `=== COBRANÇAS DESTE CLIENTE (${lookup.clientName || 'Cliente'}) ===`,
+      'Status financeiro atual: TUDO QUITADO (nenhuma cobrança recente em aberto no momento).',
+      'Se o cliente perguntar sobre cobranças/boletos, informe que está tudo quitado.'
+    ].join('\n');
+  }
+
+  const todayIso = getBrtNowParts().todayIso;
+  const lines = lookup.openBillings.map((b) => {
+    const dueDisp = formatDateDisplayBr(b.dueDate);
+    const valDisp = b.amount !== null && b.amount !== undefined ? formatMoneyBr(b.amount) : 'valor a confirmar';
+    const statusTxt =
+      b.dueDate === todayIso ? 'vence hoje' : b.dueDate && b.dueDate < todayIso ? 'vencido' : 'a vencer';
+    const hasFiles = [
+      isPdfAsset(b.nfFileUrl, b.nfMimeType) ? 'NF PDF' : null,
+      isPdfAsset(b.boletoFileUrl, b.boletoMimeType) ? 'Boleto PDF' : null
+    ]
+      .filter(Boolean)
+      .join(' + ');
+    return `- ${b.title} | Valor: ${valDisp} | Vencimento: ${dueDisp} (${statusTxt})${hasFiles ? ` | Anexos disponíveis: ${hasFiles}` : ''}`;
+  });
+
+  return [
+    `=== COBRANÇAS EM ABERTO DESTE CLIENTE (${lookup.clientName || 'Cliente'}) ===`,
+    ...lines,
+    'Se o cliente perguntar sobre cobrança, boleto ou nota fiscal, informe os dados acima com clareza. Se houver anexos PDF disponíveis e o cliente quiser o boleto/NF ou segunda via, inclua no final a tag oculta [SEND_BILLING_FILES] para o sistema enviar os PDFs automaticamente.'
+  ].join('\n');
+}
+
+/**
+ * Dispara os PDFs (NF/Boleto) das cobranças em aberto deste cliente quando a IA emitir [SEND_BILLING_FILES].
+ */
+async function sendOpenBillingAttachmentsForCustomer(
+  tenant,
+  customerPhone,
+  { pushName = '', instanceName = null, overrideCfg = null } = {}
+) {
+  const lookup = await findRecentOpenBillingsForCustomer(tenant.id, {
+    customerPhone,
+    pushName
+  });
+  if (!lookup.identified || lookup.openBillings.length === 0) {
+    return { sentFiles: [] };
+  }
+
+  const attachments = [];
+  for (const b of lookup.openBillings) {
+    if (isPdfAsset(b.nfFileUrl, b.nfMimeType)) {
+      attachments.push({
+        docId: b.id,
+        kind: 'NF',
+        url: b.nfFileUrl,
+        fileName: b.nfFileName,
+        caption: 'Segue *Nota Fiscal* ☝️'
+      });
+    }
+    if (isPdfAsset(b.boletoFileUrl, b.boletoMimeType)) {
+      attachments.push({
+        docId: b.id,
+        kind: 'BOLETO',
+        url: b.boletoFileUrl,
+        fileName: b.boletoFileName,
+        caption: 'Segue *Boleto* ☝️'
+      });
+    }
+  }
+
+  if (attachments.length === 0 || !instanceName) {
+    return { sentFiles: [] };
+  }
+
+  const sentFiles = await sendPdfAttachmentsWithCaptions({
+    tenantId: tenant.id,
+    phone: customerPhone,
+    attachments,
+    instanceName,
+    overrideCfg,
+    delayMs: 850
+  });
+
+  if (sentFiles.length > 0) {
+    const sentMeta = sentFiles.map((name) => {
+      const matched = attachments.find((a) => a.fileName === name);
+      return {
+        name,
+        ...(matched?.docId ? { docId: matched.docId } : {}),
+        kind: matched?.kind || 'PDF'
+      };
+    });
+    await prisma.chatMessage
+      .create({
+        data: {
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'model',
+          content: `📎 Anexos enviados: ${sentFiles.join(', ')}`,
+          mediaType: 'document',
+          metadata: JSON.stringify({ attachments: sentMeta })
+        }
+      })
+      .catch(() => {});
+    realtimeBus.emitTenantEvent(tenant.id, 'inbox_updated', { customerPhone });
+  }
+
+  return { sentFiles };
+}
+
 module.exports = {
   getBrtNowParts,
   computeEffectiveStatus,
@@ -1848,5 +1976,7 @@ module.exports = {
   isOpenBillingInquiryIntent,
   extractCpfOrCnpjFromText,
   findRecentOpenBillingsForCustomer,
+  buildCustomerBillingContext,
+  sendOpenBillingAttachmentsForCustomer,
   tryHandleCustomerBillingInquiry
 };

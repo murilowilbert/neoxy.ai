@@ -322,7 +322,12 @@ class MessageQueueService {
       pollSent: false,
       reviewSent: false,
       sentimentAlertTriggered: false,
-      appointmentBooked: null
+      appointmentBooked: null,
+      appointmentCancelled: null,
+      appointmentConfirmed: null,
+      appointmentRescheduled: null,
+      staffAppointmentCancelled: null,
+      billingFilesSent: []
     };
 
     // 1. Demandas perdidas (oportunidades vinculadas à conversa)
@@ -456,6 +461,81 @@ class MessageQueueService {
       if (allowStaffOverride && bookRes?.created) {
         aiResult.isHandoff = false;
       }
+    }
+
+    // 8.6 Ações adaptativas da IA em agendamentos existentes do cliente (cancelar / confirmar / remarcar)
+    if (aiResult.cancelAppointment) {
+      sideEffects.appointmentCancelled = await agendaService
+        .cancelAppointmentByCustomerAi({
+          tenant,
+          customerPhone,
+          appointmentId: aiResult.cancelAppointment.appointmentId,
+          reason: aiResult.cancelAppointment.reason || messageSnippet
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao cancelar agendamento via IA');
+          return { updated: false, reason: 'error' };
+        });
+    }
+
+    if (aiResult.confirmAppointment) {
+      sideEffects.appointmentConfirmed = await agendaService
+        .confirmAppointmentByCustomerAi({
+          tenant,
+          customerPhone,
+          appointmentId: aiResult.confirmAppointment.appointmentId
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao confirmar agendamento via IA');
+          return { updated: false, reason: 'error' };
+        });
+    }
+
+    if (aiResult.rescheduleAppointment) {
+      sideEffects.appointmentRescheduled = await agendaService
+        .rescheduleAppointmentByCustomerAi({
+          tenant,
+          customerPhone,
+          appointmentId: aiResult.rescheduleAppointment.appointmentId,
+          newDate: aiResult.rescheduleAppointment.newDate,
+          newTime: aiResult.rescheduleAppointment.newTime,
+          reason: aiResult.rescheduleAppointment.reason || messageSnippet
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao remarcar agendamento via IA');
+          return { updated: false, notified: false, reason: 'error' };
+        });
+    }
+
+    // 8.6.5 Cancelamento de agendamento de qualquer cliente solicitado por operador autorizado
+    if (allowStaffOverride && aiResult.staffCancelAppointment) {
+      sideEffects.staffAppointmentCancelled = await agendaService
+        .cancelAppointmentByStaffAi({
+          tenant,
+          operatorPhone: customerPhone,
+          appointmentId: aiResult.staffCancelAppointment.appointmentId,
+          customerQuery: aiResult.staffCancelAppointment.customerQuery,
+          reason: aiResult.staffCancelAppointment.reason || messageSnippet
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao cancelar agendamento via operador autorizado');
+          return { updated: false, reason: 'error' };
+        });
+    }
+
+    // 8.7 Envio de PDFs (NF/Boleto) em aberto quando a IA emitir [SEND_BILLING_FILES]
+    if (aiResult.sendBillingFiles) {
+      const sentRes = await billingService
+        .sendOpenBillingAttachmentsForCustomer(tenant, customerPhone, {
+          pushName: customerName || '',
+          instanceName,
+          overrideCfg
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao enviar anexos de cobrança via IA');
+          return { sentFiles: [] };
+        });
+      sideEffects.billingFilesSent = sentRes.sentFiles || [];
     }
 
     return sideEffects;
@@ -600,17 +680,51 @@ class MessageQueueService {
       }
 
       // 0.35 Chave Mestre Liga/Desliga da IA (Kill Switch)
+      // Mesmo com o atendimento livre da IA desligado, respostas Sim/Não de confirmação automática
+      // e comandos de voz/texto de operadores autorizados da Agenda continuam operando!
       if (!features.aiMasterEnabled) {
-        logger.info({ tenantId: tenant.id, customerPhone }, 'IA pausada via Chave Mestre (Kill Switch). Mensagem apenas registrada.');
-        await chatSessionService.appendMessage({
-          tenantId: tenant.id,
-          customerPhone,
-          role: 'user',
-          content: mediaSummaryLabel,
-          mediaType,
-          mediaUrl: savedAudioUrl
-        });
-        return { text: '', isNoResponse: true, pausedByKillSwitch: true };
+        if ((consolidatedText || activeAudios.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
+          const confResult = await agendaService.tryHandleConfirmationReply({
+            tenant,
+            customerPhone,
+            text: consolidatedText,
+            audioParts: activeAudios,
+            instanceName,
+            lastMessageKey,
+            syncPrefs,
+            overrideCfg
+          });
+          if (confResult?.handled) {
+            await chatSessionService.appendMessage({
+              tenantId: tenant.id,
+              customerPhone,
+              role: 'user',
+              content: mediaSummaryLabel,
+              mediaType,
+              mediaUrl: savedAudioUrl
+            });
+            return {
+              text: confResult.text,
+              isHandoff: false,
+              isNoResponse: false,
+              photoCodes: [],
+              agendaConfirmation: confResult
+            };
+          }
+        }
+
+        if (!isAgendaStaff) {
+          logger.info({ tenantId: tenant.id, customerPhone }, 'IA pausada via Chave Mestre (Kill Switch). Mensagem apenas registrada.');
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'user',
+            content: mediaSummaryLabel,
+            mediaType,
+            mediaUrl: savedAudioUrl
+          });
+          return { text: '', isNoResponse: true, pausedByKillSwitch: true };
+        }
       }
 
       // 0.40 Modo de Teste em Contato Específico (ignora todos os outros chats)
@@ -795,8 +909,19 @@ class MessageQueueService {
       } else if (activeImages.length > 0 || activeAudios.length > 0) {
         stockContext = await stockService.searchProduct(tenant, 'a');
       }
-      const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
-      const availabilityContext = await agendaService.buildAvailabilityPromptContext(tenant).catch(() => '');
+      const [
+        activePromotions,
+        availabilityContext,
+        customerAppointmentsContext,
+        customerBillingContext,
+        staffAgendaContext
+      ] = await Promise.all([
+        crmExtensions.getActivePromotions(tenant.id).catch(() => []),
+        agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
+        agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
+        billingService.buildCustomerBillingContext(tenant, customerPhone, session.customerName || pushName || '').catch(() => ''),
+        isAgendaStaff ? agendaService.buildStaffAgendaContext(tenant).catch(() => '') : Promise.resolve('')
+      ]);
 
       const basePromptText =
         consolidatedText ||
@@ -831,6 +956,9 @@ class MessageQueueService {
         documentParts: activeDocs,
         activePromotions,
         availabilityContext,
+        customerAppointmentsContext,
+        customerBillingContext,
+        staffAgendaContext,
         isAgendaStaff
       });
 
@@ -838,6 +966,32 @@ class MessageQueueService {
       if (aiResult.isNoResponse) {
         logger.info({ tenantId: tenant.id, customerPhone }, 'Tag [NO_RESPONSE] detectada. Silêncio inteligente aplicado.');
         return aiResult;
+      }
+
+      // 6.4 Edição de agendamento existente por Operador Autorizado (texto ou áudio -> confirmação em 2 etapas)
+      if (isAgendaStaff && aiResult.editAppointment) {
+        const editPayload = { ...aiResult.editAppointment };
+        if (!editPayload.customerPhone && activeSharedContacts.length > 0) {
+          editPayload.customerPhone = activeSharedContacts[0].phone;
+        }
+        const editRes = await agendaService.createOrUpdateOperatorEditDraft({
+          tenant,
+          operatorPhone: customerPhone,
+          editPayload,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg
+        });
+        if (editRes?.handled) {
+          return {
+            ...aiResult,
+            text: editRes.text,
+            isHandoff: false,
+            isNoResponse: false,
+            agendaCommand: editRes
+          };
+        }
       }
 
       // 6.5 Rascunho padronizado de Agenda para Operador Autorizado (antes de disparar qualquer bolha bruta)
@@ -1161,27 +1315,64 @@ class MessageQueueService {
 
     // Chave Mestre Liga/Desliga da IA (Kill Switch)
     if (!features.aiMasterEnabled) {
-      await chatSessionService.appendMessage({
-        tenantId: tenant.id,
-        customerPhone,
-        role: 'user',
-        content: userLabel,
-        mediaType
-      });
-      return {
-        text: '',
-        replyText: '[IA Pausada pela Chave Mestre em Configurações → Ajustes da IA. Nenhuma resposta automática foi enviada.]',
-        isNoResponse: true,
-        isHandoff: false,
-        pausedByKillSwitch: true,
-        photoCodes: [],
-        resolvedMedia: [],
-        imageAnalyzed: false,
-        audioAnalyzed: false,
-        documentAnalyzed: false,
-        matchedStockCount: 0,
-        sampleMatchedStock: []
-      };
+      if ((text || audioItems.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
+        const confResult = await agendaService.tryHandleConfirmationReply({
+          tenant,
+          customerPhone,
+          text: text || '',
+          audioParts: audioItems,
+          instanceName: null
+        });
+        if (confResult?.handled) {
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'user',
+            content: userLabel,
+            mediaType,
+            mediaUrl: savedAudioUrl
+          });
+          return {
+            text: confResult.text,
+            replyText: confResult.text,
+            isNoResponse: false,
+            isHandoff: false,
+            agendaConfirmation: confResult,
+            photoCodes: [],
+            resolvedMedia: [],
+            sentiment: 'NEUTRAL',
+            imageAnalyzed: false,
+            audioAnalyzed: audioItems.length > 0,
+            documentAnalyzed: false,
+            matchedStockCount: 0,
+            sampleMatchedStock: []
+          };
+        }
+      }
+
+      if (!isAgendaStaff) {
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: userLabel,
+          mediaType
+        });
+        return {
+          text: '',
+          replyText: '[IA Pausada pela Chave Mestre em Configurações → Ajustes da IA. Nenhuma resposta automática foi enviada.]',
+          isNoResponse: true,
+          isHandoff: false,
+          pausedByKillSwitch: true,
+          photoCodes: [],
+          resolvedMedia: [],
+          imageAnalyzed: false,
+          audioAnalyzed: false,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
     }
 
     // Modo de Teste em Contato Específico
@@ -1377,8 +1568,19 @@ class MessageQueueService {
       stockContext = await stockService.searchProduct(tenant, 'a');
     }
 
-    const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
-    const availabilityContext = await agendaService.buildAvailabilityPromptContext(tenant).catch(() => '');
+    const [
+      activePromotions,
+      availabilityContext,
+      customerAppointmentsContext,
+      customerBillingContext,
+      staffAgendaContext
+    ] = await Promise.all([
+      crmExtensions.getActivePromotions(tenant.id).catch(() => []),
+      agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
+      agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
+      billingService.buildCustomerBillingContext(tenant, customerPhone, session?.customerName || '').catch(() => ''),
+      isAgendaStaff ? agendaService.buildStaffAgendaContext(tenant).catch(() => '') : Promise.resolve('')
+    ]);
 
     const promptText =
       text ||
@@ -1400,8 +1602,36 @@ class MessageQueueService {
       documentParts: documentItems,
       activePromotions,
       availabilityContext,
+      customerAppointmentsContext,
+      customerBillingContext,
+      staffAgendaContext,
       isAgendaStaff
     });
+
+    if (isAgendaStaff && aiResult.editAppointment) {
+      const editRes = await agendaService.createOrUpdateOperatorEditDraft({
+        tenant,
+        operatorPhone: customerPhone,
+        editPayload: aiResult.editAppointment,
+        instanceName: null
+      });
+      if (editRes?.handled) {
+        return {
+          ...aiResult,
+          text: editRes.text,
+          replyText: editRes.text,
+          isNoResponse: false,
+          isHandoff: false,
+          agendaCommand: editRes,
+          resolvedMedia: [],
+          imageAnalyzed: mediaItems.length > 0,
+          audioAnalyzed: audioItems.length > 0,
+          documentAnalyzed: documentItems.length > 0,
+          matchedStockCount: stockContext.length,
+          sampleMatchedStock: stockContext.slice(0, 3)
+        };
+      }
+    }
 
     if (isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
       const draftBooking = aiResult.draftAppointment || aiResult.bookAppointment;

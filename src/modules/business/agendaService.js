@@ -158,6 +158,15 @@ function buildDateInTimeZone(year, month, day, hour = 9, minute = 0, timeZone = 
   return new Date(candidate);
 }
 
+function parseIsoDateAndTimeInZone(dateIso, timeStr = '09:00', timeZone = 'America/Sao_Paulo') {
+  const dm = String(dateIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dm) return null;
+  const tm = String(timeStr || '09:00').trim().match(/^(\d{1,2}):(\d{2})$/);
+  const hh = tm ? Number(tm[1]) : 9;
+  const mm = tm ? Number(tm[2]) : 0;
+  return buildDateInTimeZone(Number(dm[1]), Number(dm[2]), Number(dm[3]), hh, mm, timeZone);
+}
+
 function formatDateBr(date, timeZone = 'America/Sao_Paulo') {
   const p = getDatePartsInTimeZone(date, timeZone);
   return `${p.dd}/${p.mm}`;
@@ -679,6 +688,8 @@ function formatAgendaConfirmationMessage(
   conflictInfo = { hasConflict: false, conflicts: [] },
   timeZone = 'America/Sao_Paulo'
 ) {
+  const isEdit = draft?.mode === 'EDIT' && Boolean(draft?.editAppointmentId);
+  const prev = draft?.previousSummary || {};
   const dateFull = formatDateFullBr(draft.scheduledAt, timeZone);
   const timeBr = formatTimeBr(draft.scheduledAt, timeZone);
   const phoneDisplay = draft.customerPhone ? `*${formatPhoneBr(draft.customerPhone)}*` : '(A preencher)';
@@ -689,19 +700,29 @@ function formatAgendaConfirmationMessage(
     ? `⚠️ _Atenção: já existe "${conflictInfo.conflicts[0].title}" próximo deste horário._\n`
     : '';
 
+  const diffTag = (currentVal, prevVal) =>
+    isEdit && prevVal && String(prevVal).trim() !== String(currentVal).trim()
+      ? ` _(antes: ${prevVal})_`
+      : '';
+
+  const header = isEdit ? '_*Confirmar Alteração na Agenda:*_' : '_*Confirmar Agendamento:*_';
+  const footer = isEdit
+    ? '_Digite *"Sim"* para salvar a alteração!_'
+    : '_Digite *"Sim"* para confirmar!_';
+
   return (
-    `_*Confirmar Agendamento:*_\n` +
+    `${header}\n` +
     `=========================\n` +
-    `Nome: *${draft.customerName || 'Cliente'}*\n` +
+    `Nome: *${draft.customerName || 'Cliente'}*${diffTag(draft.customerName || 'Cliente', prev.customerName)}\n` +
     `Celular: ${phoneDisplay}\n` +
-    `Data: *${dateFull}*\n` +
-    `Horário: *${timeBr}h*\n` +
-    `Local: ${localDisplay}\n` +
-    `Cidade: ${cityDisplay}\n` +
-    `Serviço: ${serviceDisplay}\n` +
+    `Data: *${dateFull}*${diffTag(dateFull, prev.dateFull)}\n` +
+    `Horário: *${timeBr}h*${diffTag(`${timeBr}h`, prev.timeBr ? `${prev.timeBr}h` : '')}\n` +
+    `Local: ${localDisplay}${diffTag(draft.localAddress || '', prev.localAddress)}\n` +
+    `Cidade: ${cityDisplay}${diffTag(draft.city || '', prev.city)}\n` +
+    `Serviço: ${serviceDisplay}${diffTag(draft.serviceTitle || '', prev.serviceTitle)}\n` +
     `=========================\n` +
     `${conflictWarning}` +
-    `_Digite *"Sim"* para confirmar!_`
+    `${footer}`
   );
 }
 
@@ -1119,8 +1140,74 @@ async function buildAvailabilityPromptContext(tenant) {
   ].join('\n');
 }
 
+function formatClientGreetingName(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return 'cliente';
+  const companyRx =
+    /\b(ltda|me|epp|eireli|s\/a|s\.a\.|comercio|comércio|ferragens|mercado|supermercado|loja|restaurante|clinica|clínica|condominio|condomínio|padaria|farmacia|farmácia|oficina|auto\s+center|construtora|industria|indústria|distribuidora|servicos|serviços|hotel|pousada|escola|igreja|bar|cafe|café|lancheria|pizzaria|academia|salao|salão|barbearia|pet|vet|hospital|laboratorio|laboratório|agropecuaria|agropecuária|madeireira|metalurgica|metalúrgica|marmoraria|vidracaria|vidraçaria|transportadora)\b/i;
+  if (companyRx.test(clean)) {
+    const simplified = clean
+      .replace(/\b(ltda\.?|me\.?|epp\.?|eireli\.?|s\/a|s\.a\.?)\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/[-\s,]+$/g, '')
+      .trim();
+    return simplified || clean;
+  }
+  return clean.split(/\s+/)[0] || 'cliente';
+}
+
+function getServiceArticle(serviceLabel) {
+  const norm = normalizeText(serviceLabel || '');
+  const firstWord = norm.split(/\s+/)[0] || '';
+  if (!firstWord) return 'o';
+  const feminineStarts = new Set([
+    'limpeza',
+    'desobstrucao',
+    'troca',
+    'instalacao',
+    'manutencao',
+    'visita',
+    'inspecao',
+    'revisao',
+    'dedetizacao',
+    'higienizacao',
+    'lavagem',
+    'pintura',
+    'reforma',
+    'consulta',
+    'avaliacao',
+    'sessao',
+    'escova',
+    'hidratacao',
+    'massagem',
+    'succao',
+    'caixa',
+    'retirada',
+    'entrega',
+    'coleta',
+    'verificacao',
+    'aplicacao',
+    'desinfeccao',
+    'impermeabilizacao',
+    'regulagem',
+    'calibragem',
+    'montagem',
+    'desmontagem',
+    'colocacao',
+    'substituicao',
+    'reparacao',
+    'soldagem',
+    'fossa',
+    'pia',
+    'calha'
+  ]);
+  if (feminineStarts.has(firstWord)) return 'a';
+  if (/(?:cao|sao|gem|agem|peza)$/.test(firstWord)) return 'a';
+  return 'o';
+}
+
 /**
- * Dispara a pergunta de confirmação no WhatsApp para um agendamento específico.
+ * Dispara a pergunta de confirmação no WhatsApp em 3 balões separados para um agendamento específico.
  */
 async function sendAppointmentConfirmation(tenant, appointmentId, instanceName = null) {
   const appt = await prisma.appointment.findFirst({
@@ -1135,16 +1222,21 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
     throw new Error('Este compromisso não possui número de WhatsApp cadastrado.');
   }
 
+  const tz = getTenantTimeZone(tenant);
   const serviceLabel = appt.title || appt.service?.name || 'serviço agendado';
-  const dateBr = formatDateBr(appt.scheduledAt);
-  const timeBr = formatTimeBr(appt.scheduledAt);
-  const firstName = String(appt.customerName || 'cliente').trim().split(/\s+/)[0];
+  const article = getServiceArticle(serviceLabel);
+  const agendadoWord = article === 'a' ? 'agendada' : 'agendado';
+  const dateBr = formatDateBr(appt.scheduledAt, tz);
+  const timeBr = formatTimeBr(appt.scheduledAt, tz);
+  const displayName = formatClientGreetingName(appt.customerName);
   const addressPart = appt.address ? ` no endereço *${appt.address}*` : '';
 
-  const messageText =
-    `Olá, ${firstName}! Tudo bem?\n\n` +
-    `Passando para confirmar *${serviceLabel}* agendado para o dia *${dateBr}* às *${timeBr}*${addressPart}.\n\n` +
-    `Está confirmado? Pode responder *Sim* ou *Não* por aqui.`;
+  const bubbles = [
+    `Olá, ${displayName}! Tudo bem?`,
+    `Passando para confirmar ${article} *${serviceLabel}* ${agendadoWord} para o dia *${dateBr}* às *${timeBr}h*${addressPart}`,
+    `Podemos confirmar o serviço? Fico no aguardo da sua confirmação!`
+  ];
+  const messageText = bubbles.join('\n\n');
 
   // Busca instância WhatsApp conectada do tenant (se não fornecida)
   let activeInstance = instanceName;
@@ -1161,18 +1253,25 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
       const whatsappSyncService = require('../whatsapp/whatsappSyncService');
       const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
       const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
-      const typingMs =
-        syncPrefs?.typingIndicator !== false
-          ? Math.min(4500, Math.max(1600, antiBanService.computeTypingDelayMs(messageText, tenant)))
-          : 0;
-      await evolutionClient.sendTextMessage(
-        activeInstance,
-        phone,
-        messageText,
-        null,
-        overrideCfg,
-        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
-      );
+
+      for (let i = 0; i < bubbles.length; i++) {
+        const bubble = bubbles[i];
+        const typingMs =
+          syncPrefs?.typingIndicator !== false
+            ? Math.min(4000, Math.max(1600, antiBanService.computeTypingDelayMs(bubble, tenant)))
+            : 0;
+        await evolutionClient.sendTextMessage(
+          activeInstance,
+          phone,
+          bubble,
+          null,
+          overrideCfg,
+          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        );
+        if (i < bubbles.length - 1) {
+          await antiBanService.sleep(550);
+        }
+      }
       deliveredViaWhatsApp = true;
     } catch (err) {
       logger.warn(
@@ -1190,7 +1289,8 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
     content: messageText,
     metadata: {
       action: 'agenda_confirmation_request',
-      appointmentId: appt.id
+      appointmentId: appt.id,
+      bubbles
     }
   });
 
@@ -1208,6 +1308,7 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
   return {
     appointment: updated,
     messageText,
+    bubbles,
     deliveredViaWhatsApp
   };
 }
@@ -1302,9 +1403,10 @@ async function tryHandleConfirmationReply({
 
   const tz = getTenantTimeZone(tenant);
   const serviceLabel = pendingAppt.title || pendingAppt.service?.name || 'serviço';
+  const article = getServiceArticle(serviceLabel);
   const dateBr = formatDateBr(pendingAppt.scheduledAt, tz);
   const timeBr = formatTimeBr(pendingAppt.scheduledAt, tz);
-  const firstName = String(pendingAppt.customerName || 'cliente').trim().split(/\s+/)[0];
+  const displayName = formatClientGreetingName(pendingAppt.customerName);
 
   const isConfirmed = decision === 'YES';
   const nextConfStatus = isConfirmed ? 'CONFIRMED' : 'DECLINED';
@@ -1322,8 +1424,8 @@ async function tryHandleConfirmationReply({
   });
 
   const replyText = isConfirmed
-    ? `Perfeito, ${firstName}! Já deixei *${serviceLabel}* confirmado na agenda para o dia *${dateBr}* às *${timeBr}*. Qualquer coisa é só chamar por aqui.`
-    : `Entendido, ${firstName}! Marquei *${serviceLabel}* (${dateBr} às ${timeBr}) como desconfirmado aqui na agenda. Se quiser remarcar para outro dia ou horário, é só avisar.`;
+    ? `Perfeito, ${displayName}. Qualquer coisa é só chamar por aqui!`
+    : `Entendido, ${displayName}! Já deixei ${article} *${serviceLabel}* (${dateBr} às ${timeBr}h) cancelado aqui na agenda. Se quiser remarcar para outro dia ou horário, é só avisar.`;
 
   if (instanceName) {
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
@@ -1653,36 +1755,88 @@ async function commitOperatorDraft({
   const combinedAddress =
     draft.address || [draft.localAddress, draft.city].filter(Boolean).join(', ') || null;
 
-  const saved = await prisma.appointment.create({
-    data: {
-      tenantId: tenant.id,
-      serviceId: draft.serviceId || null,
-      title: draft.serviceTitle,
-      address: combinedAddress,
-      customerName: draft.customerName,
-      customerPhone: draft.customerPhone || '',
-      scheduledAt: new Date(draft.scheduledAt),
-      status: 'CONFIRMED',
-      confirmationStatus: draft.customerPhone ? 'PENDING' : 'CONFIRMED',
-      confirmedAt: draft.customerPhone ? null : new Date(),
-      source: 'WHATSAPP_CMD',
-      agreedPrice: draft.agreedPrice ?? null,
-      agreedDuration: draft.durationMinutes || 60,
-      checkinChecklist: JSON.stringify([]),
-      notes: `Criado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`
-    },
-    include: { service: true, professional: true }
-  });
+  const isEdit = draft?.mode === 'EDIT' && Boolean(draft?.editAppointmentId);
+  let saved;
+  let dateOrTimeChanged = false;
+
+  if (isEdit) {
+    const existing = await prisma.appointment.findFirst({
+      where: { id: String(draft.editAppointmentId), tenantId: tenant.id },
+      include: { service: true, professional: true }
+    });
+    if (!existing) {
+      const missingMsg = 'Não encontrei mais esse agendamento na agenda (pode já ter sido removido).';
+      if (instanceName) {
+        const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+          ? lastMessageKey.remoteJid
+          : operatorPhone;
+        await evolutionClient
+          .sendTextMessage(instanceName, targetJid, missingMsg, lastMessageKey, overrideCfg, {})
+          .catch(() => {});
+      }
+      return { handled: true, action: 'not_found', text: missingMsg };
+    }
+
+    const nextScheduledAt = new Date(draft.scheduledAt);
+    dateOrTimeChanged = Math.abs(nextScheduledAt.getTime() - new Date(existing.scheduledAt).getTime()) >= 60 * 1000;
+    const nextPhone = draft.customerPhone || '';
+    const shouldResetConfirmation = Boolean(dateOrTimeChanged && nextPhone);
+
+    saved = await prisma.appointment.update({
+      where: { id: existing.id },
+      data: {
+        serviceId: draft.serviceId !== undefined ? draft.serviceId : existing.serviceId,
+        title: draft.serviceTitle || existing.title,
+        address: combinedAddress,
+        customerName: draft.customerName || existing.customerName,
+        customerPhone: nextPhone,
+        scheduledAt: nextScheduledAt,
+        agreedPrice: draft.agreedPrice !== undefined ? draft.agreedPrice : existing.agreedPrice,
+        agreedDuration: draft.durationMinutes || existing.agreedDuration || 60,
+        status: existing.status === 'CANCELLED' ? 'CONFIRMED' : existing.status,
+        ...(shouldResetConfirmation
+          ? { confirmationStatus: 'PENDING', confirmationSentAt: null, confirmedAt: null }
+          : {}),
+        notes: `${existing.notes ? `${existing.notes} | ` : ''}Alterado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`.slice(0, 500)
+      },
+      include: { service: true, professional: true }
+    });
+  } else {
+    saved = await prisma.appointment.create({
+      data: {
+        tenantId: tenant.id,
+        serviceId: draft.serviceId || null,
+        title: draft.serviceTitle,
+        address: combinedAddress,
+        customerName: draft.customerName,
+        customerPhone: draft.customerPhone || '',
+        scheduledAt: new Date(draft.scheduledAt),
+        status: 'CONFIRMED',
+        confirmationStatus: draft.customerPhone ? 'PENDING' : 'CONFIRMED',
+        confirmedAt: draft.customerPhone ? null : new Date(),
+        source: 'WHATSAPP_CMD',
+        agreedPrice: draft.agreedPrice ?? null,
+        agreedDuration: draft.durationMinutes || 60,
+        checkinChecklist: JSON.stringify([]),
+        notes: `Criado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`
+      },
+      include: { service: true, professional: true }
+    });
+  }
 
   const tz = getTenantTimeZone(tenant);
   const dateFull = formatDateFullBr(saved.scheduledAt, tz);
   const dateBr = formatDateBr(saved.scheduledAt, tz);
   const timeBr = formatTimeBr(saved.scheduledAt, tz);
-  const savedMsg =
-    `Salvo na agenda! ✅\n\n` +
-    `*${saved.title}* para *${saved.customerName}* em *${dateFull} às ${timeBr}h*` +
-    `${saved.address ? ` (${saved.address})` : ''}.` +
-    `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
+  const savedMsg = isEdit
+    ? `Alteração salva na agenda! ✅\n\n` +
+      `*${saved.title}* para *${saved.customerName}* atualizado para *${dateFull} às ${timeBr}h*` +
+      `${saved.address ? ` (${saved.address})` : ''}.` +
+      `${dateOrTimeChanged && saved.customerPhone ? ' Como a data/horário mudou, a confirmação automática do cliente foi reativada.' : ''}`
+    : `Salvo na agenda! ✅\n\n` +
+      `*${saved.title}* para *${saved.customerName}* em *${dateFull} às ${timeBr}h*` +
+      `${saved.address ? ` (${saved.address})` : ''}.` +
+      `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
 
   const typingMs =
     syncPrefs?.typingIndicator !== false
@@ -1710,18 +1864,22 @@ async function commitOperatorDraft({
     customerPhone: operatorPhone,
     role: 'model',
     content: savedMsg,
-    metadata: { action: 'agenda_cmd_saved', appointmentId: saved.id }
+    metadata: { action: isEdit ? 'agenda_cmd_updated' : 'agenda_cmd_saved', appointmentId: saved.id }
   });
 
   await createAgendaBellNotification(tenant.id, {
-    title: `Novo agendamento via WhatsApp: ${saved.customerName}`,
-    message: `${contact?.name || contact?.phone || operatorPhone} adicionou "${saved.title}" para ${dateBr} às ${timeBr}${saved.address ? ` em ${saved.address}` : ''}.`,
+    title: isEdit
+      ? `Agendamento alterado via WhatsApp: ${saved.customerName}`
+      : `Novo agendamento via WhatsApp: ${saved.customerName}`,
+    message: isEdit
+      ? `${contact?.name || contact?.phone || operatorPhone} alterou "${saved.title}" para ${dateBr} às ${timeBr}${saved.address ? ` em ${saved.address}` : ''}.`
+      : `${contact?.name || contact?.phone || operatorPhone} adicionou "${saved.title}" para ${dateBr} às ${timeBr}${saved.address ? ` em ${saved.address}` : ''}.`,
     category: 'NEWS'
   });
 
   realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
 
-  return { handled: true, action: 'saved', appointment: saved, text: savedMsg };
+  return { handled: true, action: isEdit ? 'updated' : 'saved', appointment: saved, text: savedMsg };
 }
 
 async function cancelOperatorDraft({
@@ -2046,6 +2204,9 @@ async function createOrUpdateOperatorDraft({
 
   const draft = {
     isHelp: false,
+    mode: existingDraft?.mode || 'CREATE',
+    editAppointmentId: existingDraft?.editAppointmentId || null,
+    previousSummary: existingDraft?.previousSummary || null,
     customerName,
     customerPhone: contactResolution.phone || '',
     contactSource: contactResolution.source,
@@ -2064,7 +2225,9 @@ async function createOrUpdateOperatorDraft({
     updatedAt: Date.now()
   };
 
-  const conflictInfo = await checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes);
+  const conflictInfo = await checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes, {
+    excludeAppointmentId: draft.editAppointmentId || null
+  });
 
   return dispatchAgendaDraftPrompt({
     tenant,
@@ -2831,10 +2994,593 @@ async function generateAppointmentVoucherPdf(tenant, appointment) {
   };
 }
 
+/**
+ * Monta bloco de contexto com os agendamentos reais deste cliente no painel
+ * para que a IA consiga cancelar, confirmar, consultar ou remarcar de forma natural e elástica.
+ */
+async function buildCustomerAppointmentsContext(tenant, customerPhone) {
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('appointments') && !mods.includes('services')) return '';
+
+  const variants = phoneVariants(customerPhone);
+  if (variants.length === 0) return '';
+
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const appts = await prisma.appointment.findMany({
+    where: {
+      tenantId: tenant.id,
+      customerPhone: { in: variants },
+      scheduledAt: { gte: since }
+    },
+    include: { service: true, professional: true },
+    orderBy: { scheduledAt: 'asc' },
+    take: 6
+  });
+
+  if (appts.length === 0) return '';
+
+  const tz = getTenantTimeZone(tenant);
+  const lines = appts.map((a) => {
+    const label = a.title || a.service?.name || 'Serviço';
+    const dBr = formatDateBr(a.scheduledAt, tz);
+    const tBr = formatTimeBr(a.scheduledAt, tz);
+    const addr = a.address ? ` | Local: ${a.address}` : '';
+    return `- [ID: ${a.id}] ${label} | Dia ${dBr} às ${tBr}h${addr} | Status: ${a.status} | Confirmação: ${a.confirmationStatus}`;
+  });
+
+  const features = getAgendaFeatures(tenant);
+
+  return [
+    '=== AGENDAMENTOS REAIS DESTE CLIENTE NA AGENDA ===',
+    ...lines,
+    '',
+    'AÇÕES ADAPTATIVAS DE AGENDA QUE VOCÊ PODE EXECUTAR SOZINHO (TAGS OCULTAS NO FINAL DA RESPOSTA):',
+    '1. CANCELAR / DESMARCAR: Se o cliente pedir para cancelar ou desmarcar qualquer compromisso acima (mesmo que ele tenha acabado de confirmar antes, ou mesmo que você não tenha perguntado), confirme o cancelamento com empatia, pergunte se deseja remarcar para outro dia e inclua no final:',
+    '[CANCEL_APPOINTMENT:{"appointmentId":"ID_EXATO","reason":"Cancelado pelo cliente no WhatsApp"}]',
+    '   (NÃO precisa acionar [HANDOFF] só porque o cliente cancelou normalmente — só use [HANDOFF] se ele estiver irritado/reclamando.)',
+    '2. CONFIRMAR / RECONFIRMAR: Se o cliente confirmar um compromisso pendente ou mudar de ideia e reconfirmar um compromisso, responda de forma curta ("Perfeito, [Nome]. Qualquer coisa é só chamar por aqui!") e inclua no final:',
+    '[CONFIRM_APPOINTMENT:{"appointmentId":"ID_EXATO"}]',
+    features.clientSelfBooking
+      ? '3. REMARCAR: Se o cliente pedir para mudar o dia/horário e o novo horário estiver livre na disponibilidade acima, confirme a nova data/hora e inclua: [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Remarcado pelo cliente"}]'
+      : '3. REMARCAR: Se o cliente pedir para remarcar, pergunte primeiro qual dia/turno fica melhor (se ele ainda não disse). Quando já tiver a preferência de dia/horário, informe que vai encaminhar para a equipe ajustar a rota e inclua [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Solicitação de remarcação"}] + [HANDOFF].',
+    '4. Se o cliente tiver mais de um compromisso ativo e não deixar claro qual quer cancelar/alterar, pergunte educadamente qual deles antes de emitir a tag.'
+  ].join('\n');
+}
+
+async function findCustomerOwnedAppointment(tenantId, customerPhone, appointmentId, { includeCancelled = false } = {}) {
+  const variants = phoneVariants(customerPhone);
+  if (variants.length === 0) return null;
+
+  const baseWhere = {
+    tenantId,
+    customerPhone: { in: variants },
+    ...(includeCancelled ? {} : { status: { not: 'CANCELLED' } })
+  };
+
+  if (appointmentId) {
+    const exact = await prisma.appointment.findFirst({
+      where: { ...baseWhere, id: String(appointmentId).trim() },
+      include: { service: true, professional: true }
+    });
+    if (exact) return exact;
+  }
+
+  // Fallback seguro: se houver apenas 1 agendamento futuro/recente do próprio cliente neste tenant
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const candidates = await prisma.appointment.findMany({
+    where: { ...baseWhere, scheduledAt: { gte: since } },
+    include: { service: true, professional: true },
+    orderBy: { scheduledAt: 'asc' },
+    take: 2
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+/**
+ * Cancela um agendamento pertencente ao próprio cliente via ação adaptativa da IA (Multi-Tenant + Anti-IDOR).
+ */
+async function cancelAppointmentByCustomerAi({ tenant, customerPhone, appointmentId = null, reason = '' }) {
+  const appt = await findCustomerOwnedAppointment(tenant.id, customerPhone, appointmentId, { includeCancelled: false });
+  if (!appt) {
+    return { updated: false, reason: 'not_found_or_ambiguous' };
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const serviceLabel = appt.title || appt.service?.name || 'Serviço';
+  const dateBr = formatDateBr(appt.scheduledAt, tz);
+  const timeBr = formatTimeBr(appt.scheduledAt, tz);
+  const storedReason = String(reason || 'Cancelado pelo cliente no WhatsApp').trim().slice(0, 220);
+
+  const updated = await prisma.appointment.update({
+    where: { id: appt.id },
+    data: {
+      status: 'CANCELLED',
+      confirmationStatus: 'DECLINED',
+      confirmedAt: new Date(),
+      confirmationReplyText: storedReason
+    },
+    include: { service: true, professional: true }
+  });
+
+  await createAgendaBellNotification(tenant.id, {
+    title: `❌ Agendamento cancelado: ${appt.customerName || customerPhone}`,
+    message: `${appt.customerName || customerPhone} cancelou ${serviceLabel} (${dateBr} às ${timeBr}h) pelo WhatsApp.${storedReason ? ` Motivo: "${storedReason}"` : ''}`,
+    severity: 'ALERT',
+    actionTab: 'appointments'
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+  return { updated: true, appointment: updated };
+}
+
+/**
+ * Confirma ou reconfirma um agendamento pertencente ao próprio cliente via ação adaptativa da IA.
+ */
+async function confirmAppointmentByCustomerAi({ tenant, customerPhone, appointmentId = null }) {
+  const appt = await findCustomerOwnedAppointment(tenant.id, customerPhone, appointmentId, { includeCancelled: true });
+  if (!appt) {
+    return { updated: false, reason: 'not_found_or_ambiguous' };
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const serviceLabel = appt.title || appt.service?.name || 'Serviço';
+  const dateBr = formatDateBr(appt.scheduledAt, tz);
+  const timeBr = formatTimeBr(appt.scheduledAt, tz);
+
+  const updated = await prisma.appointment.update({
+    where: { id: appt.id },
+    data: {
+      status: 'CONFIRMED',
+      confirmationStatus: 'CONFIRMED',
+      confirmedAt: new Date(),
+      confirmationReplyText: 'Confirmado pelo cliente no WhatsApp'
+    },
+    include: { service: true, professional: true }
+  });
+
+  await createAgendaBellNotification(tenant.id, {
+    title: `✅ Agendamento confirmado: ${appt.customerName || customerPhone}`,
+    message: `${appt.customerName || customerPhone} confirmou ${serviceLabel} (${dateBr} às ${timeBr}h) pelo WhatsApp.`,
+    severity: 'INFO',
+    actionTab: 'appointments'
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+  return { updated: true, appointment: updated };
+}
+
+/**
+ * Processa solicitação de remarcação feita pelo cliente via ação adaptativa da IA.
+ */
+async function rescheduleAppointmentByCustomerAi({
+  tenant,
+  customerPhone,
+  appointmentId = null,
+  newDate = '',
+  newTime = '',
+  reason = ''
+}) {
+  const appt = await findCustomerOwnedAppointment(tenant.id, customerPhone, appointmentId, { includeCancelled: true });
+  if (!appt) {
+    return { updated: false, notified: false, reason: 'not_found_or_ambiguous' };
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const serviceLabel = appt.title || appt.service?.name || 'Serviço';
+  const oldDateBr = formatDateBr(appt.scheduledAt, tz);
+  const oldTimeBr = formatTimeBr(appt.scheduledAt, tz);
+  const features = getAgendaFeatures(tenant);
+
+  const hasValidDate = /^\d{4}-\d{2}-\d{2}$/.test(String(newDate || '').trim());
+  const cleanTime = /^\d{1,2}:\d{2}$/.test(String(newTime || '').trim())
+    ? String(newTime).trim().padStart(5, '0')
+    : formatTimeBr(appt.scheduledAt, tz);
+
+  if (features.clientSelfBooking && hasValidDate) {
+    const nextScheduledAt = parseIsoDateAndTimeInZone(String(newDate).trim(), cleanTime, tz);
+    if (nextScheduledAt && !Number.isNaN(nextScheduledAt.getTime())) {
+      const duration = Number(appt.agreedDuration || appt.service?.durationMinutes || 60);
+      const conflict = await checkSlotConflict(tenant.id, nextScheduledAt, duration, {
+        professionalId: appt.professionalId || null,
+        excludeAppointmentId: appt.id
+      });
+      if (!conflict.hasConflict) {
+        const updated = await prisma.appointment.update({
+          where: { id: appt.id },
+          data: {
+            scheduledAt: nextScheduledAt,
+            status: 'CONFIRMED',
+            confirmationStatus: 'CONFIRMED',
+            confirmedAt: new Date(),
+            confirmationReplyText: String(reason || `Remarcado pelo cliente para ${newDate} ${cleanTime}`).slice(0, 220)
+          },
+          include: { service: true, professional: true }
+        });
+        const newDateBr = formatDateBr(nextScheduledAt, tz);
+        await createAgendaBellNotification(tenant.id, {
+          title: `📅 Agendamento remarcado: ${appt.customerName || customerPhone}`,
+          message: `${appt.customerName || customerPhone} remarcou ${serviceLabel} de ${oldDateBr} às ${oldTimeBr}h para ${newDateBr} às ${cleanTime}h pelo WhatsApp.`,
+          severity: 'INFO',
+          actionTab: 'appointments'
+        });
+        realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+        return { updated: true, notified: true, appointment: updated };
+      }
+    }
+  }
+
+  // Agenda gerenciada pela equipe (ou horário ocupado): registra pedido no Sino para a equipe ajustar
+  const requestedSlot = hasValidDate ? `${newDate} às ${cleanTime}h` : String(reason || 'nova data a combinar');
+  await createAgendaBellNotification(tenant.id, {
+    title: `🔄 Pedido de remarcação: ${appt.customerName || customerPhone}`,
+    message: `${appt.customerName || customerPhone} pediu para remarcar ${serviceLabel} (${oldDateBr} às ${oldTimeBr}h) para ${requestedSlot}.`,
+    severity: 'ALERT',
+    actionTab: 'appointments'
+  });
+  return { updated: false, notified: true, appointment: appt };
+}
+
+/**
+ * Monta o contexto da agenda atual da empresa EXCLUSIVAMENTE para operadores autorizados (canUseAgendaCommand = true).
+ * Permite alterar data, horário, endereço, serviço ou cancelar agendamentos de qualquer cliente por texto ou áudio.
+ */
+async function buildStaffAgendaContext(tenant) {
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('appointments') && !mods.includes('services')) return '';
+
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const appts = await prisma.appointment.findMany({
+    where: {
+      tenantId: tenant.id,
+      status: { not: 'CANCELLED' },
+      scheduledAt: { gte: since }
+    },
+    include: { service: true, professional: true },
+    orderBy: { scheduledAt: 'asc' },
+    take: 25
+  });
+
+  if (appts.length === 0) {
+    return '=== AGENDA ATUAL DA EMPRESA (ACESSO EXCLUSIVO OPERADOR AUTORIZADO) ===\nNenhum agendamento ativo encontrado a partir de ontem.';
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const lines = appts.map((a) => {
+    const label = a.title || a.service?.name || 'Serviço';
+    const iso = formatDateIsoLocal(a.scheduledAt, tz);
+    const dBr = formatDateBr(a.scheduledAt, tz);
+    const tBr = formatTimeBr(a.scheduledAt, tz);
+    const addr = a.address ? ` | Local: ${a.address}` : '';
+    const phone = a.customerPhone ? ` | Tel: ${a.customerPhone}` : '';
+    return `- [ID: ${a.id}] Cliente: ${a.customerName || 'Cliente'} | Serviço: ${label} | Data: ${iso} (${dBr}) às ${tBr}h${addr}${phone} | Status: ${a.status}/${a.confirmationStatus}`;
+  });
+
+  return [
+    '=== AGENDA ATUAL DA EMPRESA (ACESSO EXCLUSIVO OPERADOR AUTORIZADO) ===',
+    ...lines
+  ].join('\n');
+}
+
+/**
+ * Busca agendamentos ativos da empresa para edição/cancelamento por operador autorizado (Multi-Tenant estrito).
+ */
+async function findStaffTargetAppointments(
+  tenantId,
+  { appointmentId = '', customerQuery = '', serviceQuery = '', dateIso = '' } = {},
+  timeZone = 'America/Sao_Paulo'
+) {
+  if (appointmentId) {
+    const exact = await prisma.appointment.findFirst({
+      where: {
+        id: String(appointmentId).trim(),
+        tenantId,
+        status: { not: 'CANCELLED' }
+      },
+      include: { service: true, professional: true }
+    });
+    if (exact) return { match: exact, candidates: [exact] };
+  }
+
+  const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  const allActive = await prisma.appointment.findMany({
+    where: {
+      tenantId,
+      status: { not: 'CANCELLED' },
+      scheduledAt: { gte: since }
+    },
+    include: { service: true, professional: true },
+    orderBy: { scheduledAt: 'asc' },
+    take: 60
+  });
+
+  if (allActive.length === 0) return { match: null, candidates: [] };
+
+  const normCust = normalizeText(customerQuery);
+  const normSvc = normalizeText(serviceQuery);
+  const custTokens = normCust.split(/\s+/).filter((t) => t.length >= 2);
+  const svcTokens = normSvc.split(/\s+/).filter((t) => t.length >= 3);
+  const filterDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || '').trim()) ? String(dateIso).trim() : '';
+
+  const scored = allActive
+    .map((appt) => {
+      let score = 0;
+      const nameNorm = normalizeText(appt.customerName || '');
+      const titleNorm = normalizeText(appt.title || appt.service?.name || '');
+      const addrNorm = normalizeText(appt.address || '');
+      const apptDate = formatDateIsoLocal(appt.scheduledAt, timeZone);
+
+      if (normCust) {
+        if (nameNorm === normCust) score += 100;
+        else if (nameNorm.includes(normCust) || normCust.includes(nameNorm)) score += 70;
+        else if (custTokens.length > 0) {
+          const hits = custTokens.filter((t) => nameNorm.includes(t) || addrNorm.includes(t)).length;
+          if (hits === custTokens.length) score += 60;
+          else if (hits > 0) score += hits * 22;
+        }
+      }
+
+      if (normSvc) {
+        if (titleNorm === normSvc) score += 45;
+        else if (titleNorm.includes(normSvc) || normSvc.includes(titleNorm)) score += 30;
+        else if (svcTokens.length > 0) {
+          const hits = svcTokens.filter((t) => titleNorm.includes(t)).length;
+          score += hits * 14;
+        }
+      }
+
+      if (filterDate && apptDate === filterDate) {
+        score += 35;
+      }
+
+      return { appt, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  if (scored.length === 0) {
+    return { match: null, candidates: [] };
+  }
+
+  const topScore = scored[0].score;
+  const topCandidates = scored.filter((s) => s.score >= topScore - 15).map((s) => s.appt);
+  return {
+    match: topCandidates.length === 1 ? topCandidates[0] : null,
+    candidates: topCandidates.slice(0, 5)
+  };
+}
+
+/**
+ * Carrega um agendamento existente do banco e monta um rascunho de edição em 2 etapas ("Resumo -> Sim")
+ * EXCLUSIVAMENTE para operadores autorizados (canUseAgendaCommand = true).
+ */
+async function createOrUpdateOperatorEditDraft({
+  tenant,
+  operatorPhone,
+  editPayload = {},
+  instanceName = null,
+  lastMessageKey = null,
+  syncPrefs = {},
+  overrideCfg = null
+}) {
+  const features = getAgendaFeatures(tenant);
+  if (!features.whatsappCommand) {
+    return { handled: false, reason: 'command_disabled' };
+  }
+
+  const contact = await isAuthorizedAgendaOperator(tenant.id, operatorPhone);
+  if (!contact) {
+    return { handled: false, reason: 'unauthorized' };
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const tenantCities = getTenantCityNames(tenant);
+
+  const sendStaffReply = async (msg, actionTag) => {
+    if (instanceName) {
+      const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+        ? lastMessageKey.remoteJid
+        : operatorPhone;
+      const typingMs =
+        syncPrefs?.typingIndicator !== false
+          ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(msg, tenant)))
+          : 0;
+      await evolutionClient
+        .sendTextMessage(
+          instanceName,
+          targetJid,
+          msg,
+          lastMessageKey,
+          overrideCfg,
+          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        )
+        .catch(() => {});
+    }
+    await chatSessionService.appendMessage({
+      tenantId: tenant.id,
+      customerPhone: operatorPhone,
+      role: 'model',
+      content: msg,
+      metadata: { action: actionTag }
+    });
+    return { handled: true, action: actionTag, text: msg };
+  };
+
+  const lookup = await findStaffTargetAppointments(
+    tenant.id,
+    {
+      appointmentId: editPayload.appointmentId || '',
+      customerQuery: editPayload.customerQuery || editPayload.customerName || '',
+      serviceQuery: editPayload.targetService || editPayload.serviceName || '',
+      dateIso: editPayload.currentDate || ''
+    },
+    tz
+  );
+
+  if (!lookup.match && lookup.candidates.length === 0) {
+    const queryLabel = editPayload.customerQuery || editPayload.customerName || 'esse cliente';
+    return sendStaffReply(
+      `Não encontrei nenhum agendamento ativo para *${queryLabel}* na agenda. Pode me dizer o nome exato do cliente ou a data atual do serviço?`,
+      'agenda_edit_not_found'
+    );
+  }
+
+  if (!lookup.match && lookup.candidates.length > 1) {
+    const listText = lookup.candidates
+      .map((a, idx) => {
+        const dBr = formatDateBr(a.scheduledAt, tz);
+        const tBr = formatTimeBr(a.scheduledAt, tz);
+        const label = a.title || a.service?.name || 'Serviço';
+        return `${idx + 1}. *${a.customerName}* — ${label} (${dBr} às ${tBr}h)`;
+      })
+      .join('\n');
+    return sendStaffReply(
+      `Encontrei mais de um agendamento parecido na agenda:\n\n${listText}\n\nQual deles você quer alterar?`,
+      'agenda_edit_ambiguous'
+    );
+  }
+
+  const existing = lookup.match;
+  const existingDateIso = formatDateIsoLocal(existing.scheduledAt, tz);
+  const existingDateFull = formatDateFullBr(existing.scheduledAt, tz);
+  const existingTimeStr = formatTimeBr(existing.scheduledAt, tz);
+  const existingSplit = splitAddressAndCity(existing.address || '', '', tenantCities);
+  const existingServiceTitle = existing.title || existing.service?.name || 'Atendimento agendado';
+
+  const baseDraft = {
+    mode: 'EDIT',
+    editAppointmentId: existing.id,
+    previousSummary: {
+      customerName: existing.customerName || 'Cliente',
+      serviceTitle: existingServiceTitle,
+      dateIso: existingDateIso,
+      dateFull: existingDateFull,
+      timeBr: existingTimeStr,
+      localAddress: existingSplit.localAddress || '',
+      city: existingSplit.city || '',
+      address: existing.address || ''
+    },
+    customerName: existing.customerName || 'Cliente',
+    customerPhone: existing.customerPhone || '',
+    contactSource: existing.customerPhone ? 'operator_provided' : 'not_found',
+    matchedContactName: existing.customerName || null,
+    contactAvatarUrl: null,
+    serviceTitle: existingServiceTitle,
+    serviceId: existing.serviceId || null,
+    agreedPrice: existing.agreedPrice ?? null,
+    localAddress: existingSplit.localAddress || '',
+    city: existingSplit.city || '',
+    address: existing.address || null,
+    dateIso: existingDateIso,
+    timeStr: existingTimeStr,
+    scheduledAt: new Date(existing.scheduledAt).toISOString(),
+    durationMinutes: existing.agreedDuration || existing.service?.durationMinutes || 60
+  };
+
+  // Aplica apenas os campos efetivamente alterados pelo operador
+  const patchBooking = {};
+  if (editPayload.newCustomerName) patchBooking.customerName = editPayload.newCustomerName;
+  if (editPayload.customerPhone) patchBooking.customerPhone = editPayload.customerPhone;
+  if (editPayload.newServiceName || editPayload.serviceName) {
+    patchBooking.serviceName = editPayload.newServiceName || editPayload.serviceName;
+  }
+  if (editPayload.date || editPayload.newDate) {
+    patchBooking.date = editPayload.newDate || editPayload.date;
+  }
+  if (editPayload.time || editPayload.newTime) {
+    patchBooking.time = editPayload.newTime || editPayload.time;
+  }
+  if (editPayload.localAddress !== undefined && editPayload.localAddress !== '') {
+    patchBooking.localAddress = editPayload.localAddress;
+  }
+  if (editPayload.city !== undefined && editPayload.city !== '') {
+    patchBooking.city = editPayload.city;
+  }
+  if (editPayload.address !== undefined && editPayload.address !== '') {
+    patchBooking.address = editPayload.address;
+  }
+  if (editPayload.durationMinutes) {
+    patchBooking.durationMinutes = editPayload.durationMinutes;
+  }
+
+  return createOrUpdateOperatorDraft({
+    tenant,
+    operatorPhone,
+    booking: patchBooking,
+    existingDraft: baseDraft,
+    instanceName,
+    lastMessageKey,
+    syncPrefs,
+    overrideCfg
+  });
+}
+
+/**
+ * Cancela um agendamento de qualquer cliente da empresa a pedido de um operador autorizado (canUseAgendaCommand = true).
+ */
+async function cancelAppointmentByStaffAi({
+  tenant,
+  operatorPhone,
+  appointmentId = '',
+  customerQuery = '',
+  reason = ''
+}) {
+  const features = getAgendaFeatures(tenant);
+  if (!features.whatsappCommand) {
+    return { updated: false, reason: 'command_disabled' };
+  }
+
+  const contact = await isAuthorizedAgendaOperator(tenant.id, operatorPhone);
+  if (!contact) {
+    return { updated: false, reason: 'unauthorized' };
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const lookup = await findStaffTargetAppointments(
+    tenant.id,
+    { appointmentId, customerQuery },
+    tz
+  );
+
+  if (!lookup.match) {
+    return { updated: false, reason: lookup.candidates.length > 1 ? 'ambiguous' : 'not_found' };
+  }
+
+  const appt = lookup.match;
+  const serviceLabel = appt.title || appt.service?.name || 'Serviço';
+  const dateBr = formatDateBr(appt.scheduledAt, tz);
+  const timeBr = formatTimeBr(appt.scheduledAt, tz);
+  const storedReason = String(
+    reason || `Cancelado via WhatsApp por ${contact.name || contact.phone || operatorPhone}`
+  ).slice(0, 220);
+
+  const updated = await prisma.appointment.update({
+    where: { id: appt.id },
+    data: {
+      status: 'CANCELLED',
+      confirmationStatus: 'DECLINED',
+      confirmedAt: new Date(),
+      confirmationReplyText: storedReason
+    },
+    include: { service: true, professional: true }
+  });
+
+  await createAgendaBellNotification(tenant.id, {
+    title: `❌ Agendamento cancelado pela equipe: ${appt.customerName || 'Cliente'}`,
+    message: `${contact.name || contact.phone || operatorPhone} cancelou ${serviceLabel} de ${appt.customerName || 'Cliente'} (${dateBr} às ${timeBr}h) pelo WhatsApp.`,
+    severity: 'ALERT',
+    actionTab: 'appointments'
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+  return { updated: true, appointment: updated };
+}
+
 module.exports = {
   DEFAULT_AGENDA_FEATURES,
   AGENDA_PRESETS,
   phoneVariants,
+  formatClientGreetingName,
+  getServiceArticle,
   isAuthorizedAgendaOperator,
   getAgendaFeatures,
   updateTenantAgendaFeatures,
@@ -2842,6 +3588,14 @@ module.exports = {
   checkSlotConflict,
   getAvailableSlots,
   buildAvailabilityPromptContext,
+  buildCustomerAppointmentsContext,
+  buildStaffAgendaContext,
+  findStaffTargetAppointments,
+  cancelAppointmentByCustomerAi,
+  confirmAppointmentByCustomerAi,
+  rescheduleAppointmentByCustomerAi,
+  createOrUpdateOperatorEditDraft,
+  cancelAppointmentByStaffAi,
   sendAppointmentConfirmation,
   classifyYesNo,
   tryHandleConfirmationReply,
