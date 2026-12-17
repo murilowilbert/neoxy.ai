@@ -557,16 +557,16 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           key={`${keyPrefix}-${pill.key}`}
           type="button"
           onClick={() => setStatusFilter(pill.key)}
-          className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
+          className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
             active
               ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
               : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
           }`}
         >
-          <span className={`w-2 h-2 rounded-full ${pill.dot}`} />
+          <span className={`w-2 h-2 rounded-full shrink-0 ${pill.dot}`} />
           <span>{pill.label}</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
+            className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
               active
                 ? 'bg-white/15 text-current dark:bg-black/15'
                 : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'

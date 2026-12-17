@@ -1132,13 +1132,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       type="button"
                       data-testid="client-chip-data"
                       onClick={() => setModalSubTab('data')}
-                      className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold border transition-all ${
+                      className={`inline-flex items-center gap-1.5 h-9 pl-[10px] pr-3.5 rounded-full text-xs font-semibold border transition-all ${
                         modalSubTab === 'data'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                          : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                       }`}
                     >
-                      <User className="w-3.5 h-3.5" />
+                      <User className="w-3.5 h-3.5 shrink-0" />
                       <span>Dados</span>
                     </button>
 
@@ -1146,16 +1146,16 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       type="button"
                       data-testid="client-chip-history"
                       onClick={() => setModalSubTab('history')}
-                      className={`inline-flex items-center gap-2 h-9 px-4 rounded-full text-xs font-semibold border transition-all ${
+                      className={`inline-flex items-center gap-2 h-9 pl-[10px] pr-[6px] rounded-full text-xs font-semibold border transition-all ${
                         modalSubTab === 'history'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                          : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                       }`}
                     >
-                      <History className="w-3.5 h-3.5" />
+                      <History className="w-3.5 h-3.5 shrink-0" />
                       <span>Histórico</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
+                        className={`inline-flex items-center justify-center h-[22px] min-w-[22px] px-1.5 rounded-full text-[10px] leading-none tabular-data ${
                           modalSubTab === 'history'
                             ? 'bg-white/15 text-current dark:bg-black/15'
                             : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
