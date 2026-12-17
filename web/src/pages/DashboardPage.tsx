@@ -95,6 +95,7 @@ import {
   WhatsAppContactsSidePanel,
   WhatsAppPickerButton
 } from '../components/WhatsAppContactPickerPopover';
+import { RegisteredClientsSidePanel } from '../components/RegisteredClientsSidePanel';
 import { CardGridSkeleton, TableSkeleton, ChatReplySkeleton } from '../components/Skeleton';
 
 interface DashboardPageProps {
@@ -338,7 +339,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     sendConfirmationNow: false
   });
   const [customChecklistInput, setCustomChecklistInput] = useState('');
-  const [apptSidePanelMode, setApptSidePanelMode] = useState<'none' | 'models' | 'contacts'>('none');
+  const [apptSidePanelMode, setApptSidePanelMode] = useState<'none' | 'models' | 'contacts' | 'clients'>('none');
+  const [apptRenderedSidePanel, setApptRenderedSidePanel] = useState<'models' | 'contacts' | 'clients'>('clients');
+
+  function setApptSidePanel(next: 'none' | 'models' | 'contacts' | 'clients') {
+    if (next !== 'none') setApptRenderedSidePanel(next);
+    setApptSidePanelMode(next);
+  }
 
   // Estado compartilhado da Gaveta Lateral de Templates
   const [templateSearch, setTemplateSearch] = useState('');
@@ -1109,7 +1116,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
     setContactPickerQuery('');
     setCustomChecklistInput('');
-    setApptSidePanelMode('none');
+    setApptSidePanel('none');
     setApptModalOpen(true);
   }
 
@@ -1148,7 +1155,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
     setContactPickerQuery('');
     setCustomChecklistInput('');
-    setApptSidePanelMode('none');
+    setApptSidePanel('none');
     setApptModalOpen(true);
   }
 
@@ -2507,7 +2514,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     isOpen: boolean,
     onClose: () => void,
     currentText: string,
-    onToggleInstruction: (snippet: string) => void
+    onToggleInstruction: (snippet: string) => void,
+    bare = false
   ) {
     const matchingTemplates = templates.filter(
       (t) =>
@@ -2515,16 +2523,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         t.instruction.toLowerCase().includes(templateSearch.toLowerCase())
     );
 
-    return (
+    const templatesBody = (
       <>
-        {isOpen && (
-          <div
-            onClick={onClose}
-            aria-hidden="true"
-            className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
-          />
-        )}
-        <div className={`nx-modal-side-panel ${isOpen ? 'open' : ''}`}>
           <div className="min-[901px]:hidden pt-3 pb-1 flex justify-center shrink-0">
             <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
           </div>
@@ -2676,6 +2676,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           )}
         </div>
+      </>
+    );
+
+    if (bare) {
+      return templatesBody;
+    }
+
+    return (
+      <>
+        {isOpen && (
+          <div
+            onClick={onClose}
+            aria-hidden="true"
+            className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
+          />
+        )}
+        <div className={`nx-modal-side-panel ${isOpen ? 'open' : ''}`}>
+          {templatesBody}
         </div>
       </>
     );
@@ -6736,15 +6754,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <form onSubmit={handleSaveAppointment} className="space-y-4">
                 {/* Linha 1: Nome do Cliente + Telefone WhatsApp com botão minimalista da logo do WhatsApp */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="nx-field !mb-0">
+                  <div className="nx-field !mb-0 relative">
                     <input
                       type="text"
                       placeholder=" "
                       required
                       value={apptForm.customerName}
+                      data-testid="appt-customer-name-input"
                       onChange={(e) => setApptForm({ ...apptForm, customerName: e.target.value })}
+                      style={{ paddingRight: '46px' }}
                     />
                     <label>Nome do cliente *</label>
+                    <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setApptSidePanel(apptSidePanelMode === 'clients' ? 'none' : 'clients')
+                        }
+                        aria-label="Pesquisar clientes cadastrados"
+                        title="Pesquisar clientes cadastrados"
+                        data-testid="appt-client-picker-trigger"
+                        className={`w-[32px] h-[32px] sm:w-[30px] sm:h-[30px] rounded-lg sm:rounded-md border flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+                          apptSidePanelMode === 'clients'
+                            ? 'border-[#0A0A0B] bg-[#0A0A0B] text-[#D4FF00] dark:border-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] shadow-sm'
+                            : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] hover:text-[var(--nx-primary)]'
+                        }`}
+                      >
+                        <Search className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="nx-field !mb-0 relative">
@@ -6760,7 +6798,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <WhatsAppPickerButton
                         active={apptSidePanelMode === 'contacts'}
                         onClick={() =>
-                          setApptSidePanelMode((m) => (m === 'contacts' ? 'none' : 'contacts'))
+                          setApptSidePanel(apptSidePanelMode === 'contacts' ? 'none' : 'contacts')
                         }
                       />
                     </div>
@@ -6940,7 +6978,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setApptSidePanelMode((m) => (m === 'models' ? 'none' : 'models'))
+                        setApptSidePanel(apptSidePanelMode === 'models' ? 'none' : 'models')
                       }
                       data-testid="appt-open-models-arrow"
                       aria-label={
@@ -7026,32 +7064,80 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </form>
             </div>
 
-            {apptSidePanelMode === 'contacts' ? (
-              <WhatsAppContactsSidePanel
-                isOpen={true}
-                onClose={() => setApptSidePanelMode('none')}
-                contacts={contacts}
-                selectedPhone={apptForm.customerPhone}
-                onSelect={(contact) =>
-                  setApptForm((prev) => ({
-                    ...prev,
-                    customerName: contact.name || contact.pushName || prev.customerName,
-                    customerPhone: contact.phone
-                  }))
-                }
+            {apptSidePanelMode !== 'none' && (
+              <div
+                onClick={() => setApptSidePanel('none')}
+                aria-hidden="true"
+                className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
               />
-            ) : (
-              renderCoupledTemplatesSidePanel(
-                apptSidePanelMode === 'models',
-                () => setApptSidePanelMode('none'),
-                apptForm.notes,
-                (snippet) =>
-                  setApptForm((prev) => ({
-                    ...prev,
-                    notes: toggleSmartChipText(prev.notes, snippet)
-                  }))
-              )
             )}
+            <div
+              className={`nx-modal-side-panel ${apptSidePanelMode !== 'none' ? 'open' : ''}`}
+              role={apptSidePanelMode !== 'none' ? 'dialog' : undefined}
+              aria-label={
+                apptRenderedSidePanel === 'clients'
+                  ? 'Selecionar Cliente Cadastrado'
+                  : apptRenderedSidePanel === 'contacts'
+                  ? 'Contatos do WhatsApp'
+                  : 'Modelos Salvos'
+              }
+              data-testid={
+                apptRenderedSidePanel === 'clients'
+                  ? 'appt-client-side-panel'
+                  : apptRenderedSidePanel === 'contacts'
+                  ? 'whatsapp-contacts-side-panel'
+                  : undefined
+              }
+            >
+              {apptRenderedSidePanel === 'clients' ? (
+                <RegisteredClientsSidePanel
+                  bare
+                  isOpen={apptSidePanelMode === 'clients'}
+                  onClose={() => setApptSidePanel('none')}
+                  clients={clients}
+                  selectedClientName={apptForm.customerName}
+                  testIdPrefix="appt"
+                  onSelect={(client) => {
+                    setApptForm((prev) => ({
+                      ...prev,
+                      customerName:
+                        client.tradeName || client.legalName || client.representativeName || prev.customerName,
+                      customerPhone: client.linkedContactPhone || client.phone || prev.customerPhone,
+                      address: client.address || prev.address
+                    }));
+                    showToast(`Cliente "${client.tradeName}" selecionado.`);
+                    setApptSidePanel('none');
+                  }}
+                />
+              ) : apptRenderedSidePanel === 'contacts' ? (
+                <WhatsAppContactsSidePanel
+                  bare
+                  isOpen={apptSidePanelMode === 'contacts'}
+                  onClose={() => setApptSidePanel('none')}
+                  contacts={contacts}
+                  selectedPhone={apptForm.customerPhone}
+                  onSelect={(contact) =>
+                    setApptForm((prev) => ({
+                      ...prev,
+                      customerName: contact.name || contact.pushName || prev.customerName,
+                      customerPhone: contact.phone
+                    }))
+                  }
+                />
+              ) : (
+                renderCoupledTemplatesSidePanel(
+                  apptSidePanelMode === 'models',
+                  () => setApptSidePanel('none'),
+                  apptForm.notes,
+                  (snippet) =>
+                    setApptForm((prev) => ({
+                      ...prev,
+                      notes: toggleSmartChipText(prev.notes, snippet)
+                    })),
+                  true
+                )
+              )}
+            </div>
           </div>
         </div>
       )}

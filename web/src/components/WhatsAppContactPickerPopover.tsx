@@ -108,6 +108,7 @@ interface WhatsAppContactsSidePanelProps {
   selectedPhone?: string;
   onSelect: (contact: WhatsAppContactItem) => void;
   standalone?: boolean;
+  bare?: boolean;
 }
 
 /**
@@ -122,14 +123,15 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
   contacts,
   selectedPhone = '',
   onSelect,
-  standalone = false
+  standalone = false,
+  bare = false
 }) => {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
-      const t = setTimeout(() => inputRef.current?.focus(), 120);
+      const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 140);
       return () => clearTimeout(t);
     }
     setQuery('');
@@ -275,6 +277,10 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
       </div>
     </>
   );
+
+  if (bare) {
+    return panelBody;
+  }
 
   if (standalone) {
     if (!isOpen || typeof document === 'undefined') return null;

@@ -4,7 +4,6 @@ import {
   AlertCircle,
   Bell,
   BellOff,
-  Building2,
   Check,
   ChevronRight,
   CircleDollarSign,
@@ -44,6 +43,7 @@ import {
   WhatsAppContactsSidePanel,
   WhatsAppPickerButton
 } from '../WhatsAppContactPickerPopover';
+import { RegisteredClientsSidePanel } from '../RegisteredClientsSidePanel';
 
 export interface BillingItem {
   id: string;
@@ -349,9 +349,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [extractingFile, setExtractingFile] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [waPanelOpen, setWaPanelOpen] = useState(false);
-  const [clientPanelOpen, setClientPanelOpen] = useState(false);
-  const [clientPanelQuery, setClientPanelQuery] = useState('');
+  const [sidePanelMode, setSidePanelMode] = useState<'none' | 'whatsapp' | 'clients'>('none');
+  const [renderedSidePanel, setRenderedSidePanel] = useState<'whatsapp' | 'clients'>('clients');
+  const waPanelOpen = sidePanelMode === 'whatsapp';
+  const clientPanelOpen = sidePanelMode === 'clients';
+  function openSidePanel(next: 'none' | 'whatsapp' | 'clients') {
+    if (next !== 'none') setRenderedSidePanel(next);
+    setSidePanelMode(next);
+  }
   const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
   const emailFieldRef = useRef<HTMLDivElement | null>(null);
   const [emailDropdownRect, setEmailDropdownRect] = useState<{
@@ -520,22 +525,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     };
   }, [isEmailDropdownVisible, emailSuggestions.length]);
 
-  const filteredModalClients = useMemo(() => {
-    const q = normalizeStr(clientPanelQuery);
-    const qDigits = normalizeDigits(clientPanelQuery);
-    if (!q) return clients;
-    return clients.filter((c) => {
-      const hay = normalizeStr(
-        [c.tradeName, c.legalName, c.representativeName, c.email, c.address].filter(Boolean).join(' ')
-      );
-      if (hay.includes(q)) return true;
-      if (qDigits && (normalizeDigits(c.document).includes(qDigits) || normalizeDigits(c.phone).includes(qDigits))) {
-        return true;
-      }
-      return false;
-    });
-  }, [clients, clientPanelQuery]);
-
   function applyClientToForm(client: ClientItem, notifyLabel?: string) {
     setForm((prev) => ({
       ...prev,
@@ -602,9 +591,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     });
     setFieldErrors({});
     setSuggestedClientPrompt(null);
-    setWaPanelOpen(false);
-    setClientPanelOpen(false);
-    setClientPanelQuery('');
+    openSidePanel('none');
     setShowEmailSuggestions(false);
     setModalOpen(true);
   }
@@ -636,9 +623,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     });
     setFieldErrors({});
     setSuggestedClientPrompt(null);
-    setWaPanelOpen(false);
-    setClientPanelOpen(false);
-    setClientPanelQuery('');
+    openSidePanel('none');
     setShowEmailSuggestions(false);
     setModalOpen(true);
   }
@@ -2198,10 +2183,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       <div className="absolute right-[8px] top-[7px] z-10 flex items-center">
                         <button
                           type="button"
-                          onClick={() => {
-                            setWaPanelOpen(false);
-                            setClientPanelOpen((o) => !o);
-                          }}
+                          onClick={() => openSidePanel(clientPanelOpen ? 'none' : 'clients')}
                           aria-label="Pesquisar clientes cadastrados"
                           title="Pesquisar clientes cadastrados"
                           data-testid="billing-client-picker-trigger"
@@ -2280,10 +2262,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       <div className="absolute right-[8px] top-[7px] z-10 flex items-center">
                         <WhatsAppPickerButton
                           active={waPanelOpen}
-                          onClick={() => {
-                            setClientPanelOpen(false);
-                            setWaPanelOpen((o) => !o);
-                          }}
+                          onClick={() => openSidePanel(waPanelOpen ? 'none' : 'whatsapp')}
                         />
                       </div>
                     </div>
@@ -2439,121 +2418,58 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 </form>
               </div>
 
-              {!clientPanelOpen && (
-                <WhatsAppContactsSidePanel
-                  isOpen={waPanelOpen}
-                  onClose={() => setWaPanelOpen(false)}
-                  contacts={whatsappContacts}
-                  selectedPhone={form.customerPhone}
-                  onSelect={(contact) => {
-                    const displayName = contact.name || contact.pushName || '';
-                    setForm((prev) => ({
-                      ...prev,
-                      customerPhone: contact.phone,
-                      customerName: prev.customerName.trim() ? prev.customerName : displayName
-                    }));
-                  }}
+              {sidePanelMode !== 'none' && (
+                <div
+                  className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
+                  onClick={() => openSidePanel('none')}
                 />
               )}
-
-              {/* Painel Lateral Acoplado: Pesquisa de Clientes Cadastrados */}
-              {clientPanelOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-[10015] bg-black/50 backdrop-blur-[2px] min-[901px]:hidden"
-                    onClick={() => setClientPanelOpen(false)}
+              <div
+                className={`nx-modal-side-panel ${sidePanelMode !== 'none' ? 'open' : ''}`}
+                role={sidePanelMode !== 'none' ? 'dialog' : undefined}
+                aria-label={
+                  renderedSidePanel === 'clients'
+                    ? 'Selecionar Cliente Cadastrado'
+                    : 'Contatos do WhatsApp'
+                }
+                data-testid={
+                  renderedSidePanel === 'clients'
+                    ? 'billing-client-side-panel'
+                    : 'whatsapp-contacts-side-panel'
+                }
+              >
+                {renderedSidePanel === 'whatsapp' ? (
+                  <WhatsAppContactsSidePanel
+                    bare
+                    isOpen={waPanelOpen}
+                    onClose={() => openSidePanel('none')}
+                    contacts={whatsappContacts}
+                    selectedPhone={form.customerPhone}
+                    onSelect={(contact) => {
+                      const displayName = contact.name || contact.pushName || '';
+                      setForm((prev) => ({
+                        ...prev,
+                        customerPhone: contact.phone,
+                        customerName: prev.customerName.trim() ? prev.customerName : displayName
+                      }));
+                    }}
                   />
-                  <div
-                    className="nx-modal-side-panel open"
-                    role="dialog"
-                    aria-label="Selecionar Cliente Cadastrado"
-                    data-testid="billing-client-side-panel"
-                  >
-                    <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--nx-border)] shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
-                        <span className="text-sm font-bold text-[var(--nx-text)] truncate">
-                          Clientes Cadastrados
-                        </span>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] tabular-data shrink-0">
-                          {clients.length}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setClientPanelOpen(false)}
-                        aria-label="Fechar lista de clientes"
-                        className="w-7 h-7 rounded-full border border-[var(--nx-border-strong)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="p-3 border-b border-[var(--nx-border)] shrink-0">
-                      <div className="relative">
-                        <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={clientPanelQuery}
-                          onChange={(e) => setClientPanelQuery(e.target.value)}
-                          placeholder="Buscar nome, CPF/CNPJ, telefone..."
-                          data-testid="billing-client-panel-search"
-                          className="nx-search-input w-full !h-9 !text-xs"
-                          autoFocus
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-2 space-y-1">
-                      {filteredModalClients.length === 0 ? (
-                        <div className="py-10 px-4 text-center text-xs text-[var(--nx-subtle)]">
-                          Nenhum cliente encontrado.
-                        </div>
-                      ) : (
-                        filteredModalClients.slice(0, 60).map((client) => {
-                          const selected = form.clientId === client.id;
-                          const docDisplay = client.document ? formatCpfCnpj(client.document) : '';
-                          const initial = (client.tradeName || client.legalName || 'C')
-                            .trim()
-                            .charAt(0)
-                            .toUpperCase();
-                          return (
-                            <button
-                              key={client.id}
-                              type="button"
-                              onClick={() => {
-                                applyClientToForm(client, `Cliente "${client.tradeName}" selecionado.`);
-                                setClientPanelOpen(false);
-                              }}
-                              data-testid={`billing-client-option-${client.id}`}
-                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-colors ${
-                                selected
-                                  ? 'border-[var(--nx-primary)] bg-[var(--nx-primary-soft)]'
-                                  : 'border-transparent hover:bg-[var(--nx-surface-alt)]'
-                              }`}
-                            >
-                              <div className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-xs font-bold text-[var(--nx-text)] shrink-0">
-                                {initial}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-semibold text-[var(--nx-text)] truncate">
-                                  {client.tradeName}
-                                </div>
-                                <div className="text-[11px] text-[var(--nx-muted)] truncate tabular-data">
-                                  {docDisplay || client.linkedContactPhone || client.phone || client.email || 'Sem documento'}
-                                </div>
-                              </div>
-                              {selected && (
-                                <Check className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
+                ) : (
+                  <RegisteredClientsSidePanel
+                    bare
+                    isOpen={clientPanelOpen}
+                    onClose={() => openSidePanel('none')}
+                    clients={clients}
+                    selectedClientId={form.clientId}
+                    selectedClientName={form.customerName}
+                    testIdPrefix="billing"
+                    onSelect={(client) => {
+                      applyClientToForm(client, `Cliente "${client.tradeName}" selecionado.`);
+                      openSidePanel('none');
+                    }}
+                  />
+                )}
+              </div>
             </div>
           </div>,
           document.body

@@ -612,8 +612,9 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
+              className="h-10 shrink-0"
               size="sm"
-              radius={10}
+              radius={9}
               gap={4}
               swell={0}
               barge={0}

@@ -80,3 +80,16 @@
 .jelly-radio__label {
   white-space: nowrap;
 }
+
+.jelly-radio.h-10 {
+  height: 2.5rem;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+.jelly-radio.h-10 .jelly-radio__chip {
+  height: 100%;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}

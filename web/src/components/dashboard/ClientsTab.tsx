@@ -313,6 +313,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   const [waPanelOpen, setWaPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [isAvatarDragging, setIsAvatarDragging] = useState(false);
+  const avatarDragDepthRef = useRef(0);
   const [cepLoading, setCepLoading] = useState(false);
   const [cepStatus, setCepStatus] = useState<'' | 'ok' | 'not_found'>('');
   const [fieldErrors, setFieldErrors] = useState<{ tradeName?: string; email?: string }>({});
@@ -673,9 +675,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     }
   }
 
-  async function handlePhotoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function uploadAvatarFile(file: File) {
     if (!file.type.startsWith('image/')) {
       onNotify('Selecione uma imagem válida (PNG, JPG ou WebP).');
       return;
@@ -705,6 +705,12 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  }
+
+  async function handlePhotoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadAvatarFile(file);
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -1304,7 +1310,40 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                 <form onSubmit={handleSave} noValidate className="space-y-4">
                   {/* Bloco Superior: Foto quadrada compacta à esquerda + Dados principais à direita */}
                   <div className="grid grid-cols-1 sm:grid-cols-[152px_1fr] gap-3.5 items-stretch">
-                    <div className="rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] p-3 flex flex-col items-center justify-center gap-2 text-center">
+                    <div
+                      onDragEnter={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        avatarDragDepthRef.current += 1;
+                        setIsAvatarDragging(true);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!isAvatarDragging) setIsAvatarDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        avatarDragDepthRef.current = Math.max(0, avatarDragDepthRef.current - 1);
+                        if (avatarDragDepthRef.current === 0) setIsAvatarDragging(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        avatarDragDepthRef.current = 0;
+                        setIsAvatarDragging(false);
+                        const dropped = e.dataTransfer?.files?.[0];
+                        if (dropped) uploadAvatarFile(dropped);
+                      }}
+                      data-testid="client-avatar-dropzone"
+                      title="Arraste e solte uma foto aqui ou clique em Enviar foto"
+                      className={`relative rounded-2xl border p-3 flex flex-col items-center justify-center gap-2 text-center transition-colors ${
+                        isAvatarDragging
+                          ? 'border-dashed border-[var(--nx-primary)] bg-[var(--nx-primary-soft)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
+                      }`}
+                    >
                       <ClientAvatar
                         name={form.tradeName || form.legalName || form.representativeName}
                         avatarUrl={modalEffectiveAvatar}
@@ -1326,8 +1365,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                           className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] transition-colors"
                         >
                           <Upload className="w-3 h-3" />
-                          <span>{uploadingPhoto ? 'Enviando...' : 'Enviar foto'}</span>
+                          <span>{uploadingPhoto ? 'Enviando...' : isAvatarDragging ? 'Solte aqui' : 'Enviar foto'}</span>
                         </button>
+                        {!isAvatarDragging && !form.customAvatar && !modalEffectiveAvatar && (
+                          <span className="text-[10px] text-[var(--nx-subtle)] leading-tight">
+                            ou arraste uma foto
+                          </span>
+                        )}
                         {form.customAvatar && liveMatchedContact?.avatarUrl && (
                           <button
                             type="button"
