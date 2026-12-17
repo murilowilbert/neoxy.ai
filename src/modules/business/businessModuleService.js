@@ -4,7 +4,30 @@ const axios = require('axios');
 const crmExtensions = require('./crmExtensionsService');
 const billingService = require('./billingService');
 const realtimeBus = require('../realtime/realtimeBus');
+const evolutionClient = require('../whatsapp/evolutionClient');
+const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const { assertSafePublicUrl, validateSafeExternalUrl } = require('../../middleware/security');
+
+const AVATAR_MISS_TTL_MS = 15 * 60 * 1000;
+const avatarMissCache = new Map();
+
+function isWhatsAppAvatarUrlExpired(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !/^https?:\/\//i.test(raw)) return false;
+  try {
+    const parsed = new URL(raw);
+    const oeHex = parsed.searchParams.get('oe');
+    if (oeHex && /^[0-9a-f]+$/i.test(oeHex)) {
+      const expiresMs = parseInt(oeHex, 16) * 1000;
+      if (Number.isFinite(expiresMs) && expiresMs > 0) {
+        return Date.now() >= expiresMs - 60 * 1000;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 function parseJsonSafe(raw, fallback) {
   if (!raw) return fallback;
@@ -986,22 +1009,53 @@ async function deleteDocument(tenantId, documentId) {
  * Live Inbox & Human Handoff Control
  */
 async function listChatSessionsWithLastMessage(tenantId) {
-  const [sessions, contacts] = await Promise.all([
+  const [sessions, contacts, clients, tenant, waSessions] = await Promise.all([
     prisma.chatSession.findMany({
       where: { tenantId },
       orderBy: { lastInteraction: 'desc' }
     }),
     prisma.whatsAppContact.findMany({
       where: { tenantId },
-      select: { phone: true, name: true, pushName: true, avatarUrl: true, aiBlocked: true }
+      select: { id: true, phone: true, name: true, pushName: true, avatarUrl: true, aiBlocked: true }
+    }),
+    prisma.client.findMany({
+      where: { tenantId },
+      select: { phone: true, linkedContactPhone: true, tradeName: true, avatarUrl: true }
+    }),
+    prisma.tenant.findUnique({ where: { id: tenantId } }),
+    prisma.tenantWhatsAppSession.findMany({
+      where: { tenantId },
+      orderBy: { updatedAt: 'desc' }
     })
   ]);
 
-  const contactByPhone = new Map();
+  const contactByKey = new Map();
   for (const c of contacts) {
-    const clean = String(c.phone || '').replace(/[^0-9]/g, '');
-    if (clean) contactByPhone.set(clean, c);
+    for (const k of phoneMatchKeys(c.phone)) {
+      const prev = contactByKey.get(k);
+      if (!prev || (!prev.avatarUrl && c.avatarUrl)) {
+        contactByKey.set(k, c);
+      }
+    }
   }
+
+  const clientByKey = new Map();
+  for (const cl of clients) {
+    for (const rawPhone of [cl.linkedContactPhone, cl.phone]) {
+      for (const k of phoneMatchKeys(rawPhone)) {
+        const prev = clientByKey.get(k);
+        if (!prev || (!prev.avatarUrl && cl.avatarUrl)) {
+          clientByKey.set(k, cl);
+        }
+      }
+    }
+  }
+
+  const connectedWa = waSessions.find((w) => w.status === 'CONNECTED') || null;
+  const instanceName = connectedWa?.instanceName || null;
+  const overrideCfg = tenant ? whatsappSyncService.getOverrideCfg(tenant) : null;
+  const nowTs = Date.now();
+  let liveLookupsBudget = 15;
 
   const enriched = await Promise.all(
     sessions.map(async (s) => {
@@ -1012,12 +1066,69 @@ async function listChatSessionsWithLastMessage(tenantId) {
       });
       const parsedState = parseJsonSafe(s.stateData, {});
       const cleanPhone = String(s.customerPhone || '').replace(/[^0-9]/g, '');
-      const contact = contactByPhone.get(cleanPhone) || null;
+      const matchKeys = phoneMatchKeys(cleanPhone);
+
+      let contact = null;
+      for (const k of matchKeys) {
+        if (contactByKey.has(k)) {
+          contact = contactByKey.get(k);
+          break;
+        }
+      }
+
+      let linkedClient = null;
+      for (const k of matchKeys) {
+        if (clientByKey.has(k)) {
+          linkedClient = clientByKey.get(k);
+          break;
+        }
+      }
+
+      let avatarUrl = contact?.avatarUrl || linkedClient?.avatarUrl || null;
+      const needsRefresh = !avatarUrl || isWhatsAppAvatarUrlExpired(avatarUrl);
+
+      if (needsRefresh && instanceName && cleanPhone.length >= 10 && liveLookupsBudget > 0) {
+        const cacheKey = `${tenantId}:${cleanPhone}`;
+        const missedAt = avatarMissCache.get(cacheKey);
+        if (!missedAt || nowTs - missedAt > AVATAR_MISS_TTL_MS) {
+          liveLookupsBudget -= 1;
+          const fetchedUrl = await evolutionClient
+            .fetchProfilePictureUrl(instanceName, cleanPhone, overrideCfg)
+            .catch(() => null);
+          if (fetchedUrl) {
+            avatarUrl = fetchedUrl;
+            avatarMissCache.delete(cacheKey);
+            if (contact?.id) {
+              prisma.whatsAppContact
+                .update({ where: { id: contact.id }, data: { avatarUrl: fetchedUrl } })
+                .catch(() => {});
+            } else {
+              prisma.whatsAppContact
+                .upsert({
+                  where: { tenantId_phone: { tenantId, phone: cleanPhone } },
+                  update: { avatarUrl: fetchedUrl },
+                  create: {
+                    tenantId,
+                    phone: cleanPhone,
+                    name: s.customerName || linkedClient?.tradeName || null,
+                    avatarUrl: fetchedUrl,
+                    source: 'whatsapp'
+                  }
+                })
+                .catch(() => {});
+            }
+          } else {
+            avatarMissCache.set(cacheKey, nowTs);
+          }
+        }
+      }
+
       return {
         ...s,
-        customerName: contact?.name || contact?.pushName || s.customerName || null,
+        customerName:
+          contact?.name || contact?.pushName || linkedClient?.tradeName || s.customerName || null,
         pushName: contact?.pushName || null,
-        avatarUrl: contact?.avatarUrl || null,
+        avatarUrl,
         aiBlocked: Boolean(contact?.aiBlocked),
         sentiment: parsedState?.sentiment || 'NEUTRAL',
         sentimentReason: parsedState?.sentimentReason || null,

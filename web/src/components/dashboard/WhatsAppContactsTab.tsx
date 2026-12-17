@@ -17,6 +17,7 @@ import {
   PinOff
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { useConfirmDialog } from '../ConfirmDialogProvider';
 import JellyRadio from '../reactbits/JellyRadio';
 
 export interface WhatsAppContactItem {
@@ -63,6 +64,10 @@ const ContactAvatar: React.FC<{ contact: Pick<WhatsAppContactItem, 'name' | 'pus
   const dim = size === 'sm' ? 'w-9 h-9 text-xs' : 'w-10 h-10 text-xs';
   const displayName = contact.name || contact.pushName;
 
+  useEffect(() => {
+    setImgError(false);
+  }, [contact.avatarUrl]);
+
   if (contact.avatarUrl && !imgError) {
     return (
       <img
@@ -70,6 +75,7 @@ const ContactAvatar: React.FC<{ contact: Pick<WhatsAppContactItem, 'name' | 'pus
         alt={displayName || contact.phone}
         loading="lazy"
         decoding="async"
+        referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
         className={`${dim} rounded-full object-cover border border-[var(--nx-border-strong)] shrink-0 bg-[var(--nx-surface-alt)]`}
       />
@@ -91,6 +97,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   onRefresh,
   onNotify
 }) => {
+  const confirm = useConfirmDialog();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked' | 'agenda'>('all');
   const [syncing, setSyncing] = useState(false);
@@ -329,7 +336,15 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
   }
 
   async function handleDelete(contact: WhatsAppContactItem) {
-    if (!window.confirm(`Remover contato ${contact.name || contact.phone}?`)) return;
+    const confirmed = await confirm({
+      title: 'Remover contato',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: 'Tem certeza que deseja remover este contato da lista?',
+      highlight: contact.name || contact.pushName || contact.phone,
+      confirmLabel: 'Remover contato',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/contacts/${contact.id}`, { method: 'DELETE' });
       await onRefresh();

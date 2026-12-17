@@ -28,6 +28,7 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
+import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
 import { NumberField, parseDecimalNumber } from '../NumberField';
@@ -300,6 +301,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   onNotify,
   onOpenClient
 }) => {
+  const confirm = useConfirmDialog();
   const todayIso = useMemo(() => getTodayIsoBrt(), []);
   const currentYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
   const currentMonthStr = todayIso.slice(0, 7); // YYYY-MM (padrão no mês atual)
@@ -891,7 +893,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
   async function handleDeleteIds(docIds: string[]) {
     const label = docIds.length === 1 ? 'esta cobrança' : `as ${docIds.length} cobranças selecionadas`;
-    if (!window.confirm(`Deseja realmente excluir ${label}?`)) return;
+    const confirmed = await confirm({
+      title: docIds.length === 1 ? 'Excluir cobrança' : 'Excluir cobranças',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: `Tem certeza que deseja excluir ${label}?`,
+      confirmLabel: docIds.length === 1 ? 'Excluir cobrança' : `Excluir (${docIds.length})`,
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     try {
       if (docIds.length === 1) {
         await apiFetch(`/api/tenants/${tenantSlug}/documents/${docIds[0]}`, {

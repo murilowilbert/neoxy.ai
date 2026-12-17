@@ -15,6 +15,7 @@ import {
   Scissors
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { NumberField } from '../NumberField';
 import { CustomSelect } from '../CustomSelect';
 
@@ -61,6 +62,7 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
   onRefresh,
   onNotify
 }) => {
+  const confirm = useConfirmDialog();
   const hasStock = enabledModules.includes('stock') || catalog.length > 0;
   const hasServices = enabledModules.includes('services') || services.length > 0;
   const defaultAppliesTo: 'PRODUCTS' | 'SERVICES' | 'BOTH' =
@@ -277,7 +279,15 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
   }
 
   async function handleDelete(promo: PromotionItem) {
-    if (!window.confirm(`Excluir promoção "${promo.name}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Excluir promoção',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: 'Tem certeza que deseja excluir esta promoção?',
+      highlight: promo.name,
+      confirmLabel: 'Excluir promoção',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/promotions/${promo.id}`, { method: 'DELETE' });
       await onRefresh();

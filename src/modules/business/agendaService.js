@@ -197,31 +197,223 @@ function mergeLocalAddressPreservingNumber(previousLocal = '', incomingLocal = '
   return `${nextFormatted.replace(/,\s*$/, '')}, ${numMatch[1].trim()}`;
 }
 
-function splitAddressAndCity(fullAddress = '', explicitCity = '') {
+const REGIONAL_CITIES_CATALOG = [
+  // Vale do Paranhana
+  { name: 'Igrejinha', aliases: ['igrejinha', 'igrejina', 'igrejinhas', 'igrijinha'] },
+  { name: 'Três Coroas', aliases: ['tres coroas', '3 coroas', 'tres coroa', '3 coroa'] },
+  { name: 'Taquara', aliases: ['taquara', 'tacuara', 'taquara rs'] },
+  { name: 'Parobé', aliases: ['parobe', 'parobe rs'] },
+  { name: 'Rolante', aliases: ['rolante', 'rolanti'] },
+  { name: 'Riozinho', aliases: ['riozinho', 'rio zinho'] },
+  // Serra Gaúcha
+  { name: 'Gramado', aliases: ['gramado'] },
+  { name: 'Canela', aliases: ['canela'] },
+  { name: 'São Francisco de Paula', aliases: ['sao francisco de paula', 'sao chico', 'sao francisco'] },
+  { name: 'Nova Petrópolis', aliases: ['nova petropolis'] },
+  { name: 'Picada Café', aliases: ['picada cafe'] },
+  { name: 'Cambará do Sul', aliases: ['cambara do sul', 'cambara'] },
+  { name: 'Caxias do Sul', aliases: ['caxias do sul', 'caxias'] },
+  { name: 'Bento Gonçalves', aliases: ['bento goncalves'] },
+  { name: 'Farroupilha', aliases: ['farroupilha'] },
+  { name: 'Garibaldi', aliases: ['garibaldi'] },
+  // Vale dos Sinos & Encosta da Serra
+  { name: 'Nova Hartz', aliases: ['nova hartz', 'nova harts', 'nova harte', 'nova hertz'] },
+  { name: 'Sapiranga', aliases: ['sapiranga'] },
+  { name: 'Araricá', aliases: ['ararica'] },
+  { name: 'Campo Bom', aliases: ['campo bom'] },
+  { name: 'Novo Hamburgo', aliases: ['novo hamburgo'] },
+  { name: 'São Leopoldo', aliases: ['sao leopoldo', 'sao leo'] },
+  { name: 'Estância Velha', aliases: ['estancia velha'] },
+  { name: 'Ivoti', aliases: ['ivoti'] },
+  { name: 'Dois Irmãos', aliases: ['dois irmaos', '2 irmaos'] },
+  { name: 'Morro Reuter', aliases: ['morro reuter'] },
+  { name: 'Santa Maria do Herval', aliases: ['santa maria do herval', 'herval'] },
+  { name: 'Lindolfo Collor', aliases: ['lindolfo collor', 'lindolfo'] },
+  { name: 'Presidente Lucena', aliases: ['presidente lucena'] },
+  { name: 'Portão', aliases: ['portao'] },
+  { name: 'São Sebastião do Caí', aliases: ['sao sebastiao do cai'] },
+  // Litoral & Região Metropolitana
+  { name: 'Santo Antônio da Patrulha', aliases: ['santo antonio da patrulha', 'santo antonio'] },
+  { name: 'Caraá', aliases: ['caraa'] },
+  { name: 'Osório', aliases: ['osorio'] },
+  { name: 'Tramandaí', aliases: ['tramandai'] },
+  { name: 'Imbé', aliases: ['imbe'] },
+  { name: 'Capão da Canoa', aliases: ['capao da canoa', 'capao'] },
+  { name: 'Xangri-Lá', aliases: ['xangri la', 'xangrila'] },
+  { name: 'Torres', aliases: ['torres'] },
+  { name: 'Glorinha', aliases: ['glorinha'] },
+  { name: 'Gravataí', aliases: ['gravatai'] },
+  { name: 'Cachoeirinha', aliases: ['cachoeirinha'] },
+  { name: 'Canoas', aliases: ['canoas'] },
+  { name: 'Porto Alegre', aliases: ['porto alegre'] },
+  { name: 'Esteio', aliases: ['esteio'] },
+  { name: 'Sapucaia do Sul', aliases: ['sapucaia do sul', 'sapucaia'] },
+  { name: 'Viamão', aliases: ['viamao'] },
+  { name: 'Alvorada', aliases: ['alvorada'] }
+];
+
+const REGIONAL_CITY_ALIAS_MAP = (() => {
+  const map = new Map();
+  for (const entry of REGIONAL_CITIES_CATALOG) {
+    const canonNorm = normalizeText(entry.name);
+    map.set(canonNorm, entry.name);
+    for (const alias of entry.aliases) {
+      map.set(normalizeText(alias), entry.name);
+    }
+  }
+  return map;
+})();
+
+function getTenantCityNames(tenant) {
+  const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+  const list = [];
+  if (storeInfo.city) list.push(String(storeInfo.city).trim());
+  if (Array.isArray(storeInfo.locations)) {
+    for (const loc of storeInfo.locations) {
+      if (loc?.city) list.push(String(loc.city).trim());
+    }
+  }
+  return list.filter(Boolean);
+}
+
+function cleanCityCandidateText(raw = '') {
+  return String(raw || '')
+    .trim()
+    .replace(/^(?:cidade\s*[:=-]?\s*)/i, '')
+    .replace(/^(?:em|na|no|para)\s+/i, '')
+    .replace(/(?:\s*[-/,]\s*(?:RS|SC|PR|SP|MG|RJ|BR))+\s*$/i, '')
+    .replace(/[.,;!?]+$/g, '')
+    .trim();
+}
+
+function resolveRegionalCity(raw, extraCities = []) {
+  const cleaned = cleanCityCandidateText(raw);
+  if (!cleaned || /\d{3,}/.test(cleaned)) return null;
+  const norm = normalizeText(cleaned);
+  if (!norm || norm.length < 4) return null;
+
+  if (REGIONAL_CITY_ALIAS_MAP.has(norm)) {
+    return REGIONAL_CITY_ALIAS_MAP.get(norm);
+  }
+
+  for (const ec of extraCities || []) {
+    const ecClean = cleanCityCandidateText(ec);
+    const ecNorm = normalizeText(ecClean);
+    if (ecNorm && ecNorm === norm) return ecClean;
+  }
+
+  if (norm.length >= 5) {
+    let bestCity = null;
+    let bestDist = Infinity;
+    for (const [aliasNorm, canonical] of REGIONAL_CITY_ALIAS_MAP.entries()) {
+      if (aliasNorm.length < 5) continue;
+      if (Math.abs(aliasNorm.length - norm.length) > 2) continue;
+      const dist = levenshteinDistance(norm, aliasNorm);
+      const maxAllowed = aliasNorm.length >= 8 ? 2 : 1;
+      if (dist <= maxAllowed && dist < bestDist) {
+        bestDist = dist;
+        bestCity = canonical;
+      }
+    }
+    if (bestCity) return bestCity;
+  }
+
+  return null;
+}
+
+function extractRegionalCityFromText(text = '', extraCities = []) {
+  const raw = String(text || '').trim();
+  if (!raw) return { city: '', strippedText: '' };
+
+  const allAliases = Array.from(
+    new Set([
+      ...Array.from(REGIONAL_CITY_ALIAS_MAP.keys()),
+      ...(extraCities || []).map((c) => normalizeText(cleanCityCandidateText(c))).filter(Boolean)
+    ])
+  ).sort((a, b) => b.length - a.length);
+
+  // Evita falso positivo quando o nome da cidade é nome da rua (ex: "Rua Igrejinha, 120")
+  const trimmedNorm = normalizeText(raw).replace(/(?:\s*[-/,]\s*rs)+$/i, '').trim();
+  for (const aliasNorm of allAliases) {
+    if (!aliasNorm || aliasNorm.length < 4) continue;
+    if (trimmedNorm === aliasNorm) {
+      return { city: resolveRegionalCity(aliasNorm, extraCities) || '', strippedText: '' };
+    }
+    const suffixPatterns = [
+      new RegExp(`^(.+?)\\s*(?:,|\\s+[-–]\\s+|\\s+(?:em|na|no)\\s+)${aliasNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*[-/,]\\s*rs)?\\s*$`, 'i'),
+      new RegExp(`^(.+?\\d[\\da-zA-Z\\/-]*)\\s+${aliasNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*[-/,]\\s*rs)?\\s*$`, 'i')
+    ];
+    for (const rx of suffixPatterns) {
+      const m = normalizeText(raw).match(rx);
+      if (m && m[1]) {
+        // Garante que o trecho anterior não termina em prefixo de logradouro (ex: "Rua Taquara")
+        const beforeClean = m[1].trim();
+        if (!/(?:^|\s)(?:rua|r\.?|av\.?|avenida|travessa|estrada|rodovia|alameda|bairro)\s*$/i.test(beforeClean)) {
+          const matchedCity = resolveRegionalCity(aliasNorm, extraCities);
+          if (matchedCity) {
+            // Preserva capitalização original do início cortando pelo tamanho aproximado no fim
+            const cutRx = new RegExp(
+              `(?:,|\\s+[-–]\\s+|\\s+(?:em|na|no)\\s+|\\s+)${aliasNorm
+                .split(' ')
+                .map((w) => w.split('').map((ch) => `[${ch}àáâãéêíóôõúüç]`).join(''))
+                .join('\\s+')}(?:\\s*[-/,]\\s*RS)?\\s*$`,
+              'i'
+            );
+            const cutOrig = raw.replace(cutRx, '').trim();
+            return {
+              city: matchedCity,
+              strippedText: cutOrig || raw
+            };
+          }
+        }
+      }
+    }
+  }
+  return { city: '', strippedText: raw };
+}
+
+function splitAddressAndCity(fullAddress = '', explicitCity = '', extraCities = []) {
   const cleanFull = String(fullAddress || '')
     .trim()
     .replace(/(?:,|\s*[-–]\s*)?\s*CEP\s*:?\s*\d{5}-?\d{3}\s*$/i, '')
     .trim();
   const cleanExplicitCity = String(explicitCity || '').trim();
   if (cleanExplicitCity) {
+    const canonicalExplicit = resolveRegionalCity(cleanExplicitCity, extraCities) || cleanCityCandidateText(cleanExplicitCity);
     let localOnly = cleanFull;
     if (localOnly) {
-      const escaped = cleanExplicitCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escaped = canonicalExplicit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedRaw = cleanExplicitCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       localOnly = localOnly
-        .replace(new RegExp(`(?:,|\\s+-|\\s+em)\\s*${escaped}(?:\\s*[-/]\\s*[A-Z]{2})?\\s*$`, 'i'), '')
+        .replace(new RegExp(`(?:,|\\s+[-–]|\\s+(?:em|na|no))\\s*(?:${escaped}|${escapedRaw})(?:\\s*[-/]\\s*[A-Z]{2})?\\s*$`, 'i'), '')
         .trim();
     }
-    return { localAddress: localOnly, city: cleanExplicitCity };
+    return { localAddress: localOnly, city: canonicalExplicit };
   }
 
   if (!cleanFull) {
     return { localAddress: '', city: '' };
   }
 
+  const regionalAtEnd = extractRegionalCityFromText(cleanFull, extraCities);
+  if (regionalAtEnd.city) {
+    return {
+      localAddress: regionalAtEnd.strippedText,
+      city: regionalAtEnd.city
+    };
+  }
+
   // Separa último segmento por vírgula ou travessão quando parecer nome de cidade (ex: "Igrejinha" ou "Igrejinha - RS")
   const commaParts = cleanFull.split(/\s*,\s*/).filter(Boolean);
   if (commaParts.length >= 2) {
     const last = commaParts[commaParts.length - 1];
+    const resolvedLast = resolveRegionalCity(last, extraCities);
+    if (resolvedLast) {
+      return {
+        localAddress: commaParts.slice(0, -1).join(', '),
+        city: resolvedLast
+      };
+    }
     const looksLikeStreetOrNeighborhood =
       /^(?:rua|r\.|av\.?|avenida|travessa|estrada|rodovia|alameda|n[º°]?|casa|apto?|ap\b|sala|lote|quadra|qd|bloco|centro|bairro|vila)\b/i.test(
         last
@@ -237,9 +429,10 @@ function splitAddressAndCity(fullAddress = '', explicitCity = '') {
 
   const dashMatch = cleanFull.match(/^(.+?)\s+[-–]\s+([A-Za-zÀ-ÿ\s]{3,32}(?:\s*[-/]\s*[A-Z]{2})?)$/);
   if (dashMatch && !/\d/.test(dashMatch[2])) {
+    const resolvedDash = resolveRegionalCity(dashMatch[2], extraCities);
     return {
       localAddress: dashMatch[1].trim(),
-      city: dashMatch[2].trim()
+      city: resolvedDash || dashMatch[2].trim()
     };
   }
 
@@ -1164,7 +1357,7 @@ async function tryHandleConfirmationReply({
 /**
  * Parser inteligente para o comando `!agenda` via WhatsApp (aceita formato estruturado OU texto natural).
  */
-function parseAgendaCommandText(rawText, services = []) {
+function parseAgendaCommandText(rawText, services = [], extraCities = []) {
   const body = String(rawText || '')
     .replace(/^(?:!|\/)?agend(?:a|ar)\b[:\s-]*/i, '')
     .trim();
@@ -1176,12 +1369,13 @@ function parseAgendaCommandText(rawText, services = []) {
   let customerName = '';
   let serviceTitle = '';
   let address = '';
+  let city = '';
   let customerPhone = '';
   let dateIso = '';
   let timeStr = '';
   let durationMinutes = null;
 
-  // 1. Tenta extrair campos rotulados (ex: "Cliente: João | Dia: 12/12 | Hora: 14:30 | Local: Rua X | Tel: ... | Serviço: ... | Duração: 90min")
+  // 1. Tenta extrair campos rotulados (ex: "Cliente: João | Dia: 12/12 | Hora: 14:30 | Local: Rua X | Cidade: Igrejinha | Tel: ... | Serviço: ... | Duração: 90min")
   const extractLabeled = (patterns) => {
     for (const rx of patterns) {
       const m = body.match(rx);
@@ -1199,6 +1393,12 @@ function parseAgendaCommandText(rawText, services = []) {
   address = extractLabeled([
     /(?:^|[|\n,;])\s*(?:local|endere[çc]o|rua|av\.?)\s*[:=-]\s*([^|\n,;]+)/i
   ]);
+  city = extractLabeled([
+    /(?:^|[|\n,;])\s*cidade\s*[:=-]\s*([^|\n,;]+)/i
+  ]);
+  if (city) {
+    city = resolveRegionalCity(city, extraCities) || city;
+  }
   const rawPhoneLabeled = extractLabeled([
     /(?:^|[|\n,;])\s*(?:tel(?:efone)?|whatsapp|fone|cel(?:ular)?)\s*[:=-]\s*([^|\n,;]+)/i
   ]);
@@ -1284,7 +1484,7 @@ function parseAgendaCommandText(rawText, services = []) {
     .split(/[|\n,;]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .filter((s) => !/^(?:cliente|nome|servi[çc]o|tipo|local|endere[çc]o|tel|whatsapp|dia|data|hora|hor[áa]rio|dura[çc][ãa]o)\s*[:=-]/i.test(s));
+    .filter((s) => !/^(?:cliente|nome|servi[çc]o|tipo|local|endere[çc]o|cidade|tel(?:efone)?|whatsapp|cel(?:ular)?|dia|data|hora|hor[áa]rio|dura[çc][ãa]o)\s*[:=-]/i.test(s));
 
   const leftoverSegments = segments.filter((seg) => {
     const clean = seg
@@ -1310,6 +1510,19 @@ function parseAgendaCommandText(rawText, services = []) {
       address = leftoverSegments.splice(addrIdx, 1)[0];
     }
   }
+  if (!city && leftoverSegments.length > 0) {
+    const cityIdx = leftoverSegments.findIndex((s) => Boolean(resolveRegionalCity(s, extraCities)));
+    if (cityIdx >= 0) {
+      city = resolveRegionalCity(leftoverSegments.splice(cityIdx, 1)[0], extraCities) || '';
+    }
+  }
+  if (address && !city) {
+    const splitRes = splitAddressAndCity(address, '', extraCities);
+    if (splitRes.city) {
+      address = splitRes.localAddress;
+      city = splitRes.city;
+    }
+  }
   if (!serviceTitle && leftoverSegments.length > 0) {
     const svcMatchIdx = leftoverSegments.findIndex((seg) => {
       const nSeg = normalizeText(seg);
@@ -1324,7 +1537,7 @@ function parseAgendaCommandText(rawText, services = []) {
     if (svcMatchIdx >= 0) {
       serviceTitle = leftoverSegments.splice(svcMatchIdx, 1)[0];
     } else if (leftoverSegments.length >= 2 && addrIdx >= 0) {
-      // Se logo após a rua vier a cidade (ex: "Rua X, Igrejinha, Serviço Y"), pega o último como serviço
+      // Se logo após a rua vier outra referência de local, pega o último como serviço
       serviceTitle = leftoverSegments.pop();
     } else {
       serviceTitle = leftoverSegments.shift();
@@ -1332,7 +1545,12 @@ function parseAgendaCommandText(rawText, services = []) {
   }
   if (leftoverSegments.length > 0) {
     const extraLoc = leftoverSegments.shift();
-    address = address ? `${address}, ${extraLoc}` : extraLoc;
+    const resolvedExtra = !city ? resolveRegionalCity(extraLoc, extraCities) : null;
+    if (resolvedExtra) {
+      city = resolvedExtra;
+    } else {
+      address = address ? `${address}, ${extraLoc}` : extraLoc;
+    }
   }
 
   // Tenta casar com ServiceItem cadastrado para puxar duração/preço padrão
@@ -1362,13 +1580,16 @@ function parseAgendaCommandText(rawText, services = []) {
   const [hh, mm] = timeStr.split(':').map(Number);
   const scheduledDate = buildDateInTimeZone(y, mo, d, hh, mm, tz);
 
+  const fullCombinedAddr = [address, city].filter(Boolean).join(', ') || null;
+
   return {
     isHelp: false,
     customerName: customerName || 'Cliente',
     serviceTitle: serviceTitle || matchedService?.name || 'Atendimento agendado',
     serviceId: matchedService?.id || null,
     agreedPrice: matchedService ? Number(matchedService.price) : null,
-    address: address || null,
+    address: fullCombinedAddr,
+    city: city || '',
     customerPhone: customerPhone || '',
     dateIso,
     timeStr,
@@ -1641,11 +1862,23 @@ async function createOrUpdateOperatorDraft({
   const services = await prisma.serviceItem.findMany({
     where: { tenantId: tenant.id, active: true }
   });
+  const tenantCities = getTenantCityNames(tenant);
 
   const customerName =
     String(booking.customerName || existingDraft?.customerName || 'Cliente').trim() || 'Cliente';
-  const serviceTitle =
-    String(booking.serviceName || booking.serviceTitle || existingDraft?.serviceTitle || 'Atendimento agendado').trim();
+  const rawIncomingService = String(booking.serviceName || booking.serviceTitle || '').trim();
+  const serviceLooksLikeCity =
+    rawIncomingService &&
+    resolveRegionalCity(rawIncomingService, tenantCities) &&
+    !services.some((s) => normalizeText(s.name) === normalizeText(rawIncomingService));
+
+  const rescuedCityFromService = serviceLooksLikeCity
+    ? resolveRegionalCity(rawIncomingService, tenantCities)
+    : '';
+
+  const serviceTitle = serviceLooksLikeCity
+    ? String(existingDraft?.serviceTitle || 'Atendimento agendado').trim()
+    : String(rawIncomingService || existingDraft?.serviceTitle || 'Atendimento agendado').trim();
 
   const normTitle = normalizeText(serviceTitle);
   const matchedService =
@@ -1663,9 +1896,18 @@ async function createOrUpdateOperatorDraft({
 
   const dateMatch = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const nowParts = getDatePartsInTimeZone(now, tz);
-  const [y, mo, d] = dateMatch
+  let [y, mo, d] = dateMatch
     ? [Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3])]
     : [nowParts.year, nowParts.month, nowParts.day];
+
+  // Se o operador citou uma data passada (ex: "19 de janeiro" estando em dezembro de 2026) e a IA gerou o ano atual no passado (>30 dias), avança automaticamente para o próximo ano
+  if (dateMatch && (!existingDraft || booking.date || booking.dateIso)) {
+    const todayEpoch = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+    const targetEpoch = Date.UTC(y, mo - 1, d);
+    if (todayEpoch - targetEpoch > 30 * 24 * 60 * 60 * 1000 && y === nowParts.year && mo < nowParts.month) {
+      y += 1;
+    }
+  }
   const [hh, mm] = timeStr.split(':').map(Number);
   const scheduledDate = buildDateInTimeZone(y, mo, d, Number.isFinite(hh) ? hh : 9, Number.isFinite(mm) ? mm : 0, tz);
   const finalDateIso = formatDateIsoLocal(scheduledDate, tz);
@@ -1684,14 +1926,18 @@ async function createOrUpdateOperatorDraft({
   if (booking.clearCity) {
     city = '';
   }
+  if (rescuedCityFromService && !city && !booking.clearCity) {
+    city = rescuedCityFromService;
+  }
   if (!booking.clearLocal && (booking.localAddress !== undefined || booking.city !== undefined || booking.address !== undefined)) {
     const incomingAddr = booking.localAddress !== undefined ? booking.localAddress : booking.address;
     const incomingCity = booking.city !== undefined ? booking.city : '';
     const parsedAddr = splitAddressAndCity(
       incomingAddr !== undefined ? incomingAddr : localAddress,
-      incomingCity !== undefined && incomingCity !== '' ? incomingCity : ''
+      incomingCity !== undefined && incomingCity !== '' ? incomingCity : '',
+      tenantCities
     );
-    if (booking.localAddress !== undefined && !booking.city) {
+    if (booking.localAddress !== undefined && !booking.city && !parsedAddr.city) {
       const nextLocalRaw = String(booking.localAddress || '').trim();
       localAddress = existingDraft?.localAddress
         ? mergeLocalAddressPreservingNumber(existingDraft.localAddress, nextLocalRaw)
@@ -1704,11 +1950,15 @@ async function createOrUpdateOperatorDraft({
           : candidateLocal;
       }
     }
-    if (booking.city !== undefined && !booking.clearCity) {
-      city = String(booking.city || '').trim();
+    if (booking.city !== undefined && String(booking.city || '').trim() && !booking.clearCity) {
+      const rawC = String(booking.city || '').trim();
+      city = resolveRegionalCity(rawC, tenantCities) || rawC;
     } else if (parsedAddr.city && !booking.clearCity) {
-      city = parsedAddr.city;
+      city = resolveRegionalCity(parsedAddr.city, tenantCities) || parsedAddr.city;
     }
+  }
+  if (city) {
+    city = resolveRegionalCity(city, tenantCities) || city;
   }
 
   // Busca de contato em 3 níveis (ou limpeza explícita pedida pelo operador sem cancelar rascunho)
@@ -1810,6 +2060,7 @@ async function handleOperatorPendingDraftTurn({
   operatorPhone,
   text = '',
   audioParts = [],
+  sharedContacts = [],
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
@@ -1851,6 +2102,71 @@ async function handleOperatorPendingDraftTurn({
   if (!draftTs || Date.now() - draftTs > OPERATOR_DRAFT_TTL_MS) {
     await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
     return null;
+  }
+
+  const validShared = Array.isArray(sharedContacts)
+    ? sharedContacts.find((c) => c && normalizeDigits(c.phone).length >= 10)
+    : null;
+
+  // Cartão de contato (vCard) compartilhado no WhatsApp -> preenche o campo Celular do rascunho automaticamente
+  if (validShared) {
+    const sharedPhoneDigits = normalizeDigits(validShared.phone);
+    const patch = {
+      customerPhone: sharedPhoneDigits,
+      ...((!draft.customerName || draft.customerName === 'Cliente') && validShared.name
+        ? { customerName: validShared.name }
+        : {})
+    };
+    const isShortContactLabel =
+      !trimmed ||
+      /^(?:o\s+)?(?:celular|telefone|contato|whatsapp|numero|n[uú]mero|aqui|segue|esse|este|esse\s+aqui)$/i.test(
+        normalizeText(trimmed)
+      );
+
+    if ((trimmed && !isShortContactLabel) || audioParts.length > 0) {
+      const aiService = require('../ai/aiService');
+      const services = await prisma.serviceItem.findMany({
+        where: { tenantId: tenant.id, active: true }
+      });
+      const extraFollowUp = await aiService
+        .parseOperatorDraftFollowUp({
+          tenant,
+          currentDraft: { ...draft, customerPhone: sharedPhoneDigits },
+          customerText: trimmed,
+          audioParts,
+          servicesList: services
+        })
+        .catch(() => null);
+      if (extraFollowUp?.action === 'UPDATE' && extraFollowUp.patch) {
+        Object.assign(patch, extraFollowUp.patch, { customerPhone: sharedPhoneDigits });
+      }
+    }
+
+    const contactLogLabel =
+      userInputLabel ||
+      trimmed ||
+      `[Contato compartilhado: ${validShared.name ? `${validShared.name} (+${sharedPhoneDigits})` : `+${sharedPhoneDigits}`}]`;
+
+    if (logUserMessage && contactLogLabel) {
+      await chatSessionService.appendMessage({
+        tenantId: tenant.id,
+        customerPhone: operatorPhone,
+        role: 'user',
+        content: contactLogLabel,
+        mediaType: audioParts.length > 0 ? 'audio' : null
+      });
+    }
+
+    return createOrUpdateOperatorDraft({
+      tenant,
+      operatorPhone,
+      booking: patch,
+      existingDraft: draft,
+      instanceName,
+      lastMessageKey,
+      syncPrefs,
+      overrideCfg
+    });
   }
 
   // Perguntas ou saudações avulsas (ex: "opa, tudo certo?" ou "tenho boleto em aberto?") não devem confirmar rascunho
@@ -2024,7 +2340,7 @@ async function tryHandleWhatsAppAgendaCommand({
   const services = await prisma.serviceItem.findMany({
     where: { tenantId: tenant.id, active: true }
   });
-  const parsed = parseAgendaCommandText(trimmed, services);
+  const parsed = parseAgendaCommandText(trimmed, services, getTenantCityNames(tenant));
 
   if (parsed.isHelp) {
     const helpMsg =
@@ -2056,7 +2372,8 @@ async function tryHandleWhatsAppAgendaCommand({
       date: parsed.dateIso,
       time: parsed.timeStr,
       durationMinutes: parsed.durationMinutes,
-      address: parsed.address || ''
+      address: parsed.address || '',
+      city: parsed.city || ''
     },
     existingDraft: null,
     instanceName,
@@ -2311,6 +2628,9 @@ module.exports = {
   parseAgendaCommandText,
   mergeLocalAddressPreservingNumber,
   splitAddressAndCity,
+  resolveRegionalCity,
+  extractRegionalCityFromText,
+  getTenantCityNames,
   resolveContactForAgendaDraft,
   formatAgendaConfirmationMessage,
   createOrUpdateOperatorDraft,

@@ -17,6 +17,7 @@ const contactCardRenderer = require('../src/modules/whatsapp/contactCardRenderer
 const crmExtensions = require('../src/modules/business/crmExtensionsService');
 const messageQueueService = require('../src/modules/queue/messageQueueService');
 const aiService = require('../src/modules/ai/aiService');
+const webhookController = require('../src/modules/whatsapp/webhookController');
 
 const createdApptIds = [];
 const createdNotifIds = [];
@@ -360,6 +361,80 @@ async function main() {
     assert.strictEqual(card.height, 600, 'Altura do cartão full-bleed deve ser 600');
     assert(card.buffer && card.buffer.subarray(1, 4).toString('ascii') === 'PNG', 'Cartão deve retornar PNG válido');
     pass('7. Busca em nome salvo + pushName com tolerância fuzzy + preservação de nome + cartão full-bleed 1360x600');
+
+    // 8. Extração de vCard (contactMessage / quotedMessage), cidades regionais e virada de ano
+    const extractedSingle = webhookController.extractSharedContacts({
+      contactMessage: {
+        displayName: 'yasmin <3',
+        vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:yasmin <3\nTEL;type=CELL;waid=555196870986:+55 51 9687-0986\nEND:VCARD'
+      }
+    });
+    assert.strictEqual(extractedSingle.length, 1);
+    assert.strictEqual(extractedSingle[0].phone, '555196870986');
+    assert.strictEqual(extractedSingle[0].name, 'yasmin <3');
+
+    const extractedQuoted = webhookController.extractSharedContacts({
+      extendedTextMessage: {
+        text: 'celular',
+        contextInfo: {
+          quotedMessage: {
+            contactMessage: {
+              displayName: 'Contato Teste',
+              vcard: 'BEGIN:VCARD\nVERSION:3.0\nTEL;type=CELL:+55 (51) 99988-7766\nEND:VCARD'
+            }
+          }
+        }
+      }
+    });
+    assert.strictEqual(extractedQuoted.length, 1);
+    assert.strictEqual(extractedQuoted[0].phone, '5551999887766');
+
+    assert.strictEqual(agendaService.resolveRegionalCity('igrejina'), 'Igrejinha');
+    assert.strictEqual(agendaService.resolveRegionalCity('3 coroas'), 'Três Coroas');
+    assert.strictEqual(agendaService.resolveRegionalCity('parobe - RS'), 'Parobé');
+    assert.strictEqual(agendaService.resolveRegionalCity('nova harts'), 'Nova Hartz');
+    assert.strictEqual(agendaService.resolveRegionalCity('tacuara'), 'Taquara');
+
+    const streetSplit = agendaService.splitAddressAndCity('Rua Oscar Linden, 2273 Taquara');
+    assert.strictEqual(streetSplit.localAddress, 'Rua Oscar Linden, 2273');
+    assert.strictEqual(streetSplit.city, 'Taquara');
+
+    const homonymStreet = agendaService.splitAddressAndCity('Rua Igrejinha, 120');
+    assert.strictEqual(homonymStreet.city, '', 'Não deve confundir "Rua Igrejinha" com cidade');
+
+    // Simula IA confundindo cidade com serviço + ano anterior em virada de ano + preenchimento via vCard
+    const draftBug = await agendaService.createOrUpdateOperatorDraft({
+      tenant: guri,
+      operatorPhone: testPhones[3],
+      booking: {
+        customerName: 'Yasmin de Souza',
+        serviceName: 'Taquara',
+        date: '2026-01-19',
+        time: '09:00',
+        localAddress: 'Rua Oscar Linden, 2273'
+      }
+    });
+    assert.strictEqual(draftBug.draft.city, 'Taquara', 'Cidade colocada em serviceName deve ser resgatada para city');
+    assert.strictEqual(draftBug.draft.serviceTitle, 'Atendimento agendado', 'serviceTitle não pode ficar como Taquara');
+    assert.strictEqual(draftBug.draft.dateIso, '2027-01-19', 'Data de janeiro lançada em dezembro deve rolar para 2027');
+
+    const vcardReply = await agendaService.handleOperatorPendingDraftTurn({
+      tenant: guri,
+      operatorPhone: testPhones[3],
+      text: 'celular',
+      sharedContacts: extractedSingle,
+      instanceName: null
+    });
+    assert(vcardReply && vcardReply.handled, 'vCard compartilhado no rascunho deve ser tratado');
+    assert.strictEqual(vcardReply.draft.customerPhone, '555196870986', 'Celular do vCard deve preencher o rascunho');
+    assert.strictEqual(vcardReply.draft.customerName, 'Yasmin de Souza', 'Nome já informado no rascunho deve ser preservado');
+    assert(vcardReply.text.includes('*+55 (51) 9687-0986*'), 'Card de confirmação deve exibir o celular preenchido');
+
+    await prisma.chatSession.update({
+      where: { tenantId_customerPhone: { tenantId: guri.id, customerPhone: testPhones[3] } },
+      data: { state: 'IDLE', stateData: null }
+    }).catch(() => {});
+    pass('8. Leitura de vCard (contactMessage/quoted), reconhecimento de cidades da região e virada de ano validados');
 
     const afterNotifCount = await prisma.systemNotification.count({
       where: { targetTenantId: guri.id }

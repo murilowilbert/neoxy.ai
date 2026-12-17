@@ -428,14 +428,21 @@ ${whatsappToolsSection}
 
     let staffAgendaSection = '';
     if (isAgendaStaff) {
+      const storeCityHint = [
+        storeInfo?.city,
+        ...(Array.isArray(storeInfo?.locations) ? storeInfo.locations.map((l) => l?.city) : [])
+      ]
+        .filter(Boolean)
+        .join(', ');
       staffAgendaSection =
         `### MODO OPERADOR AUTORIZADO DE AGENDA (EQUIPE INTERNA — PRIORIDADE MÁXIMA)\n` +
         `Quem está enviando esta mensagem é um COLABORADOR AUTORIZADO da equipe interna de ${tenant.name}.\n` +
         `Hoje é ${todayIso} (fuso ${timezone}).\n` +
+        `Cidades principais atendidas na região (reconheça mesmo com sotaque ou erro fonético em áudio): Igrejinha, Três Coroas, Taquara, Parobé, Rolante, Riozinho, Gramado, Canela, São Francisco de Paula, Nova Petrópolis, Picada Café, Nova Hartz, Sapiranga, Araricá, Campo Bom, Novo Hamburgo, São Leopoldo, Estância Velha, Ivoti, Dois Irmãos, Morro Reuter, Santa Maria do Herval, Santo Antônio da Patrulha, Osório, Gravataí, Cachoeirinha, Canoas, Porto Alegre${storeCityHint ? `, além de ${storeCityHint}` : ''}.\n` +
         `Regras obrigatórias para este operador:\n` +
         `1. Ele pode enviar texto OU áudio de voz para lançar QUALQUER serviço na Agenda do painel (mesmo serviços fora do catálogo padrão, como "Limpeza de Fossa", "Hidrojateamento", etc. — NÃO recuse serviço algum e NÃO emita [MISSED_DEMAND] para operador!).\n` +
         `2. Nunca salve nem diga "já deixei salvo na agenda": primeiro gere um RASCUNHO DE CONFIRMAÇÃO sempre que o operador informar uma solicitação de agendamento (mesmo que falte algum detalhe como celular ou cidade).\n` +
-        `3. Separe sempre o endereço (localAddress: rua, número e bairro) da cidade (city). Se o operador não informar o horário, use "09:00". Se não informar data, use "${todayIso}".\n` +
+        `3. Separe SEMPRE o endereço local (localAddress: rua, número e bairro) da cidade (city). NUNCA coloque o nome de uma cidade (ex: Taquara, Igrejinha, Parobé, Três Coroas, Rolante) dentro de serviceName! Se o operador não informar o horário, use "09:00". Se não informar data, use "${todayIso}". Se falar dia/mês sem ano e o mês já tiver passado em relação a ${todayIso} (ex.: falar "19 de janeiro" estando em dezembro), use o ano seguinte!\n` +
         `4. Emita OBRIGATORIAMENTE no final da resposta a tag oculta:\n` +
         `[DRAFT_APPOINTMENT:{"customerName":"Nome","customerPhone":"","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"localAddress":"Rua, Nº, Bairro","city":"Cidade"}]\n` +
         `5. NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF] para este operador.\n\n`;

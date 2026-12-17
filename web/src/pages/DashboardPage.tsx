@@ -2965,13 +2965,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {!sidebarCollapsed && <span>Catálogo</span>}
                   </span>
                   {!sidebarCollapsed && (
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-[11px] tabular-data opacity-80">{catalog.length}</span>
-                      <ChevronRight
-                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                        data-open={expandedMenus.catalog ? 'true' : 'false'}
-                      />
-                    </span>
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.catalog ? 'true' : 'false'}
+                    />
                   )}
                 </button>
 
@@ -3072,13 +3069,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {!sidebarCollapsed && <span>Serviços</span>}
                   </span>
                   {!sidebarCollapsed && (
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-[11px] tabular-data opacity-80">{services.length}</span>
-                      <ChevronRight
-                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                        data-open={expandedMenus.services ? 'true' : 'false'}
-                      />
-                    </span>
+                    <ChevronRight
+                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                      data-open={expandedMenus.services ? 'true' : 'false'}
+                    />
                   )}
                 </button>
 
@@ -3225,15 +3219,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {!sidebarCollapsed && <span>Pessoas</span>}
                 </span>
                 {!sidebarCollapsed && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="text-[11px] tabular-data opacity-80">
-                      {(enabledModules.includes('services') ? professionals.length : 0) + clients.length}
-                    </span>
-                    <ChevronRight
-                      className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
-                      data-open={expandedMenus.people ? 'true' : 'false'}
-                    />
-                  </span>
+                  <ChevronRight
+                    className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                    data-open={expandedMenus.people ? 'true' : 'false'}
+                  />
                 )}
               </button>
 
@@ -7822,20 +7811,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* =================================================================== */}
       {deleteTarget && (
         <div
-          className="nx-modal-backdrop"
+          className="nx-modal-backdrop !z-[10050] !p-0 sm:!p-5"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDeleteTarget(null);
           }}
         >
           <div
-            className="nx-spotlight-card w-full max-w-md p-6 rounded-2xl shadow-2xl animate-fade-up"
+            className="nx-spotlight-card w-full sm:max-w-md px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6 rounded-t-[28px] sm:rounded-2xl shadow-2xl animate-fade-up"
             role="dialog"
             aria-modal="true"
             data-testid="modal-confirm-delete"
           >
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)] mx-auto mb-3.5" />
             <div className="flex items-start justify-between gap-3 mb-4">
               <div className="flex items-center gap-3">
-                <div className="nx-icon-tile nx-icon-tile--sm bg-rose-500/15 text-rose-500 border-rose-500/30">
+                <div className="nx-icon-tile nx-icon-tile--sm bg-rose-500/15 text-rose-500 border-rose-500/30 shrink-0">
                   <Trash2 className="w-4 h-4" />
                 </div>
                 <div>
@@ -7848,31 +7838,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="p-1.5 rounded-full text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                className="p-1.5 rounded-full text-[var(--nx-subtle)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors shrink-0"
                 aria-label="Fechar"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[var(--nx-muted)] leading-relaxed mb-6">
+            <p className="text-xs sm:text-[13px] text-[var(--nx-muted)] leading-relaxed mb-6">
               Tem certeza que deseja excluir{' '}
               <strong className="text-[var(--nx-text)]">
                 "{deleteTarget.item.name || deleteTarget.item.customerName || deleteTarget.item.title}"
               </strong>
               ? Esta ação não pode ser desfeita.
             </p>
-            <div className="flex justify-end gap-2.5">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-full text-xs font-medium text-[var(--nx-text)] border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                className="h-11 sm:h-10 px-4 rounded-full text-xs font-medium text-[var(--nx-text)] border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] transition-colors w-full sm:w-auto"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors"
+                className="h-11 sm:h-10 inline-flex items-center justify-center gap-1.5 px-5 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors w-full sm:w-auto"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Excluir definitivamente

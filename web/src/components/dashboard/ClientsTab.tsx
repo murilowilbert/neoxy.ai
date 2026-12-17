@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
+import { useConfirmDialog } from '../ConfirmDialogProvider';
 import {
   CLIENT_HISTORY_SORT_OPTIONS,
   NeoMonthPickerButton,
@@ -266,6 +267,9 @@ const ClientAvatar: React.FC<{
         <img
           src={avatarUrl}
           alt={name || 'Cliente'}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
           onError={() => setImgErr(true)}
           className={`${dim} rounded-full object-cover border border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)]`}
         />
@@ -298,6 +302,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   onRefresh,
   onNotify
 }) => {
+  const confirm = useConfirmDialog();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientItem | null>(null);
@@ -769,7 +774,15 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   }
 
   async function handleDelete(client: ClientItem) {
-    if (!window.confirm(`Remover o cliente "${client.tradeName}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Remover cliente',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: 'Tem certeza que deseja remover este cliente do cadastro?',
+      highlight: client.tradeName,
+      confirmLabel: 'Remover cliente',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/clients/${client.id}`, { method: 'DELETE' });
       await onRefresh();

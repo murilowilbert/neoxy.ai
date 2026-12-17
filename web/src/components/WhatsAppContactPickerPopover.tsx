@@ -40,6 +40,10 @@ const PickerAvatar: React.FC<{ contact: WhatsAppContactItem }> = ({ contact }) =
   const [imgErr, setImgErr] = useState(false);
   const displayName = contact.name || contact.pushName;
 
+  useEffect(() => {
+    setImgErr(false);
+  }, [contact.avatarUrl]);
+
   if (contact.avatarUrl && !imgErr) {
     return (
       <img
@@ -47,6 +51,7 @@ const PickerAvatar: React.FC<{ contact: WhatsAppContactItem }> = ({ contact }) =
         alt={displayName || contact.phone}
         loading="lazy"
         decoding="async"
+        referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
         className="w-9 h-9 rounded-full object-cover border border-[var(--nx-border-strong)] shrink-0 bg-[var(--nx-surface-alt)]"
       />

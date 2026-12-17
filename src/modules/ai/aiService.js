@@ -363,7 +363,15 @@ class AIService {
     }
 
     const cityMatch = raw.match(/(?:a\s+)?cidade\s*(?:[eé]|para)?\s*[:=-]?\s*([^\n,;]+)/i);
-    if (cityMatch?.[1]) patch.city = cityMatch[1].trim();
+    if (cityMatch?.[1]) {
+      patch.city = cityMatch[1].trim();
+    } else if (/^(?:(?:em|na|no|para)\s+)?[a-zA-ZÀ-ÿ0-9\s-]{3,36}$/.test(raw)) {
+      try {
+        const agendaSvc = require('../business/agendaService');
+        const resolved = agendaSvc.resolveRegionalCity?.(raw);
+        if (resolved) patch.city = resolved;
+      } catch {}
+    }
 
     const localMatch = raw.match(/(?:o\s+)?(?:local|endere[çc]o|rua)\s*(?:[eé]|para)?\s*[:=-]?\s*([^\n;]+)/i);
     if (localMatch?.[1]) patch.localAddress = localMatch[1].trim();
@@ -439,6 +447,7 @@ class AIService {
       `Data atual: ${todayIso} (fuso ${timezone}).\n` +
       `Rascunho atual:\n${JSON.stringify(draftSummary)}\n` +
       `${svcNames ? `Serviços cadastrados: ${svcNames}\n` : ''}` +
+      `Cidades principais da região (corrija variações fonéticas de áudio): Igrejinha, Três Coroas, Taquara, Parobé, Rolante, Riozinho, Gramado, Canela, São Francisco de Paula, Nova Petrópolis, Picada Café, Nova Hartz, Sapiranga, Araricá, Campo Bom, Novo Hamburgo, São Leopoldo, Estância Velha, Ivoti, Dois Irmãos, Morro Reuter, Santa Maria do Herval, Santo Antônio da Patrulha, Osório, Gravataí, Cachoeirinha, Canoas, Porto Alegre.\n` +
       `Classifique a mensagem (texto ou áudio) em UMA ação e retorne APENAS JSON válido sem markdown:\n` +
       `{"action":"CONFIRM"|"CANCEL"|"UPDATE"|"NONE","patch":{}}\n` +
       `Regras:\n` +
@@ -447,8 +456,9 @@ class AIService {
       `- Suporte também "clearLocal": true ou "clearCity": true se pedir para limpar endereço ou cidade.\n` +
       `- Use "CANCEL" APENAS quando o operador pedir explicitamente para cancelar ou descartar o agendamento inteiro.\n` +
       `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (customerName, customerPhone, clearPhone, date, time, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos alterados agora!\n` +
+      `- NUNCA coloque o nome de uma cidade (ex.: Taquara, Igrejinha, Três Coroas, Parobé, Rolante) em "serviceName": sempre coloque em "city"!\n` +
       `- Ao corrigir apenas o nome da rua ou bairro de localAddress, PRESERVE o número da casa/prédio e complemento/bairro já existentes no rascunho atual (ex.: se antes era "Rua Oscar Lindaum, 2273" e o operador disse "rua oscar linden", retorne localAddress: "Rua Oscar Linden, 2273"). Só troque ou remova o número se o operador falar um número novo ou pedir explicitamente para apagar.\n` +
-      `- Formato de date em patch: "YYYY-MM-DD". Formato de time em patch: "HH:mm".\n` +
+      `- Formato de date em patch: "YYYY-MM-DD" (se falar dia/mês sem ano e o mês já tiver passado em relação a ${todayIso}, use o próximo ano!). Formato de time em patch: "HH:mm".\n` +
       `- Use "NONE" apenas se não tiver relação nenhuma com o rascunho.`;
 
     try {

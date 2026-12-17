@@ -18,6 +18,78 @@ function cleanJidToDigits(jid) {
     .replace(/[^0-9]/g, '');
 }
 
+function normalizeSharedContactPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0') && (digits.length === 11 || digits.length === 12)) {
+    digits = digits.slice(1);
+  }
+  if ((digits.length === 10 || digits.length === 11) && /^[1-9]\d/.test(digits)) {
+    digits = `55${digits}`;
+  }
+  if (digits.length < 10 || digits.length > 15) return '';
+  return digits;
+}
+
+function parseVcardEntry(contactMsg) {
+  if (!contactMsg || typeof contactMsg !== 'object') return null;
+  const vcard = String(contactMsg.vcard || '');
+  let displayName = String(contactMsg.displayName || '').trim();
+  if (!displayName && vcard) {
+    const fnMatch = vcard.match(/^FN(?:;[^:]*)?:(.+)$/im);
+    if (fnMatch?.[1]) displayName = fnMatch[1].trim();
+  }
+
+  let phone = '';
+  const waidMatch = vcard.match(/waid=(\d{8,15})/i);
+  if (waidMatch?.[1]) {
+    phone = normalizeSharedContactPhone(waidMatch[1]);
+  }
+  if (!phone && vcard) {
+    const telLines = vcard.match(/^TEL[^:]*:([^\r\n]+)/gim) || [];
+    for (const line of telLines) {
+      const idx = line.indexOf(':');
+      if (idx < 0) continue;
+      const candidate = normalizeSharedContactPhone(line.slice(idx + 1));
+      if (candidate) {
+        phone = candidate;
+        break;
+      }
+    }
+  }
+  if (!phone) return null;
+  return { name: displayName || null, phone };
+}
+
+function extractSharedContacts(messageContent = {}) {
+  if (!messageContent || typeof messageContent !== 'object') return [];
+  const rawEntries = [];
+  if (messageContent.contactMessage) {
+    rawEntries.push(messageContent.contactMessage);
+  }
+  if (Array.isArray(messageContent.contactsArrayMessage?.contacts)) {
+    rawEntries.push(...messageContent.contactsArrayMessage.contacts);
+  }
+  const quoted = messageContent.extendedTextMessage?.contextInfo?.quotedMessage;
+  if (quoted?.contactMessage) {
+    rawEntries.push(quoted.contactMessage);
+  }
+  if (Array.isArray(quoted?.contactsArrayMessage?.contacts)) {
+    rawEntries.push(...quoted.contactsArrayMessage.contacts);
+  }
+
+  const seen = new Set();
+  const parsed = [];
+  for (const entry of rawEntries) {
+    const c = parseVcardEntry(entry);
+    if (c && !seen.has(c.phone)) {
+      seen.add(c.phone);
+      parsed.push(c);
+    }
+  }
+  return parsed;
+}
+
 /**
  * Resolve telefone real tolerando contatos modernos @lid do WhatsApp (remoteJidAlt / senderPn).
  */
@@ -135,6 +207,7 @@ class WebhookController {
       let imagePart = null;
       let audioPart = null;
       let documentPart = null;
+      const sharedContacts = extractSharedContacts(messageContent);
 
       if (messageContent.conversation) {
         text = messageContent.conversation;
@@ -229,6 +302,7 @@ class WebhookController {
         media: imagePart,
         audio: audioPart,
         document: documentPart,
+        sharedContacts,
         messageKey: key,
         instanceName: instance
       });
@@ -238,3 +312,5 @@ class WebhookController {
 
 module.exports = new WebhookController();
 module.exports.resolveCustomerPhone = resolveCustomerPhone;
+module.exports.parseVcardEntry = parseVcardEntry;
+module.exports.extractSharedContacts = extractSharedContacts;

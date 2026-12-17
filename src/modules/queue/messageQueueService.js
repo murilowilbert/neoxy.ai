@@ -82,6 +82,7 @@ class MessageQueueService {
     media,
     audio = null,
     document = null,
+    sharedContacts = [],
     messageKey = null,
     instanceName
   }) {
@@ -99,6 +100,7 @@ class MessageQueueService {
         mediaItems: [],
         audioItems: [],
         documentItems: [],
+        sharedContacts: [],
         lastMessageKey: null,
         timer: null
       };
@@ -119,6 +121,13 @@ class MessageQueueService {
     }
     if (document) {
       queueItem.documentItems.push(document);
+    }
+    if (Array.isArray(sharedContacts) && sharedContacts.length > 0) {
+      for (const sc of sharedContacts) {
+        if (sc?.phone && !queueItem.sharedContacts.some((e) => e.phone === sc.phone)) {
+          queueItem.sharedContacts.push(sc);
+        }
+      }
     }
     if (messageKey && messageKey.id) {
       queueItem.lastMessageKey = messageKey;
@@ -448,6 +457,7 @@ class MessageQueueService {
       mediaItems,
       audioItems,
       documentItems,
+      sharedContacts = [],
       lastMessageKey,
       instanceName
     } = item;
@@ -458,10 +468,21 @@ class MessageQueueService {
     const activeImages = features.visionPhotosEnabled ? mediaItems : [];
     const activeAudios = features.audioUnderstandingEnabled ? audioItems : [];
     const activeDocs = features.pdfReadingEnabled ? documentItems : [];
+    const activeSharedContacts = Array.isArray(sharedContacts) ? sharedContacts : [];
     const consolidatedText = messages.join('\n').trim();
+
+    const sharedContactLabel =
+      activeSharedContacts.length > 0
+        ? `[Contato compartilhado: ${
+            activeSharedContacts[0].name
+              ? `${activeSharedContacts[0].name} (+${activeSharedContacts[0].phone})`
+              : `+${activeSharedContacts[0].phone}`
+          }]`
+        : '';
 
     const mediaSummaryLabel =
       consolidatedText ||
+      sharedContactLabel ||
       (activeDocs.length > 0
         ? `[Documento enviado: ${activeDocs[0]?.fileName || 'arquivo.pdf'}]`
         : activeAudios.length > 0
@@ -488,12 +509,13 @@ class MessageQueueService {
       const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
       const presenceTarget = this.getPresenceTarget(customerPhone, lastMessageKey);
 
-      if (isAgendaStaff && (consolidatedText || activeAudios.length > 0)) {
+      if (isAgendaStaff && (consolidatedText || activeAudios.length > 0 || activeSharedContacts.length > 0)) {
         const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
           tenant,
           operatorPhone: customerPhone,
           text: consolidatedText,
           audioParts: activeAudios,
+          sharedContacts: activeSharedContacts,
           instanceName,
           lastMessageKey,
           syncPrefs,
@@ -740,7 +762,7 @@ class MessageQueueService {
       const activePromotions = await crmExtensions.getActivePromotions(tenant.id).catch(() => []);
       const availabilityContext = await agendaService.buildAvailabilityPromptContext(tenant).catch(() => '');
 
-      const fallbackPromptText =
+      const basePromptText =
         consolidatedText ||
         (activeDocs.length > 0
           ? 'Analise este documento/comprovante PDF enviado pelo cliente, identifique tipo, valor e vencimento, confirme o recebimento e emita [DOC_EXTRACT].'
@@ -748,7 +770,12 @@ class MessageQueueService {
           ? 'Ouça o áudio enviado pelo cliente e responda naturalmente à sua solicitação.'
           : activeImages.length > 0
           ? 'Identifique o produto, problema ou comprovante mostrado nesta foto e verifique como podemos ajudar.'
-          : '');
+          : sharedContactLabel || '');
+
+      const fallbackPromptText =
+        isAgendaStaff && activeSharedContacts.length > 0 && consolidatedText
+          ? `${basePromptText}\n[Contato compartilhado pelo colaborador para Celular: ${activeSharedContacts[0].name || 'Contato'} (+${activeSharedContacts[0].phone})]`
+          : basePromptText;
 
       // 5. Gera resposta com o Gemini (Multimodal: texto + fotos + áudios + PDFs)
       const aiResult = await aiService.generateResponse({
@@ -772,7 +799,10 @@ class MessageQueueService {
 
       // 6.5 Rascunho padronizado de Agenda para Operador Autorizado (antes de disparar qualquer bolha bruta)
       if (isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
-        const draftBooking = aiResult.draftAppointment || aiResult.bookAppointment;
+        const draftBooking = { ...(aiResult.draftAppointment || aiResult.bookAppointment) };
+        if (!draftBooking.customerPhone && activeSharedContacts.length > 0) {
+          draftBooking.customerPhone = activeSharedContacts[0].phone;
+        }
         const draftRes = await agendaService.createOrUpdateOperatorDraft({
           tenant,
           operatorPhone: customerPhone,

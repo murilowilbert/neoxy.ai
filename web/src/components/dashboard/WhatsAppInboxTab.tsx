@@ -40,6 +40,42 @@ function getInitials(name?: string | null, phone?: string) {
   return digits.slice(-2) || 'WA';
 }
 
+const InboxAvatar: React.FC<{
+  src?: string | null;
+  alt: string;
+  fallbackText: string;
+  sizeClass: string;
+  textClass: string;
+}> = ({ src, alt, fallbackText, sizeClass, textClass }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  return (
+    <div
+      className={`${sizeClass} rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center`}
+    >
+      {src && !imgError ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <span className={`${textClass} font-bold text-[#008069] dark:text-[#25D366]`}>
+          {fallbackText}
+        </span>
+      )}
+    </div>
+  );
+};
+
 function formatWaTime(iso?: string) {
   if (!iso) return '';
   try {
@@ -275,19 +311,13 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                           title="Minimizar conversa"
                         >
                           <div className="relative w-9 h-9 shrink-0">
-                            <div className="w-full h-full rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
-                              {session.avatarUrl ? (
-                                <img
-                                  src={session.avatarUrl}
-                                  alt={displayName}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <span className="text-[11px] font-bold text-[#008069] dark:text-[#25D366]">
-                                  {getInitials(displayName, session.customerPhone)}
-                                </span>
-                              )}
-                            </div>
+                            <InboxAvatar
+                              src={session.avatarUrl}
+                              alt={displayName}
+                              fallbackText={getInitials(displayName, session.customerPhone)}
+                              sizeClass="w-full h-full"
+                              textClass="text-[11px]"
+                            />
                             <span
                               className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
                                 isSentimentRed
@@ -534,19 +564,13 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         title="Abrir conversa"
                       >
                         <div className="relative w-10 h-10 shrink-0">
-                          <div className="w-full h-full rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
-                            {session.avatarUrl ? (
-                              <img
-                                src={session.avatarUrl}
-                                alt={displayName}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <span className="text-xs font-bold text-[#008069] dark:text-[#25D366]">
-                                {getInitials(displayName, session.customerPhone)}
-                              </span>
-                            )}
-                          </div>
+                          <InboxAvatar
+                            src={session.avatarUrl}
+                            alt={displayName}
+                            fallbackText={getInitials(displayName, session.customerPhone)}
+                            sizeClass="w-full h-full"
+                            textClass="text-xs"
+                          />
                           <span
                             className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
                               isSentimentRed

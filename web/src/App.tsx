@@ -8,6 +8,7 @@ import { ThemeProvider } from './components/ThemeProvider';
 import { LanguageProvider } from './components/LanguageProvider';
 import { AppBootSkeleton } from './components/Skeleton';
 import { NeoTooltipLayer } from './components/NeoTooltipLayer';
+import { ConfirmDialogProvider } from './components/ConfirmDialogProvider';
 import { useCardSpotlight } from './hooks/useCardSpotlight';
 import { apiFetch, getToken, setToken } from './lib/api';
 
@@ -141,8 +142,9 @@ export function App() {
   return (
     <LanguageProvider>
       <ThemeProvider>
-        <NeoTooltipLayer />
-        <AppErrorBoundary>
+        <ConfirmDialogProvider>
+          <NeoTooltipLayer />
+          <AppErrorBoundary>
           {initializing ? (
             <AppBootSkeleton />
           ) : view === 'dashboard' && user ? (
@@ -185,7 +187,8 @@ export function App() {
               }}
             />
           )}
-        </AppErrorBoundary>
+          </AppErrorBoundary>
+        </ConfirmDialogProvider>
       </ThemeProvider>
     </LanguageProvider>
   );

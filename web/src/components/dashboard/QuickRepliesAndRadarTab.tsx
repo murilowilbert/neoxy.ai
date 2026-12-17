@@ -12,6 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { CustomSelect } from '../CustomSelect';
 
 export interface QuickReplyItem {
@@ -57,6 +58,7 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
   onRefresh,
   onNotify
 }) => {
+  const confirm = useConfirmDialog();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -127,7 +129,15 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
   }
 
   async function handleDelete(qr: QuickReplyItem) {
-    if (!window.confirm(`Remover atalho "${qr.shortcut}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Remover atalho',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: 'Tem certeza que deseja remover esta resposta rápida?',
+      highlight: qr.shortcut,
+      confirmLabel: 'Remover atalho',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/quick-replies/${qr.id}`, { method: 'DELETE' });
       await onRefresh();
