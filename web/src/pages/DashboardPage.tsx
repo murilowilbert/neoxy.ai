@@ -5125,6 +5125,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* ABA 8: INBOX AO VIVO ESTILO WHATSAPP WEB & PAUSA PARA HUMANO */}
         {activeTab === 'inbox' && (
           <WhatsAppInboxTab
+            tenantSlug={selectedTenant?.slug}
             sessions={inboxSessions}
             quickReplies={quickReplies}
             highlightedPhone={highlightedPhone}

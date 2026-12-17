@@ -466,14 +466,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     return counts;
   }, [monthAndSearchDocs, todayIso]);
 
-  const statusFilterTabs: Array<{ key: StatusTabFilter; label: string; count: number }> = useMemo(
+  const statusFilterTabs: Array<{ key: StatusTabFilter; label: string; count: number; dot: string }> = useMemo(
     () => [
-      { key: 'ALL', label: 'Todos', count: statusCounts.ALL },
-      { key: 'OPEN', label: 'Em aberto', count: statusCounts.OPEN },
-      { key: 'PENDING', label: 'Vencendo', count: statusCounts.PENDING },
-      { key: 'OVERDUE', label: 'Atrasados', count: statusCounts.OVERDUE },
-      { key: 'PAYMENT_REPORTED', label: 'Informou pagamento', count: statusCounts.PAYMENT_REPORTED },
-      { key: 'PAID', label: 'Pagos', count: statusCounts.PAID }
+      { key: 'ALL', label: 'Todos', count: statusCounts.ALL, dot: 'bg-zinc-400' },
+      { key: 'OPEN', label: 'Em aberto', count: statusCounts.OPEN, dot: 'bg-violet-500' },
+      { key: 'PENDING', label: 'Vencendo', count: statusCounts.PENDING, dot: 'bg-amber-500' },
+      { key: 'OVERDUE', label: 'Atrasados', count: statusCounts.OVERDUE, dot: 'bg-rose-500' },
+      { key: 'PAYMENT_REPORTED', label: 'Informou pagamento', count: statusCounts.PAYMENT_REPORTED, dot: 'bg-sky-500' },
+      { key: 'PAID', label: 'Pagos', count: statusCounts.PAID, dot: 'bg-emerald-500' }
     ],
     [statusCounts]
   );
@@ -1132,6 +1132,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                 }`}
               >
+                <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
                 <span>{tab.label}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${
@@ -1310,6 +1311,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                   }`}
                 >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
                   <span>{tab.label}</span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-data ${

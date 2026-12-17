@@ -19,6 +19,7 @@ const messageQueueService = require('../src/modules/queue/messageQueueService');
 const aiService = require('../src/modules/ai/aiService');
 const webhookController = require('../src/modules/whatsapp/webhookController');
 const evolutionClient = require('../src/modules/whatsapp/evolutionClient');
+const chatSessionService = require('../src/modules/chat/chatSessionService');
 
 const createdApptIds = [];
 const createdNotifIds = [];
@@ -477,7 +478,25 @@ async function main() {
     } finally {
       evolutionClient.client.post = origClientPost;
     }
-    pass('9. Geração de PDF do comprovante da agenda + filtro anti-@lid em fetchContacts');
+
+    const audioUrl = await chatSessionService.persistChatAudio(guri, {
+      inlineData: {
+        mimeType: 'audio/ogg; codecs=opus',
+        data: Buffer.from('OggS-test-audio').toString('base64')
+      }
+    });
+    assert(
+      typeof audioUrl === 'string' && /^\/api\/tenants\/desentupidora-guri\/chat-media\/chat-audio-[a-zA-Z0-9-]+\.ogg$/.test(audioUrl),
+      'Áudio do chat deve ser persistido com URL autenticada segura'
+    );
+    const savedAudioFile = audioUrl.split('/').pop();
+    const audioRow = await prisma.mediaAsset.findFirst({
+      where: { filename: savedAudioFile, tenantId: guri.id }
+    });
+    assert(audioRow && Buffer.from(audioRow.data).toString('ascii') === 'OggS-test-audio');
+    await prisma.mediaAsset.delete({ where: { id: audioRow.id } }).catch(() => {});
+
+    pass('9. PDF do comprovante, filtro anti-@lid em fetchContacts e persistência segura de áudio em MediaAsset');
   } finally {
     // Restaura configuração original da Desentupidora Guri (Modo Equipe)
     await agendaService

@@ -500,6 +500,11 @@ class MessageQueueService {
         ? 'image'
         : null;
 
+    const savedAudioUrl =
+      audioItems.length > 0
+        ? await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null)
+        : null;
+
     try {
       // 0. Registra/atualiza contato automaticamente no CRM (com pushName do WhatsApp)
       await crmExtensions.touchContact(tenant.id, customerPhone, pushName).catch(() => {});
@@ -521,6 +526,7 @@ class MessageQueueService {
           syncPrefs,
           overrideCfg,
           userInputLabel: consolidatedText || mediaSummaryLabel,
+          userMediaUrl: savedAudioUrl,
           logUserMessage: true
         });
         if (pendingRes?.handled) {
@@ -563,7 +569,8 @@ class MessageQueueService {
           customerPhone,
           role: 'user',
           content: mediaSummaryLabel,
-          mediaType
+          mediaType,
+          mediaUrl: savedAudioUrl
         });
         return { text: '', isNoResponse: true, disabledByAdmin: true };
       }
@@ -576,7 +583,8 @@ class MessageQueueService {
           customerPhone,
           role: 'user',
           content: mediaSummaryLabel,
-          mediaType
+          mediaType,
+          mediaUrl: savedAudioUrl
         });
         return { text: '', isNoResponse: true, pausedByKillSwitch: true };
       }
@@ -595,7 +603,8 @@ class MessageQueueService {
             customerPhone,
             role: 'user',
             content: mediaSummaryLabel,
-            mediaType
+            mediaType,
+            mediaUrl: savedAudioUrl
           });
           return { text: '', isNoResponse: true, ignoredByTestMode: true };
         }
@@ -611,7 +620,8 @@ class MessageQueueService {
           customerPhone,
           role: 'user',
           content: mediaSummaryLabel,
-          mediaType
+          mediaType,
+          mediaUrl: savedAudioUrl
         });
         return { text: '', isNoResponse: true, blockedByContactFilter: true };
       }
@@ -627,7 +637,8 @@ class MessageQueueService {
           customerPhone,
           role: 'user',
           content: mediaSummaryLabel,
-          mediaType
+          mediaType,
+          mediaUrl: savedAudioUrl
         });
         return;
       }
@@ -655,7 +666,8 @@ class MessageQueueService {
         customerPhone,
         role: 'user',
         content: mediaSummaryLabel,
-        mediaType
+        mediaType,
+        mediaUrl: savedAudioUrl
       });
 
       // 3.25 Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
@@ -1024,6 +1036,11 @@ class MessageQueueService {
         ? 'image'
         : null;
 
+    const savedAudioUrl =
+      audioItems.length > 0
+        ? await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null)
+        : null;
+
     await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
 
     // 0.25 Comando `!agenda` / `Agenda:` e revisão/confirmação por texto ou áudio — funciona mesmo com aiBlocked=true
@@ -1038,6 +1055,7 @@ class MessageQueueService {
         audioParts: audioItems,
         instanceName: null,
         userInputLabel: userLabel,
+        userMediaUrl: savedAudioUrl,
         logUserMessage: true
       });
       if (pendingRes?.handled) {
@@ -1145,7 +1163,8 @@ class MessageQueueService {
           customerPhone,
           role: 'user',
           content: userLabel,
-          mediaType
+          mediaType,
+          mediaUrl: savedAudioUrl
         });
         return {
           text: '',
@@ -1172,7 +1191,8 @@ class MessageQueueService {
         customerPhone,
         role: 'user',
         content: userLabel,
-        mediaType
+        mediaType,
+        mediaUrl: savedAudioUrl
       });
       return {
         text: '',
@@ -1199,7 +1219,8 @@ class MessageQueueService {
         customerPhone,
         role: 'user',
         content: userLabel,
-        mediaType
+        mediaType,
+        mediaUrl: savedAudioUrl
       });
       return {
         text: '',
@@ -1224,7 +1245,8 @@ class MessageQueueService {
       customerPhone,
       role: 'user',
       content: userLabel,
-      mediaType
+      mediaType,
+      mediaUrl: savedAudioUrl
     });
 
     // Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado

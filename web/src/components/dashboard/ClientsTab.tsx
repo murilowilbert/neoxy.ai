@@ -1367,9 +1367,9 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                           <Upload className="w-3 h-3" />
                           <span>{uploadingPhoto ? 'Enviando...' : isAvatarDragging ? 'Solte aqui' : 'Enviar foto'}</span>
                         </button>
-                        {!isAvatarDragging && !form.customAvatar && !modalEffectiveAvatar && (
-                          <span className="text-[10px] text-[var(--nx-subtle)] leading-tight">
-                            ou arraste uma foto
+                        {isAvatarDragging && (
+                          <span className="text-[10px] font-semibold text-[var(--nx-primary)] leading-tight">
+                            Solte a imagem
                           </span>
                         )}
                         {form.customAvatar && liveMatchedContact?.avatarUrl && (
@@ -1400,7 +1400,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-col justify-between gap-3.5 min-w-0">
+                    <div className="flex flex-col justify-center gap-3.5 min-w-0">
                       {/* Linha 1: CPF/CNPJ + Telefone WhatsApp */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div className="nx-field !mb-0 relative">

@@ -1611,6 +1611,7 @@ async function commitOperatorDraft({
   contact,
   draft,
   userInputLabel = 'Sim',
+  userMediaUrl = null,
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
@@ -1624,7 +1625,9 @@ async function commitOperatorDraft({
       tenantId: tenant.id,
       customerPhone: operatorPhone,
       role: 'user',
-      content: userInputLabel
+      content: userInputLabel,
+      mediaType: userMediaUrl ? 'audio' : null,
+      mediaUrl: userMediaUrl || null
     });
   }
 
@@ -1706,6 +1709,7 @@ async function cancelOperatorDraft({
   tenant,
   operatorPhone,
   userInputLabel = 'Não',
+  userMediaUrl = null,
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
@@ -1719,7 +1723,9 @@ async function cancelOperatorDraft({
       tenantId: tenant.id,
       customerPhone: operatorPhone,
       role: 'user',
-      content: userInputLabel
+      content: userInputLabel,
+      mediaType: userMediaUrl ? 'audio' : null,
+      mediaUrl: userMediaUrl || null
     });
   }
 
@@ -2070,6 +2076,7 @@ async function handleOperatorPendingDraftTurn({
   syncPrefs = {},
   overrideCfg = null,
   userInputLabel = null,
+  userMediaUrl = null,
   logUserMessage = true
 }) {
   const features = getAgendaFeatures(tenant);
@@ -2157,7 +2164,8 @@ async function handleOperatorPendingDraftTurn({
         customerPhone: operatorPhone,
         role: 'user',
         content: contactLogLabel,
-        mediaType: audioParts.length > 0 ? 'audio' : null
+        mediaType: audioParts.length > 0 || userMediaUrl ? 'audio' : null,
+        mediaUrl: userMediaUrl || null
       });
     }
 
@@ -2204,6 +2212,7 @@ async function handleOperatorPendingDraftTurn({
           contact,
           draft,
           userInputLabel: label,
+          userMediaUrl,
           instanceName,
           lastMessageKey,
           syncPrefs,
@@ -2216,6 +2225,7 @@ async function handleOperatorPendingDraftTurn({
           tenant,
           operatorPhone,
           userInputLabel: label,
+          userMediaUrl,
           instanceName,
           lastMessageKey,
           syncPrefs,
@@ -2245,6 +2255,7 @@ async function handleOperatorPendingDraftTurn({
       contact,
       draft,
       userInputLabel: label,
+      userMediaUrl,
       instanceName,
       lastMessageKey,
       syncPrefs,
@@ -2258,6 +2269,7 @@ async function handleOperatorPendingDraftTurn({
       tenant,
       operatorPhone,
       userInputLabel: label,
+      userMediaUrl,
       instanceName,
       lastMessageKey,
       syncPrefs,
@@ -2273,7 +2285,8 @@ async function handleOperatorPendingDraftTurn({
         customerPhone: operatorPhone,
         role: 'user',
         content: label,
-        mediaType: audioParts.length > 0 ? 'audio' : null
+        mediaType: audioParts.length > 0 || userMediaUrl ? 'audio' : null,
+        mediaUrl: userMediaUrl || null
       });
     }
     return createOrUpdateOperatorDraft({

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const prisma = require('../../database/prisma');
 const { logger } = require('../../config');
 const realtimeBus = require('../realtime/realtimeBus');
@@ -172,6 +173,49 @@ class ChatSessionService {
     });
 
     return messages.reverse();
+  }
+
+  async persistChatAudio(tenant, audioPart) {
+    const rawData = String(audioPart?.inlineData?.data || '').trim();
+    if (!tenant?.id || !tenant?.slug || !rawData) return null;
+
+    const cleanB64 = rawData.replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(cleanB64, 'base64');
+    if (!buffer.length || buffer.length > 10 * 1024 * 1024) {
+      return null;
+    }
+
+    const rawMime = String(audioPart?.inlineData?.mimeType || 'audio/ogg')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
+    const mimeExtMap = {
+      'audio/ogg': { mime: 'audio/ogg', ext: 'ogg' },
+      'audio/opus': { mime: 'audio/ogg', ext: 'ogg' },
+      'audio/mpeg': { mime: 'audio/mpeg', ext: 'mp3' },
+      'audio/mp3': { mime: 'audio/mpeg', ext: 'mp3' },
+      'audio/mp4': { mime: 'audio/mp4', ext: 'm4a' },
+      'audio/x-m4a': { mime: 'audio/mp4', ext: 'm4a' },
+      'audio/m4a': { mime: 'audio/mp4', ext: 'm4a' },
+      'audio/webm': { mime: 'audio/webm', ext: 'webm' },
+      'audio/wav': { mime: 'audio/wav', ext: 'wav' },
+      'audio/aac': { mime: 'audio/aac', ext: 'aac' }
+    };
+    const resolved = mimeExtMap[rawMime] || { mime: 'audio/ogg', ext: 'ogg' };
+    const filename = `chat-audio-${crypto.randomUUID()}.${resolved.ext}`;
+
+    await prisma.mediaAsset.create({
+      data: {
+        tenantId: tenant.id,
+        filename,
+        mimeType: resolved.mime,
+        sizeBytes: buffer.length,
+        data: buffer
+      }
+    });
+
+    return `/api/tenants/${tenant.slug}/chat-media/${filename}`;
   }
 
   async appendMessage({ tenantId, customerPhone, role, content, mediaType, mediaUrl, metadata }) {

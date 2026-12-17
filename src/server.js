@@ -1577,6 +1577,9 @@ app.get('/uploads/:filename', async (req, res, next) => {
     if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
       return res.status(400).json({ success: false, error: 'Nome de arquivo inválido.' });
     }
+    if (filename.startsWith('chat-audio-') || filename.startsWith('chat-doc-')) {
+      return res.status(404).json({ success: false, error: 'Arquivo privado.' });
+    }
 
     setSafeUploadHeaders(res);
 
@@ -1605,6 +1608,56 @@ app.get('/uploads/:filename', async (req, res, next) => {
     }
 
     return next();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Stream autenticado de áudios/mídias privadas de conversas com suporte a HTTP Range e Anti-IDOR
+app.get('/api/tenants/:slug/chat-media/:filename', requireAuth, requireTenantAccess, async (req, res, next) => {
+  try {
+    const filename = String(req.params.filename || '').trim();
+    if (!/^chat-(?:audio|doc)-[a-zA-Z0-9_-]+\.[a-z0-9]{2,5}$/.test(filename)) {
+      return res.status(400).json({ success: false, error: 'Arquivo de mídia inválido.' });
+    }
+
+    const asset = await prismaClient.mediaAsset.findFirst({
+      where: {
+        filename,
+        tenantId: req.tenant.id
+      }
+    });
+    if (!asset || !asset.data) {
+      return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
+    }
+
+    const buf = Buffer.from(asset.data);
+    const total = buf.length;
+    res.setHeader('Content-Type', asset.mimeType || 'audio/ogg');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const m = String(rangeHeader).match(/^bytes=(\d*)-(\d*)$/);
+      if (!m) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+      const start = m[1] ? Math.min(Number(m[1]), Math.max(0, total - 1)) : 0;
+      const end = m[2] ? Math.min(Number(m[2]), Math.max(0, total - 1)) : Math.max(0, total - 1);
+      if (start > end || start < 0) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', end - start + 1);
+      return res.status(206).send(buf.subarray(start, end + 1));
+    }
+
+    res.setHeader('Content-Length', total);
+    return res.status(200).send(buf);
   } catch (err) {
     return next(err);
   }

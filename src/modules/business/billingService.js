@@ -924,6 +924,14 @@ async function dispatchBillingReminder(
 
   // Registra no histórico de conversas do WhatsApp
   const attachmentSummary = attachmentsSent.length > 0 ? `\n\n📎 Anexos enviados: ${attachmentsSent.join(', ')}` : '';
+  const sentMeta = attachmentsSent.map((name) => {
+    const matched = pdfCandidates.find((p) => p.fileName === name);
+    return {
+      name,
+      docId: docRaw.id,
+      kind: matched?.kind || 'PDF'
+    };
+  });
   await prisma.chatSession.upsert({
     where: {
       tenantId_customerPhone: {
@@ -948,7 +956,13 @@ async function dispatchBillingReminder(
       tenantId: tenant.id,
       customerPhone: targetPhone,
       role: 'model',
-      content: `${messageText}${attachmentSummary}`
+      content: `${messageText}${attachmentSummary}`,
+      ...(sentMeta.length > 0
+        ? {
+            mediaType: 'document',
+            metadata: JSON.stringify({ attachments: sentMeta })
+          }
+        : {})
     }
   });
 
@@ -1678,6 +1692,7 @@ async function tryHandleCustomerBillingInquiry({
   for (const b of lookup.openBillings) {
     if (isPdfAsset(b.nfFileUrl, b.nfMimeType)) {
       attachments.push({
+        docId: b.id,
         kind: 'NF',
         url: b.nfFileUrl,
         fileName: b.nfFileName,
@@ -1686,6 +1701,7 @@ async function tryHandleCustomerBillingInquiry({
     }
     if (isPdfAsset(b.boletoFileUrl, b.boletoMimeType)) {
       attachments.push({
+        docId: b.id,
         kind: 'BOLETO',
         url: b.boletoFileUrl,
         fileName: b.boletoFileName,
@@ -1780,13 +1796,27 @@ async function sendCustomerBillingReply({
 
   const fullText = closingText ? `${text}\n\n${closingText}` : text;
   const attSummary = sentFiles.length > 0 ? `\n\n📎 Anexos enviados: ${sentFiles.join(', ')}` : '';
+  const sentMeta = sentFiles.map((name) => {
+    const matched = attachments.find((a) => a.fileName === name);
+    return {
+      name,
+      ...(matched?.docId ? { docId: matched.docId } : {}),
+      kind: matched?.kind || 'PDF'
+    };
+  });
   await prisma.chatMessage
     .create({
       data: {
         tenantId: tenant.id,
         customerPhone,
         role: 'model',
-        content: `${fullText}${attSummary}`
+        content: `${fullText}${attSummary}`,
+        ...(sentMeta.length > 0
+          ? {
+              mediaType: 'document',
+              metadata: JSON.stringify({ attachments: sentMeta })
+            }
+          : {})
       }
     })
     .catch(() => {});

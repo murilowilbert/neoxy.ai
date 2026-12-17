@@ -63,7 +63,7 @@ export const DASHBOARD_SORT_OPTIONS: NeoSortOption[] = [
 ];
 
 export const AGENDA_SCOPE_OPTIONS: NeoSortOption[] = [
-  { key: 'day', label: 'Dia selecionado (Padrão)', icon: Clock },
+  { key: 'day', label: 'Dia selecionado', icon: Clock },
   { key: 'upcoming', label: 'Mostrar todos', icon: ArrowDownWideNarrow }
 ];
 
