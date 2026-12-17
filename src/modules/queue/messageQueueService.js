@@ -173,6 +173,7 @@ class MessageQueueService {
   async dispatchReviewRequest(tenant, customerPhone, instanceName = null, overrideMode = null) {
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
     const features = this.getBotFeatures(tenant);
+    const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
     const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
     const mode = overrideMode || features.reviewMode;
     const googleUrl = String(storeInfo.googleReviewUrl || '').trim();
@@ -183,7 +184,18 @@ class MessageQueueService {
         `Obrigado pelo contato com *${tenant.name}*! Sua opinião faz toda a diferença para continuarmos melhorando.\n\n` +
         `Se puder deixar sua avaliação no nosso perfil do Google, leva menos de 15 segundos:\n${googleUrl}`;
       if (instanceName) {
-        await evolutionClient.sendTextMessage(instanceName, customerPhone, reviewText, null, overrideCfg);
+        const typingMs =
+          syncPrefs.typingIndicator !== false
+            ? Math.min(4000, Math.max(1600, antiBanService.computeTypingDelayMs(reviewText, tenant)))
+            : 0;
+        await evolutionClient.sendTextMessage(
+          instanceName,
+          customerPhone,
+          reviewText,
+          null,
+          overrideCfg,
+          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        );
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -259,7 +271,19 @@ class MessageQueueService {
 
     if (fallbackText) {
       if (instanceName) {
-        await evolutionClient.sendTextMessage(instanceName, customerPhone, fallbackText, null, overrideCfg);
+        const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
+        const typingMs =
+          syncPrefs.typingIndicator !== false
+            ? Math.min(3500, Math.max(1600, antiBanService.computeTypingDelayMs(fallbackText, tenant)))
+            : 0;
+        await evolutionClient.sendTextMessage(
+          instanceName,
+          customerPhone,
+          fallbackText,
+          null,
+          overrideCfg,
+          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        );
       }
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
@@ -788,6 +812,13 @@ class MessageQueueService {
         isAgendaStaff && activeSharedContacts.length > 0 && consolidatedText
           ? `${basePromptText}\n[Contato compartilhado pelo colaborador para Celular: ${activeSharedContacts[0].name || 'Contato'} (+${activeSharedContacts[0].phone})]`
           : basePromptText;
+
+      // 4.9 Inicia "digitando..." imediatamente enquanto a IA gera a resposta (não-bloqueante)
+      if (instanceName && syncPrefs.typingIndicator !== false) {
+        void evolutionClient
+          .sendTypingIndicator(instanceName, presenceTarget, 4500, overrideCfg, lastMessageKey?.remoteJid)
+          .catch(() => {});
+      }
 
       // 5. Gera resposta com o Gemini (Multimodal: texto + fotos + áudios + PDFs)
       const aiResult = await aiService.generateResponse({

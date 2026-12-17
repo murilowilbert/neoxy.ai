@@ -51,37 +51,120 @@ class EvolutionClient {
   }
 
   /**
+   * Monta objeto `quoted.key` enxuto e compatível com Evolution API v2 (evita campos extras/@lid quebrando citação).
+   */
+  buildSanitizedQuotedKey(quotedMessageKey, fallbackTarget = '') {
+    if (!quotedMessageKey || !quotedMessageKey.id) return null;
+    const rawRemote = String(quotedMessageKey.remoteJid || '').trim();
+    const altRemote = String(quotedMessageKey.remoteJidAlt || '').trim();
+    const safeRemoteJid = /@s\.whatsapp\.net$/i.test(rawRemote)
+      ? rawRemote
+      : /@s\.whatsapp\.net$/i.test(altRemote)
+      ? altRemote
+      : rawRemote || (fallbackTarget ? `${this.cleanPhone(fallbackTarget)}@s.whatsapp.net` : '');
+
+    const sanitized = {
+      id: String(quotedMessageKey.id),
+      fromMe: Boolean(quotedMessageKey.fromMe)
+    };
+    if (safeRemoteJid) {
+      sanitized.remoteJid = safeRemoteJid;
+    }
+    const participant = String(quotedMessageKey.participant || '').trim();
+    if (participant) {
+      sanitized.participant = participant;
+    }
+    return sanitized;
+  }
+
+  /**
    * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey) e delay de digitação nativo.
+   * Possui fallback resiliente caso a Evolution API rejeite `quoted` ou `presence` (ex: contatos @lid).
    */
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
+    const httpClient = this.getHttpClient(overrideCfg);
+    const quotedJid = String(quotedMessageKey?.remoteJid || '').trim();
+    const quotedAltJid = String(quotedMessageKey?.remoteJidAlt || '').trim();
+    const target = /@s\.whatsapp\.net$/i.test(quotedJid)
+      ? quotedJid
+      : /@s\.whatsapp\.net$/i.test(quotedAltJid)
+      ? quotedAltJid
+      : this.resolveTargetNumber(number);
+    if (!target) return null;
+
+    const basePayload = {
+      number: target,
+      text
+    };
+    const payload = { ...basePayload };
+    const sanitizedQuoted = this.buildSanitizedQuotedKey(quotedMessageKey, target);
+    if (sanitizedQuoted) {
+      payload.quoted = { key: sanitizedQuoted };
+    }
+    const delayNum = Number(options?.delay);
+    const reqConfig = {};
+    if (Number.isFinite(delayNum) && delayNum > 0) {
+      payload.delay = Math.round(delayNum);
+      payload.presence = options?.presence || 'composing';
+      reqConfig.timeout = Math.max(20000, payload.delay + 15000);
+      // Em contatos @lid (comum no iOS Multi-Device), dispara presença em paralelo para o JID @lid
+      // enquanto o sendText envia presença e texto para o JID canônico @s.whatsapp.net.
+      if (/@lid$/i.test(quotedJid) && quotedJid !== target) {
+        void this.sendPresence(instanceName, quotedJid, payload.presence, payload.delay, overrideCfg).catch(() => {});
+      }
+    }
+
     try {
-      const httpClient = this.getHttpClient(overrideCfg);
-      const quotedJid = String(quotedMessageKey?.remoteJid || '').trim();
-      const target = /@s\.whatsapp\.net$/i.test(quotedJid)
-        ? quotedJid
-        : this.resolveTargetNumber(number);
-      if (!target) return null;
-      const payload = {
-        number: target,
-        text
-      };
-      if (quotedMessageKey && quotedMessageKey.id) {
-        payload.quoted = { key: quotedMessageKey };
-      }
-      const delayNum = Number(options?.delay);
-      const reqConfig = {};
-      if (Number.isFinite(delayNum) && delayNum > 0) {
-        payload.delay = Math.round(delayNum);
-        payload.presence = options?.presence || 'composing';
-        reqConfig.timeout = Math.max(20000, payload.delay + 15000);
-      }
       const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, reqConfig);
       return response.data;
     } catch (err) {
+      const status = err?.response?.status;
+      const responseData = err?.response?.data;
       logger.warn(
-        { err: err.message, instanceName, number },
-        'Falha ao enviar mensagem de texto via Evolution API (pode estar offline em ambiente de teste)'
+        { err: err.message, status, responseData, instanceName, target, hadQuoted: Boolean(payload.quoted) },
+        'Falha ao enviar mensagem de texto via Evolution API — tentando fallback'
       );
+
+      // Fallback 1: reenvia sem `quoted` (muito comum em contatos @lid na Evolution v2)
+      if (payload.quoted) {
+        try {
+          const withoutQuoted = { ...payload };
+          delete withoutQuoted.quoted;
+          const retryRes = await httpClient.post(`/message/sendText/${instanceName}`, withoutQuoted, reqConfig);
+          return retryRes.data;
+        } catch (retryErr) {
+          logger.warn(
+            {
+              err: retryErr.message,
+              status: retryErr?.response?.status,
+              responseData: retryErr?.response?.data,
+              instanceName,
+              target
+            },
+            'Fallback sem quoted também falhou na Evolution API'
+          );
+        }
+      }
+
+      // Fallback 2: payload mínimo sem `presence`/`delay`/`quoted`
+      if (payload.delay || payload.presence) {
+        try {
+          const minimalRes = await httpClient.post(`/message/sendText/${instanceName}`, basePayload);
+          return minimalRes.data;
+        } catch (minErr) {
+          logger.warn(
+            {
+              err: minErr.message,
+              status: minErr?.response?.status,
+              responseData: minErr?.response?.data,
+              instanceName,
+              target
+            },
+            'Fallback mínimo de envio de texto também falhou na Evolution API'
+          );
+        }
+      }
+
       return null;
     }
   }
@@ -149,7 +232,7 @@ class EvolutionClient {
   }
 
   /**
-   * Simula "digitando..." por `durationMs` (1.6s–5.5s) para telefone limpo e eventual JID @s.whatsapp.net / @lid.
+   * Simula "digitando..." por `durationMs` (1.6s–5.5s) para JID canônico @s.whatsapp.net e eventual @lid.
    */
   async sendTypingIndicator(instanceName, phoneNumber, durationMs = 2000, overrideCfg = null, altJid = null) {
     if (!instanceName) return null;
@@ -160,8 +243,9 @@ class EvolutionClient {
       targets.push(alt);
     }
     const primary = this.resolveTargetNumber(phoneNumber);
-    if (primary && !targets.some((t) => t.startsWith(primary))) {
-      targets.push(primary);
+    const primaryJid = primary && !primary.includes('@') ? `${primary}@s.whatsapp.net` : primary;
+    if (primaryJid && !targets.some((t) => t === primaryJid || (primary && t.startsWith(`${primary}@`)))) {
+      targets.push(primaryJid);
     }
     if (targets.length === 0) return null;
 
@@ -304,8 +388,9 @@ class EvolutionClient {
         if (options?.fileName) payload.fileName = options.fileName;
       }
 
-      if (options?.quoted && options.quoted.id) {
-        payload.quoted = { key: options.quoted };
+      const sanitizedQuoted = this.buildSanitizedQuotedKey(options?.quoted, target);
+      if (sanitizedQuoted) {
+        payload.quoted = { key: sanitizedQuoted };
       }
 
       const delayNum = Number(options?.delay);
@@ -315,11 +400,38 @@ class EvolutionClient {
         reqConfig.timeout = Math.max(20000, payload.delay + 12000);
       }
 
-      const response = await httpClient.post(`/message/sendMedia/${instanceName}`, payload, reqConfig);
-      return response.data;
+      try {
+        const response = await httpClient.post(`/message/sendMedia/${instanceName}`, payload, reqConfig);
+        return response.data;
+      } catch (sendErr) {
+        if (payload.quoted) {
+          logger.warn(
+            {
+              err: sendErr.message,
+              status: sendErr?.response?.status,
+              responseData: sendErr?.response?.data,
+              instanceName,
+              target
+            },
+            'Falha ao enviar mídia com quoted na Evolution API — tentando sem quoted'
+          );
+          const withoutQuoted = { ...payload };
+          delete withoutQuoted.quoted;
+          const retryRes = await httpClient.post(`/message/sendMedia/${instanceName}`, withoutQuoted, reqConfig);
+          return retryRes.data;
+        }
+        throw sendErr;
+      }
     } catch (err) {
       logger.warn(
-        { err: err.message, instanceName, number, mediaPreview: String(mediaUrl || '').slice(0, 80) },
+        {
+          err: err.message,
+          status: err?.response?.status,
+          responseData: err?.response?.data,
+          instanceName,
+          number,
+          mediaPreview: String(mediaUrl || '').slice(0, 80)
+        },
         'Falha ao enviar mídia via Evolution API'
       );
       return null;
@@ -501,6 +613,50 @@ class EvolutionClient {
     }
   }
 
+  /**
+   * Resolve telefone real (@s.whatsapp.net) para um contato @lid consultando mensagens recentes na Evolution API.
+   */
+  async resolveLidToPhone(instanceName, lidJid, overrideCfg = null) {
+    const cleanLid = String(lidJid || '').trim();
+    if (!instanceName || !cleanLid || !/@lid$/i.test(cleanLid)) return null;
+    try {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const response = await httpClient.post(
+        `/chat/findMessages/${instanceName}`,
+        {
+          where: { key: { remoteJid: cleanLid } },
+          limit: 15
+        },
+        { timeout: 4000 }
+      );
+      const records =
+        response.data?.messages?.records ||
+        (Array.isArray(response.data?.messages) ? response.data.messages : []) ||
+        (Array.isArray(response.data) ? response.data : []);
+      for (const rec of records) {
+        const candidates = [
+          rec?.key?.remoteJidAlt,
+          rec?.key?.senderPn,
+          rec?.senderPn,
+          rec?.participantAlt
+        ];
+        for (const cand of candidates) {
+          const str = String(cand || '').trim();
+          if (/@s\.whatsapp\.net$/i.test(str)) {
+            const digits = this.cleanPhone(str.split('@')[0]);
+            if (digits.length >= 10 && digits.length <= 15) {
+              return digits;
+            }
+          }
+        }
+      }
+      return null;
+    } catch (err) {
+      logger.debug({ err: err?.message, instanceName, lidJid: cleanLid }, 'Falha ao consultar mapeamento @lid na Evolution API');
+      return null;
+    }
+  }
+
   async setInstanceSettings(instanceName, settings = {}, overrideCfg = null) {
     if (!instanceName) return null;
     try {
@@ -510,13 +666,23 @@ class EvolutionClient {
         msgCall: settings.rejectCalls ? 'No momento não recebemos chamadas por aqui, envie uma mensagem de texto ou áudio.' : '',
         groupsIgnore: settings.ignoreGroups !== false,
         alwaysOnline: Boolean(settings.alwaysOnline),
-        readMessages: settings.readReceipts !== false,
+        // Mantém readMessages=false na Evolution para que o NEO controle confirmação de leitura humanizada
+        // respeitando `syncPrefs.readReceipts`, sem marcar azul instantaneamente quando IA está pausada/desligada.
+        readMessages: false,
         readStatus: false,
         syncFullHistory: Boolean(settings.syncContactsOnConnect)
       });
       return response.data;
     } catch (err) {
-      logger.debug({ err: err.message, instanceName }, 'Falha ao enviar configurações de instância para Evolution API');
+      logger.warn(
+        {
+          err: err.message,
+          status: err?.response?.status,
+          responseData: err?.response?.data,
+          instanceName
+        },
+        'Falha ao enviar configurações de instância para Evolution API'
+      );
       return null;
     }
   }

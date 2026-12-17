@@ -90,22 +90,98 @@ function extractSharedContacts(messageContent = {}) {
   return parsed;
 }
 
+const LID_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * Inspeciona identidade do remetente diferenciando JIDs tradicionais (@s.whatsapp.net) e modernos (@lid).
+ */
+function inspectCustomerIdentity(key = {}, data = {}) {
+  const remoteJid = String(key.remoteJid || '').trim();
+  const isLid = /@lid$/i.test(remoteJid);
+  const lidDigits = isLid ? cleanJidToDigits(remoteJid) : '';
+
+  const altCandidates = [key.remoteJidAlt, key.senderPn, data?.senderPn, data?.sender];
+  let altPhone = '';
+  for (const cand of altCandidates) {
+    const str = String(cand || '').trim();
+    if (!str || /@lid$/i.test(str) || /@g\.us$/i.test(str)) continue;
+    const digits = cleanJidToDigits(str);
+    if (digits.length >= 10 && digits.length <= 15) {
+      altPhone = digits;
+      break;
+    }
+  }
+
+  if (isLid) {
+    return {
+      isLid: true,
+      lidDigits,
+      remoteJid,
+      phone: altPhone || '',
+      resolvedFromAlt: Boolean(altPhone)
+    };
+  }
+
+  return {
+    isLid: false,
+    lidDigits: '',
+    remoteJid,
+    phone: cleanJidToDigits(remoteJid),
+    resolvedFromAlt: false
+  };
+}
+
 /**
  * Resolve telefone real tolerando contatos modernos @lid do WhatsApp (remoteJidAlt / senderPn).
  */
 function resolveCustomerPhone(key = {}, data = {}) {
-  const remoteJid = String(key.remoteJid || '');
-  const altJid = String(key.remoteJidAlt || key.senderPn || data?.senderPn || data?.sender || '');
-
-  if (/@lid$/i.test(remoteJid) && altJid) {
-    const altDigits = cleanJidToDigits(altJid);
-    if (altDigits.length >= 10) return altDigits;
-  }
-
-  return cleanJidToDigits(remoteJid);
+  const info = inspectCustomerIdentity(key, data);
+  if (info.phone) return info.phone;
+  return cleanJidToDigits(key.remoteJid);
 }
 
 class WebhookController {
+  constructor() {
+    this.lidGraceDelayMs = 250;
+  }
+
+  lidCacheKey(instance, lidDigits) {
+    return `wa:lid:${instance}:${lidDigits}`;
+  }
+
+  async resolveLidPhoneWithCache(instance, identity, overrideCfg) {
+    const cacheKey = this.lidCacheKey(instance, identity.lidDigits);
+
+    if (identity.resolvedFromAlt && identity.phone) {
+      await redis.setJson(cacheKey, { phone: identity.phone }, LID_CACHE_TTL_SECONDS);
+      return identity.phone;
+    }
+
+    const cached = await redis.getJson(cacheKey);
+    if (cached?.phone) {
+      return String(cached.phone);
+    }
+
+    // Dá uma janela curta para o evento pareado da Evolution (que traz remoteJidAlt + pushName real)
+    // chegar primeiro e reivindicar o dedup com o telefone canônico.
+    if (this.lidGraceDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.lidGraceDelayMs));
+    }
+
+    const cachedAfterGrace = await redis.getJson(cacheKey);
+    if (cachedAfterGrace?.phone) {
+      return String(cachedAfterGrace.phone);
+    }
+
+    const lookedUp = await evolutionClient.resolveLidToPhone(instance, identity.remoteJid, overrideCfg);
+    if (lookedUp) {
+      await redis.setJson(cacheKey, { phone: lookedUp }, LID_CACHE_TTL_SECONDS);
+      return lookedUp;
+    }
+
+    return '';
+  }
+
   async handleEvolutionWebhook(req, res) {
     // Validação opcional de segredo do webhook quando NEOXY_WEBHOOK_SECRET estiver configurado
     const configuredSecret = (process.env.NEOXY_WEBHOOK_SECRET || '').trim();
@@ -127,6 +203,18 @@ class WebhookController {
     if (!event || !instance) {
       return;
     }
+
+    try {
+      await this.processEvolutionEvent(event, instance, data);
+    } catch (err) {
+      logger.error(
+        { err: err?.message || err, event, instance },
+        'Erro inesperado ao processar evento de webhook da Evolution API'
+      );
+    }
+  }
+
+  async processEvolutionEvent(event, instance, data) {
 
     const evtUpper = String(event).toUpperCase();
     logger.debug({ event: evtUpper, instance }, 'Evento de webhook recebido da Evolution API');
@@ -188,19 +276,41 @@ class WebhookController {
         return;
       }
 
-      // Deduplicação idempotente por messageKey.id (evita respostas duplicadas em reconexões Baileys)
+      // 1. Resolve identidade real ANTES da deduplicação Redis (evita que evento duplicado @lid sem remoteJidAlt
+      // trave o dedup e descarte o evento real com @s.whatsapp.net que chega milissegundos depois).
+      const identity = inspectCustomerIdentity(key, data);
+      let customerPhone = identity.phone;
+      if (identity.isLid) {
+        customerPhone = await this.resolveLidPhoneWithCache(instance, identity, overrideCfg);
+        if (!customerPhone) {
+          logger.warn(
+            { instance, remoteJid, messageId: key.id },
+            'Evento @lid sem remoteJidAlt e sem telefone resolvível ignorado sem travar dedup'
+          );
+          return;
+        }
+      }
+      if (!customerPhone) return;
+
+      // 2. Deduplicação idempotente por messageKey.id (somente após telefone canônico resolvido)
       if (key.id) {
         const isFirst = await redis.acquireDedup(`wa:dedup:${instance}:${key.id}`, 300);
         if (!isFirst) {
-          logger.debug({ instance, messageId: key.id }, 'Webhook duplicado ignorado via dedup Redis');
+          logger.debug({ instance, messageId: key.id, customerPhone }, 'Webhook duplicado ignorado via dedup Redis');
           return;
         }
       }
 
-      const customerPhone = resolveCustomerPhone(key, data);
-      if (!customerPhone) return;
+      const normalizedKey =
+        identity.isLid && !key.remoteJidAlt
+          ? { ...key, remoteJidAlt: `${customerPhone}@s.whatsapp.net` }
+          : key;
 
-      const pushName = messageData.pushName || data?.pushName || null;
+      const rawPushName = messageData.pushName || data?.pushName || null;
+      const pushName =
+        identity.isLid && rawPushName && cleanJidToDigits(rawPushName) === identity.lidDigits
+          ? null
+          : rawPushName;
       const messageContent = messageData.message || messageData;
 
       let text = '';
@@ -303,7 +413,7 @@ class WebhookController {
         audio: audioPart,
         document: documentPart,
         sharedContacts,
-        messageKey: key,
+        messageKey: normalizedKey,
         instanceName: instance
       });
     }

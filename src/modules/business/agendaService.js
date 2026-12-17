@@ -1158,7 +1158,21 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
   let deliveredViaWhatsApp = false;
   if (activeInstance) {
     try {
-      await evolutionClient.sendTextMessage(activeInstance, phone, messageText);
+      const whatsappSyncService = require('../whatsapp/whatsappSyncService');
+      const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
+      const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
+      const typingMs =
+        syncPrefs?.typingIndicator !== false
+          ? Math.min(4500, Math.max(1600, antiBanService.computeTypingDelayMs(messageText, tenant)))
+          : 0;
+      await evolutionClient.sendTextMessage(
+        activeInstance,
+        phone,
+        messageText,
+        null,
+        overrideCfg,
+        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+      );
       deliveredViaWhatsApp = true;
     } catch (err) {
       logger.warn(
@@ -1266,6 +1280,11 @@ async function tryHandleConfirmationReply({
   let replySummary = String(text || '').trim();
 
   if (!decision && (audioParts.length > 0 || replySummary)) {
+    if (instanceName && syncPrefs?.typingIndicator !== false) {
+      void evolutionClient
+        .sendTypingIndicator(instanceName, customerPhone, 4000, overrideCfg, lastMessageKey?.remoteJid)
+        .catch(() => {});
+    }
     const aiService = require('../ai/aiService');
     const aiClass = await aiService.classifyClientConfirmationReply({
       tenant,
@@ -2115,6 +2134,13 @@ async function handleOperatorPendingDraftTurn({
     return null;
   }
 
+  // Inicia "digitando..." imediatamente enquanto processa a confirmação/edição do rascunho da agenda
+  if (instanceName && syncPrefs?.typingIndicator !== false) {
+    void evolutionClient
+      .sendTypingIndicator(instanceName, operatorPhone, 4000, overrideCfg, lastMessageKey?.remoteJid)
+      .catch(() => {});
+  }
+
   const validShared = Array.isArray(sharedContacts)
     ? sharedContacts.find((c) => c && normalizeDigits(c.phone).length >= 10)
     : null;
@@ -2347,6 +2373,12 @@ async function tryHandleWhatsAppAgendaCommand({
   // Etapa 1: Comando !agenda ou Agenda: recebido
   if (!isAgendaCmdSyntax) return null;
 
+  if (instanceName && syncPrefs?.typingIndicator !== false) {
+    void evolutionClient
+      .sendTypingIndicator(instanceName, customerPhone, 3500, overrideCfg, lastMessageKey?.remoteJid)
+      .catch(() => {});
+  }
+
   await chatSessionService.appendMessage({
     tenantId: tenant.id,
     customerPhone,
@@ -2365,8 +2397,22 @@ async function tryHandleWhatsAppAgendaCommand({
       `*!agenda João Silva, 15/12 14:30, Rua das Flores 120, Igrejinha, Desentupimento pia, 60min, 51999998888*\n\n` +
       `(Ou mande um áudio natural falando cliente, serviço, data, horário e endereço.)`;
     if (instanceName) {
+      const typingMs =
+        syncPrefs?.typingIndicator !== false
+          ? Math.min(4500, Math.max(1600, antiBanService.computeTypingDelayMs(helpMsg, tenant)))
+          : 0;
+      const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+        ? lastMessageKey.remoteJid
+        : customerPhone;
       await evolutionClient
-        .sendTextMessage(instanceName, customerPhone, helpMsg, lastMessageKey, overrideCfg)
+        .sendTextMessage(
+          instanceName,
+          targetJid,
+          helpMsg,
+          lastMessageKey,
+          overrideCfg,
+          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        )
         .catch(() => {});
     }
     await chatSessionService.appendMessage({

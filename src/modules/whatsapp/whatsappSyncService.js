@@ -676,6 +676,7 @@ class WhatsAppSyncService {
               data: { status: 'CONNECTED', phoneNumber: nextPhone }
             });
           }
+          const syncCfg = this.getSyncSettings(parsedTenant);
           const webhookUrl = this.resolveWebhookUrl(parsedTenant, '', s.webhookUrl);
           if (this.canRegisterWebhook(webhookUrl, overrideCfg)) {
             await evolutionClient.setWebhook(s.instanceName, webhookUrl, overrideCfg);
@@ -685,6 +686,7 @@ class WhatsAppSyncService {
               'Webhook existente na Evolution API remota preservado por segurança no boot (origem local).'
             );
           }
+          await evolutionClient.setInstanceSettings(s.instanceName, syncCfg.preferences, overrideCfg);
           tenantService.invalidateTenantCache(parsedTenant.slug);
         } else if (s.status === 'CONNECTED' && (live.state === 'close' || live.state === 'not_found')) {
           await prisma.tenantWhatsAppSession.update({
