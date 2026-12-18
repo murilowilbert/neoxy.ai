@@ -306,6 +306,19 @@ class WebhookController {
           ? { ...key, remoteJidAlt: `${customerPhone}@s.whatsapp.net` }
           : key;
 
+      // Memoriza mapeamento telefone <-> @lid / JID canônico para "digitando..." confiável (inclusive proativo)
+      void evolutionClient
+        .rememberContactJids(instance, {
+          phone: customerPhone,
+          lidJid: identity.isLid ? identity.remoteJid : '',
+          canonicalJid: /@s\.whatsapp\.net$/i.test(String(normalizedKey.remoteJidAlt || ''))
+            ? normalizedKey.remoteJidAlt
+            : !identity.isLid && /@s\.whatsapp\.net$/i.test(identity.remoteJid)
+            ? identity.remoteJid
+            : ''
+        })
+        .catch(() => {});
+
       const rawPushName = messageData.pushName || data?.pushName || null;
       const pushName =
         identity.isLid && rawPushName && cleanJidToDigits(rawPushName) === identity.lidDigits

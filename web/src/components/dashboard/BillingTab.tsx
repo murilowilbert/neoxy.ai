@@ -384,6 +384,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [shaking, setShaking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dueDateManualRef = useRef(false);
+  const manualClientLockRef = useRef(false);
 
   function triggerShake() {
     setShaking(false);
@@ -526,6 +527,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   }, [isEmailDropdownVisible, emailSuggestions.length]);
 
   function applyClientToForm(client: ClientItem, notifyLabel?: string) {
+    manualClientLockRef.current = true;
     setForm((prev) => ({
       ...prev,
       clientId: client.id,
@@ -585,6 +587,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
   function openCreateModal() {
     dueDateManualRef.current = false;
+    manualClientLockRef.current = false;
     setForm({
       ...EMPTY_FORM,
       dueDate: ''
@@ -598,6 +601,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
   function openEditModal(doc: BillingItem) {
     dueDateManualRef.current = Boolean(doc.dueDate);
+    manualClientLockRef.current = Boolean(doc.clientId || doc.customerName);
     setForm({
       id: doc.id,
       clientId: doc.clientId || '',
@@ -658,8 +662,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         });
 
         const ext = res.extracted || {};
+        const matched = res.matchedClient || null;
+        const lockedBeforeUpload = manualClientLockRef.current || Boolean(form.clientId);
+
         setForm((prev) => {
           const isNf = res.docRole === 'NF';
+          const isClientLocked = manualClientLockRef.current || Boolean(prev.clientId);
           const formattedExtractedAmount =
             ext.amount !== null && ext.amount !== undefined && Number.isFinite(Number(ext.amount))
               ? Number(ext.amount).toFixed(2).replace('.', ',')
@@ -669,45 +677,75 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             ext.dueDate && (!prev.dueDate.trim() || (!isNf && !dueDateManualRef.current))
               ? ext.dueDate
               : prev.dueDate;
+
+          const fileFields = isNf
+            ? {
+                nfFileUrl: res.fileUrl,
+                nfFileName: res.fileName,
+                nfMimeType: res.mimeType
+              }
+            : {
+                boletoFileUrl: res.fileUrl,
+                boletoFileName: res.fileName,
+                boletoMimeType: res.mimeType
+              };
+
+          // Regra 1: Se o usuário já selecionou um cliente cadastrado (ou já travou cliente no formulário),
+          // NUNCA sobrescreve nenhum dado de cliente com dados crus do documento anexado.
+          if (isClientLocked) {
+            return {
+              ...prev,
+              title: prev.title.trim() ? prev.title : ext.title || prev.title,
+              amount: prev.amount.trim() ? prev.amount : formattedExtractedAmount || prev.amount,
+              dueDate: nextDueDate,
+              ...fileFields
+            };
+          }
+
+          // Regra 2: Se o documento corresponde a um cliente CADASTRADO no sistema,
+          // prioriza os dados do cadastro verificado (mesmo se um arquivo anterior preencheu dados crus da nota).
+          if (matched) {
+            const regDoc = matched.document ? formatCpfCnpj(matched.document) : '';
+            const regPhone = matched.linkedContactPhone || matched.phone || '';
+            return {
+              ...prev,
+              clientId: matched.id,
+              title: prev.title.trim() ? prev.title : ext.title || prev.title,
+              customerName: matched.tradeName || matched.legalName || ext.customerName || prev.customerName,
+              customerDocument: regDoc || prev.customerDocument || ext.customerDocument || '',
+              customerPhone: regPhone || prev.customerPhone || ext.customerPhone || '',
+              customerEmail: matched.email || prev.customerEmail || ext.customerEmail || '',
+              amount: prev.amount.trim() ? prev.amount : formattedExtractedAmount || prev.amount,
+              dueDate: nextDueDate,
+              ...fileFields
+            };
+          }
+
+          // Regra 3: Cliente ainda não cadastrado — preenche apenas campos vazios a partir do documento
           return {
             ...prev,
-            clientId: prev.clientId || res.matchedClient?.id || '',
             title: prev.title.trim() ? prev.title : ext.title || prev.title,
-            customerName: prev.customerName.trim()
-              ? prev.customerName
-              : res.matchedClient?.tradeName || ext.customerName || prev.customerName,
+            customerName: prev.customerName.trim() ? prev.customerName : ext.customerName || prev.customerName,
             customerDocument: prev.customerDocument.trim()
               ? prev.customerDocument
-              : res.matchedClient?.document || ext.customerDocument || prev.customerDocument,
-            customerPhone: prev.customerPhone.trim()
-              ? prev.customerPhone
-              : res.matchedClient?.linkedContactPhone ||
-                res.matchedClient?.phone ||
-                ext.customerPhone ||
-                prev.customerPhone,
-            customerEmail: prev.customerEmail.trim()
-              ? prev.customerEmail
-              : res.matchedClient?.email || ext.customerEmail || prev.customerEmail,
-            amount: prev.amount.trim()
-              ? prev.amount
-              : formattedExtractedAmount || prev.amount,
+              : ext.customerDocument
+              ? formatCpfCnpj(ext.customerDocument)
+              : prev.customerDocument,
+            customerPhone: prev.customerPhone.trim() ? prev.customerPhone : ext.customerPhone || prev.customerPhone,
+            customerEmail: prev.customerEmail.trim() ? prev.customerEmail : ext.customerEmail || prev.customerEmail,
+            amount: prev.amount.trim() ? prev.amount : formattedExtractedAmount || prev.amount,
             dueDate: nextDueDate,
-            ...(isNf
-              ? {
-                  nfFileUrl: res.fileUrl,
-                  nfFileName: res.fileName,
-                  nfMimeType: res.mimeType
-                }
-              : {
-                  boletoFileUrl: res.fileUrl,
-                  boletoFileName: res.fileName,
-                  boletoMimeType: res.mimeType
-                })
+            ...fileFields
           };
         });
 
-        if (res.matchedClient) {
-          onNotify(`Arquivo lido e vinculado a "${res.matchedClient.tradeName}".`);
+        if (lockedBeforeUpload) {
+          setSuggestedClientPrompt(null);
+          onNotify('Documento anexado mantendo os dados do cliente selecionado.');
+        } else if (matched) {
+          manualClientLockRef.current = true;
+          setSuggestedClientPrompt(null);
+          onNotify(`Arquivo lido e dados priorizados do cadastro de "${matched.tradeName || matched.legalName}".`);
         } else if (res.suggestedNewClient) {
           setSuggestedClientPrompt((prev) => ({
             document: res.suggestedNewClient.document || prev?.document || '',
@@ -1253,7 +1291,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex items-center justify-end gap-1 pt-1">
                   <button
                     type="button"
                     data-interactive="true"
@@ -1263,7 +1301,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       const pos = clampMenuPos(rect.right - 224, rect.bottom + 6, 224, 165);
                       setDownloadPopover({ doc, left: pos.left, top: pos.top });
                     }}
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                    className="h-9 w-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center active:scale-95 shrink-0"
                     aria-label="Baixar arquivos"
                   >
                     <Download className="w-4 h-4" />
@@ -1277,7 +1315,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 260);
                       setRowMenu({ doc, left: pos.left, top: pos.top, showStatusSub: false });
                     }}
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                    className="h-9 w-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center active:scale-95 shrink-0"
                     aria-label="Mais ações"
                   >
                     <MoreVertical className="w-4 h-4" />
@@ -1486,9 +1524,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                         </div>
                       </td>
 
-                      {/* Coluna 6: Botões Finais (Download + 3 Pontinhos sempre alinhados) */}
+                      {/* Coluna 6: Botões Finais (Download + 3 Pontinhos em estilo ghost) */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-0.5">
                           <button
                             type="button"
                             data-interactive="true"
@@ -1504,7 +1542,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                             }}
                             title="Baixar Nota Fiscal ou Boleto"
                             aria-label="Baixar Nota Fiscal ou Boleto"
-                            className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] inline-flex items-center justify-center transition-colors"
+                            className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors shrink-0"
                           >
                             <Download className="w-4 h-4" />
                           </button>
@@ -1529,12 +1567,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                               });
                             }}
                             title="Ações da cobrança"
-                            className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)] inline-flex items-center justify-center transition-colors"
+                            className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors shrink-0 disabled:opacity-40"
                           >
                             {busyActionId === doc.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (
-                              <MoreVertical className="w-3.5 h-3.5" />
+                              <MoreVertical className="w-4 h-4" />
                             )}
                           </button>
                         </div>

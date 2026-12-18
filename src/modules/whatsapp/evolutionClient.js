@@ -2,9 +2,12 @@ const http = require('http');
 const https = require('https');
 const axios = require('axios');
 const { evolutionApi, webhookSecret, logger } = require('../../config');
+const redis = require('../../database/redis');
 
 const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
 const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
+const CONTACT_JID_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias
+const CONTACT_JID_MISS_TTL_MS = 15 * 60 * 1000; // 15 minutos
 
 class EvolutionClient {
   constructor() {
@@ -18,10 +21,245 @@ class EvolutionClient {
       httpAgent: keepAliveHttpAgent,
       httpsAgent: keepAliveHttpsAgent
     });
+    // Cache em memória de baixa latência (instance:digits -> { lidJid, canonicalJid, checkedAt })
+    this.jidMemoryCache = new Map();
   }
 
   cleanPhone(number) {
     return String(number || '').replace(/[^0-9]/g, '');
+  }
+
+  /**
+   * Gera variantes 12/13 dígitos para telefones celulares brasileiros (ex: RS DDD 51 sem/com 9º dígito).
+   */
+  getBrazilianPhoneVariants(rawPhone) {
+    const digits = this.cleanPhone(rawPhone);
+    if (!digits) return [];
+    const variants = new Set([digits]);
+    // 55 + DDD (2) + 9 + 8 dígitos = 13 dígitos -> também indexa versão 12 dígitos sem o 9
+    if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+      variants.add(`${digits.slice(0, 4)}${digits.slice(5)}`);
+    }
+    // 55 + DDD (2) + 8 dígitos = 12 dígitos -> também indexa versão 13 dígitos com o 9
+    if (digits.startsWith('55') && digits.length === 12 && /^[6-9]/.test(digits[4])) {
+      variants.add(`${digits.slice(0, 4)}9${digits.slice(4)}`);
+    }
+    return Array.from(variants);
+  }
+
+  jidCacheKey(instanceName, digits) {
+    return `wa:phone_jids:${instanceName}:${digits}`;
+  }
+
+  /**
+   * Armazena o mapeamento telefone -> { lidJid, canonicalJid } em memória + Redis.
+   * Essencial para que "digitando..." funcione em contatos iOS Multi-Device (@lid)
+   * inclusive em envios proativos (Agenda, Cobranças) e nos balões 2, 3...
+   */
+  async rememberContactJids(instanceName, { phone = '', lidJid = '', canonicalJid = '' } = {}) {
+    if (!instanceName) return;
+    const cleanLid = /@lid$/i.test(String(lidJid || '').trim()) ? String(lidJid).trim() : '';
+    const cleanCanonical = /@s\.whatsapp\.net$/i.test(String(canonicalJid || '').trim())
+      ? String(canonicalJid).trim()
+      : '';
+    const baseDigits =
+      this.cleanPhone(phone) ||
+      (cleanCanonical ? this.cleanPhone(cleanCanonical.split('@')[0]) : '');
+    if (!baseDigits || (!cleanLid && !cleanCanonical)) return;
+
+    const variants = this.getBrazilianPhoneVariants(baseDigits);
+    for (const d of variants) {
+      const memKey = `${instanceName}:${d}`;
+      const prev = this.jidMemoryCache.get(memKey) || {};
+      const next = {
+        lidJid: cleanLid || prev.lidJid || '',
+        canonicalJid: cleanCanonical || prev.canonicalJid || '',
+        checkedAt: Date.now()
+      };
+      if (this.jidMemoryCache.size > 2000) {
+        const firstKey = this.jidMemoryCache.keys().next().value;
+        if (firstKey) this.jidMemoryCache.delete(firstKey);
+      }
+      this.jidMemoryCache.set(memKey, next);
+      void redis
+        .setJson(
+          this.jidCacheKey(instanceName, d),
+          { lidJid: next.lidJid, canonicalJid: next.canonicalJid },
+          CONTACT_JID_CACHE_TTL_SECONDS
+        )
+        .catch(() => {});
+    }
+  }
+
+  async getCachedContactJids(instanceName, phoneNumber) {
+    if (!instanceName || !phoneNumber) return null;
+    const raw = String(phoneNumber || '').trim();
+    if (/@g\.us$/i.test(raw) || /@lid$/i.test(raw)) return null;
+    const digits = this.cleanPhone(raw.includes('@') ? raw.split('@')[0] : raw);
+    if (!digits) return null;
+
+    const variants = this.getBrazilianPhoneVariants(digits);
+    for (const d of variants) {
+      const mem = this.jidMemoryCache.get(`${instanceName}:${d}`);
+      if (mem && (mem.lidJid || mem.canonicalJid)) {
+        return mem;
+      }
+    }
+
+    for (const d of variants) {
+      try {
+        const cached = await redis.getJson(this.jidCacheKey(instanceName, d));
+        if (cached && (cached.lidJid || cached.canonicalJid)) {
+          const entry = {
+            lidJid: String(cached.lidJid || ''),
+            canonicalJid: String(cached.canonicalJid || ''),
+            checkedAt: Date.now()
+          };
+          this.jidMemoryCache.set(`${instanceName}:${d}`, entry);
+          return entry;
+        }
+      } catch {
+        // Ignora erro transitório de Redis
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Consulta leve (com cache) na Evolution API para descobrir o @lid e o JID canônico real
+   * de um telefone antes do primeiro envio proativo (ex: Agenda / Cobranças pós-restart).
+   */
+  async lookupContactJidsFromEvolution(instanceName, phoneNumber, overrideCfg = null) {
+    if (!instanceName || !phoneNumber) return null;
+    const digits = this.cleanPhone(String(phoneNumber).split('@')[0]);
+    if (digits.length < 10 || digits.length > 15) return null;
+
+    const missKey = `${instanceName}:${digits}`;
+    const existing = this.jidMemoryCache.get(missKey);
+    if (existing?.checkedAt && Date.now() - existing.checkedAt < CONTACT_JID_MISS_TTL_MS) {
+      return existing.lidJid || existing.canonicalJid ? existing : null;
+    }
+
+    let lidJid = existing?.lidJid || '';
+    let canonicalJid = existing?.canonicalJid || '';
+
+    try {
+      const httpClient = this.getHttpClient(overrideCfg);
+      // 1. Descobre o JID canônico real (resolve 12 vs 13 dígitos no Brasil via onWhatsApp)
+      const wnRes = await httpClient
+        .post(
+          `/chat/whatsappNumbers/${instanceName}`,
+          { numbers: [digits] },
+          { timeout: 2500 }
+        )
+        .catch(() => null);
+      const wnList = Array.isArray(wnRes?.data) ? wnRes.data : [];
+      const wnHit = wnList.find((item) => item?.exists && /@s\.whatsapp\.net$/i.test(String(item?.jid || '')));
+      if (wnHit?.jid) {
+        canonicalJid = String(wnHit.jid).trim();
+      }
+      if (wnHit?.lid && /@lid$/i.test(String(wnHit.lid))) {
+        lidJid = String(wnHit.lid).trim();
+      }
+
+      // 2. Se ainda não temos o @lid real, procura nas últimas mensagens recebidas desse contato
+      if (!lidJid) {
+        const searchCanonical = canonicalJid || `${digits}@s.whatsapp.net`;
+        const msgRes = await httpClient
+          .post(
+            `/chat/findMessages/${instanceName}`,
+            { where: { key: { remoteJidAlt: searchCanonical } }, limit: 5 },
+            { timeout: 2500 }
+          )
+          .catch(() => null);
+        const records =
+          msgRes?.data?.messages?.records ||
+          (Array.isArray(msgRes?.data?.messages) ? msgRes.data.messages : []) ||
+          (Array.isArray(msgRes?.data) ? msgRes.data : []);
+        for (const rec of records) {
+          const rJid = String(rec?.key?.remoteJid || '').trim();
+          if (/@lid$/i.test(rJid)) {
+            lidJid = rJid;
+            if (!canonicalJid && /@s\.whatsapp\.net$/i.test(String(rec?.key?.remoteJidAlt || ''))) {
+              canonicalJid = String(rec.key.remoteJidAlt).trim();
+            }
+            break;
+          }
+        }
+      }
+    } catch {
+      // Silencioso: nunca bloqueia envio
+    }
+
+    if (lidJid || canonicalJid) {
+      await this.rememberContactJids(instanceName, { phone: digits, lidJid, canonicalJid });
+      return { lidJid, canonicalJid, checkedAt: Date.now() };
+    }
+
+    this.jidMemoryCache.set(missKey, { lidJid: '', canonicalJid: '', checkedAt: Date.now() });
+    return null;
+  }
+
+  /**
+   * Resolve todos os destinos de presença ("digitando...") para garantir entrega em iOS (@lid)
+   * e Android/Web (@s.whatsapp.net ou dígitos limpos resolvidos pela Evolution API).
+   * NUNCA fabrica `@s.whatsapp.net` artificial sobre número cru de 13 dígitos (evita falha no RS/DDD 51).
+   */
+  async resolveTypingTargets(instanceName, phoneNumber, { altJid = null, quotedMessageKey = null, overrideCfg = null } = {}) {
+    const targets = [];
+    const addTarget = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return;
+      if (!targets.includes(s)) targets.push(s);
+    };
+
+    const rawPhone = String(phoneNumber || '').trim();
+    const rawAlt = String(altJid || '').trim();
+    const qRemote = String(quotedMessageKey?.remoteJid || '').trim();
+    const qAlt = String(quotedMessageKey?.remoteJidAlt || '').trim();
+
+    // 1. Destinos explícitos já conhecidos na mensagem atual
+    if (/@lid$/i.test(rawAlt)) addTarget(rawAlt);
+    if (/@lid$/i.test(qRemote)) addTarget(qRemote);
+    if (/@lid$/i.test(rawPhone)) addTarget(rawPhone);
+
+    // 2. Cache bidirecional telefone -> { lidJid, canonicalJid }
+    let cached = await this.getCachedContactJids(instanceName, rawPhone || qAlt || rawAlt);
+    if ((!cached || !cached.lidJid) && instanceName && !/@g\.us$/i.test(rawPhone)) {
+      const digitsCandidate = this.cleanPhone(
+        /@s\.whatsapp\.net$/i.test(qAlt)
+          ? qAlt.split('@')[0]
+          : /@s\.whatsapp\.net$/i.test(rawPhone)
+          ? rawPhone.split('@')[0]
+          : !rawPhone.includes('@')
+          ? rawPhone
+          : ''
+      );
+      if (digitsCandidate.length >= 10) {
+        const lookedUp = await this.lookupContactJidsFromEvolution(instanceName, digitsCandidate, overrideCfg);
+        if (lookedUp) cached = lookedUp;
+      }
+    }
+
+    if (cached?.lidJid) addTarget(cached.lidJid);
+
+    // 3. Destino canônico @s.whatsapp.net real (ou dígitos limpos para Evolution resolver via onWhatsApp)
+    if (/@s\.whatsapp\.net$/i.test(qAlt)) {
+      addTarget(qAlt);
+    } else if (/@s\.whatsapp\.net$/i.test(qRemote)) {
+      addTarget(qRemote);
+    } else if (cached?.canonicalJid) {
+      addTarget(cached.canonicalJid);
+    } else if (/@s\.whatsapp\.net$/i.test(rawAlt)) {
+      addTarget(rawAlt);
+    } else if (/@s\.whatsapp\.net$/i.test(rawPhone) || /@g\.us$/i.test(rawPhone)) {
+      addTarget(rawPhone);
+    } else {
+      const cleanDigits = this.resolveTargetNumber(rawPhone);
+      if (cleanDigits) addTarget(cleanDigits);
+    }
+
+    return targets;
   }
 
   /**
@@ -78,19 +316,34 @@ class EvolutionClient {
   }
 
   /**
-   * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey) e delay de digitação nativo.
-   * Possui fallback resiliente caso a Evolution API rejeite `quoted` ou `presence` (ex: contatos @lid).
+   * Envia mensagem de texto com suporte opcional a citação (quotedMessageKey) e simulação confiável
+   * de "digitando..." em TODOS os JIDs do destinatário (@lid iOS + @s.whatsapp.net canônico).
+   * Envia payload limpo (sem `presence` na raiz de /message/sendText) para compatibilidade total com Evolution v2.3.7.
    */
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
     const httpClient = this.getHttpClient(overrideCfg);
     const quotedJid = String(quotedMessageKey?.remoteJid || '').trim();
     const quotedAltJid = String(quotedMessageKey?.remoteJidAlt || '').trim();
+    const cached = await this.getCachedContactJids(instanceName, number);
     const target = /@s\.whatsapp\.net$/i.test(quotedJid)
       ? quotedJid
       : /@s\.whatsapp\.net$/i.test(quotedAltJid)
       ? quotedAltJid
-      : this.resolveTargetNumber(number);
+      : cached?.canonicalJid || this.resolveTargetNumber(number);
     if (!target) return null;
+
+    const delayNum = Number(options?.delay);
+    if (Number.isFinite(delayNum) && delayNum > 0 && !options?.skipPresence) {
+      const presenceType = options?.presence || 'composing';
+      await this.sendTypingIndicator(
+        instanceName,
+        number || target,
+        delayNum,
+        overrideCfg,
+        options?.altJid || quotedJid || null,
+        { quotedMessageKey, presence: presenceType }
+      ).catch(() => {});
+    }
 
     const basePayload = {
       number: target,
@@ -101,21 +354,9 @@ class EvolutionClient {
     if (sanitizedQuoted) {
       payload.quoted = { key: sanitizedQuoted };
     }
-    const delayNum = Number(options?.delay);
-    const reqConfig = {};
-    if (Number.isFinite(delayNum) && delayNum > 0) {
-      payload.delay = Math.round(delayNum);
-      payload.presence = options?.presence || 'composing';
-      reqConfig.timeout = Math.max(20000, payload.delay + 15000);
-      // Em contatos @lid (comum no iOS Multi-Device), dispara presença em paralelo para o JID @lid
-      // enquanto o sendText envia presença e texto para o JID canônico @s.whatsapp.net.
-      if (/@lid$/i.test(quotedJid) && quotedJid !== target) {
-        void this.sendPresence(instanceName, quotedJid, payload.presence, payload.delay, overrideCfg).catch(() => {});
-      }
-    }
 
     try {
-      const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, reqConfig);
+      const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, { timeout: 20000 });
       return response.data;
     } catch (err) {
       const status = err?.response?.status;
@@ -128,9 +369,7 @@ class EvolutionClient {
       // Fallback 1: reenvia sem `quoted` (muito comum em contatos @lid na Evolution v2)
       if (payload.quoted) {
         try {
-          const withoutQuoted = { ...payload };
-          delete withoutQuoted.quoted;
-          const retryRes = await httpClient.post(`/message/sendText/${instanceName}`, withoutQuoted, reqConfig);
+          const retryRes = await httpClient.post(`/message/sendText/${instanceName}`, basePayload, { timeout: 20000 });
           return retryRes.data;
         } catch (retryErr) {
           logger.warn(
@@ -142,25 +381,6 @@ class EvolutionClient {
               target
             },
             'Fallback sem quoted também falhou na Evolution API'
-          );
-        }
-      }
-
-      // Fallback 2: payload mínimo sem `presence`/`delay`/`quoted`
-      if (payload.delay || payload.presence) {
-        try {
-          const minimalRes = await httpClient.post(`/message/sendText/${instanceName}`, basePayload);
-          return minimalRes.data;
-        } catch (minErr) {
-          logger.warn(
-            {
-              err: minErr.message,
-              status: minErr?.response?.status,
-              responseData: minErr?.response?.data,
-              instanceName,
-              target
-            },
-            'Fallback mínimo de envio de texto também falhou na Evolution API'
           );
         }
       }
@@ -232,27 +452,183 @@ class EvolutionClient {
   }
 
   /**
-   * Simula "digitando..." por `durationMs` (1.6s–5.5s) para JID canônico @s.whatsapp.net e eventual @lid.
+   * Simula "digitando..." por `durationMs` (1.2s–5.5s) para todos os JIDs reais do contato
+   * (@lid no iOS Multi-Device + @s.whatsapp.net canônico / dígitos limpos).
+   * Na Evolution API v2.3.7, /chat/sendPresence mantém `composing` durante `delay` ms e retorna ao concluir.
    */
-  async sendTypingIndicator(instanceName, phoneNumber, durationMs = 2000, overrideCfg = null, altJid = null) {
+  async sendTypingIndicator(
+    instanceName,
+    phoneNumber,
+    durationMs = 2000,
+    overrideCfg = null,
+    altJid = null,
+    extraOpts = {}
+  ) {
     if (!instanceName) return null;
-    const clampedMs = Math.min(5500, Math.max(1600, Math.round(Number(durationMs) || 2000)));
-    const targets = [];
-    const alt = String(altJid || '').trim();
-    if (alt && /@(?:s\.whatsapp\.net|lid)$/i.test(alt)) {
-      targets.push(alt);
-    }
-    const primary = this.resolveTargetNumber(phoneNumber);
-    const primaryJid = primary && !primary.includes('@') ? `${primary}@s.whatsapp.net` : primary;
-    if (primaryJid && !targets.some((t) => t === primaryJid || (primary && t.startsWith(`${primary}@`)))) {
-      targets.push(primaryJid);
-    }
+    const clampedMs = Math.min(5500, Math.max(1200, Math.round(Number(durationMs) || 2000)));
+    const presenceType = extraOpts?.presence || 'composing';
+    const targets = await this.resolveTypingTargets(instanceName, phoneNumber, {
+      altJid,
+      quotedMessageKey: extraOpts?.quotedMessageKey || null,
+      overrideCfg
+    });
     if (targets.length === 0) return null;
 
     await Promise.allSettled(
-      targets.map((t) => this.sendPresence(instanceName, t, 'composing', clampedMs, overrideCfg))
+      targets.map((t) => this.sendPresence(instanceName, t, presenceType, clampedMs, overrideCfg))
     );
-    return { targets, delay: clampedMs };
+    return { targets, delay: clampedMs, presence: presenceType };
+  }
+
+  /**
+   * Controlador sem corrida de "digitando..." contínuo durante debounce / raciocínio da IA.
+   * Mantém pulsos encadeados de `composing` e aguarda o pulso em andamento finalizar antes de enviar o 1º balão,
+   * garantindo que nenhum `paused` atrasado derrube o "digitando..." dos balões seguintes.
+   */
+  createTypingSession(instanceName, phoneNumber, { overrideCfg = null, altJid = null, quotedMessageKey = null, pulseMs = 2400 } = {}) {
+    const self = this;
+    let active = false;
+    let startedAt = 0;
+    let totalTypingMs = 0;
+    let inFlight = null;
+    let startDelayTimer = null;
+
+    const MAX_SESSION_MS = 45000;
+    const runLoop = async () => {
+      while (active && (!startedAt || Date.now() - startedAt < MAX_SESSION_MS)) {
+        const pulseStart = Date.now();
+        await self.sendTypingIndicator(instanceName, phoneNumber, pulseMs, overrideCfg, altJid, {
+          quotedMessageKey
+        }).catch(() => {});
+        const elapsed = Date.now() - pulseStart;
+        totalTypingMs += Math.max(0, elapsed);
+        // Proteção contra loop apertado caso a API esteja offline ou responda instantaneamente
+        if (active && elapsed < 800) {
+          const fallbackWait = Math.min(pulseMs, Math.max(400, pulseMs - elapsed));
+          await new Promise((r) => setTimeout(r, fallbackWait));
+        }
+      }
+      active = false;
+    };
+
+    return {
+      start(initialDelayMs = 0) {
+        if (!instanceName || active) return;
+        active = true;
+        const launch = () => {
+          if (!active) return;
+          if (!startedAt) startedAt = Date.now();
+          if (!inFlight) {
+            inFlight = runLoop().finally(() => {
+              inFlight = null;
+            });
+          }
+        };
+        if (initialDelayMs > 0) {
+          startDelayTimer = setTimeout(() => {
+            startDelayTimer = null;
+            launch();
+          }, initialDelayMs);
+        } else {
+          launch();
+        }
+      },
+
+      stop() {
+        active = false;
+        if (startDelayTimer) {
+          clearTimeout(startDelayTimer);
+          startDelayTimer = null;
+        }
+      },
+
+      async finishBeforeFirstBubble(minDurationMs = 2000) {
+        active = false;
+        if (startDelayTimer) {
+          clearTimeout(startDelayTimer);
+          startDelayTimer = null;
+        }
+        if (inFlight) {
+          await inFlight.catch(() => {});
+        }
+        const remaining = Math.max(0, Math.round(minDurationMs) - totalTypingMs);
+        if (totalTypingMs === 0) {
+          await self.sendTypingIndicator(instanceName, phoneNumber, minDurationMs, overrideCfg, altJid, {
+            quotedMessageKey
+          }).catch(() => {});
+          totalTypingMs += minDurationMs;
+        } else if (remaining >= 900) {
+          await self.sendTypingIndicator(instanceName, phoneNumber, Math.max(1200, remaining), overrideCfg, altJid, {
+            quotedMessageKey
+          }).catch(() => {});
+          totalTypingMs += remaining;
+        }
+        return totalTypingMs;
+      },
+
+      isActive() {
+        return active || Boolean(inFlight);
+      }
+    };
+  }
+
+  /**
+   * Envia múltiplos balões de texto em sequência com "digitando..." realista (~2s+) em TODOS os balões.
+   */
+  async sendTextBubblesWithTyping(
+    instanceName,
+    number,
+    bubbles = [],
+    {
+      quotedMessageKey = null,
+      overrideCfg = null,
+      altJid = null,
+      typingEnabled = true,
+      firstBubbleTypingHandled = false,
+      perBubbleTypingMs = 2100,
+      interBubblePauseMs = 450,
+      computeBubbleDelay = null,
+      beforeEachBubble = null
+    } = {}
+  ) {
+    const cleanBubbles = (Array.isArray(bubbles) ? bubbles : [])
+      .map((b) => String(b || '').trim())
+      .filter(Boolean);
+    if (!instanceName || cleanBubbles.length === 0) return [];
+
+    const results = [];
+    for (let idx = 0; idx < cleanBubbles.length; idx++) {
+      const bubble = cleanBubbles[idx];
+      if (idx > 0 && interBubblePauseMs > 0) {
+        await new Promise((r) => setTimeout(r, interBubblePauseMs));
+      }
+      if (typeof beforeEachBubble === 'function') {
+        await beforeEachBubble(bubble, idx);
+      }
+
+      const skipTypingThisBubble = idx === 0 && firstBubbleTypingHandled;
+      let delayMs = 0;
+      if (typingEnabled && !skipTypingThisBubble) {
+        const computed =
+          typeof computeBubbleDelay === 'function'
+            ? Number(computeBubbleDelay(bubble, idx))
+            : Number(perBubbleTypingMs);
+        delayMs = Math.min(4500, Math.max(2000, Number.isFinite(computed) ? computed : 2100));
+      }
+
+      const res = await this.sendTextMessage(
+        instanceName,
+        number,
+        bubble,
+        idx === 0 ? quotedMessageKey : null,
+        overrideCfg,
+        delayMs > 0
+          ? { delay: delayMs, presence: 'composing', altJid: altJid || quotedMessageKey?.remoteJid || null }
+          : { delay: 0, skipPresence: true, altJid: altJid || quotedMessageKey?.remoteJid || null }
+      );
+      results.push(res);
+    }
+    return results;
   }
 
   /**

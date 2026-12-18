@@ -72,6 +72,36 @@ class MessageQueueService {
   }
 
   /**
+   * Verifica rapidamente se o bot está apto a responder este contato para iniciar "digitando..." cedo
+   * (sem vazar "digitando..." em chats pausados, bloqueados ou fora do Modo de Teste).
+   */
+  async shouldStartEarlyTyping(tenant, customerPhone, syncPrefs) {
+    try {
+      if (!tenant || !customerPhone) return false;
+      if (syncPrefs?.typingIndicator === false) return false;
+      const features = this.getBotFeatures(tenant);
+      if (!features.whatsappEnabled) return false;
+      if (features.testModeEnabled) {
+        const isAllowed = Boolean(features.testModePhone) && this.phonesMatch(customerPhone, features.testModePhone);
+        if (!isAllowed) return false;
+      }
+      const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone).catch(() => null);
+      const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+      if (!features.aiMasterEnabled && !isAgendaStaff) return false;
+      const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone).catch(() => false);
+      if (isBlocked && !isAgendaStaff) return false;
+      const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone).catch(() => null);
+      if (session) {
+        const isPaused = await chatSessionService.isSessionPaused(session).catch(() => false);
+        if (isPaused && !isAgendaStaff) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Enfileira uma mensagem recebida com debounce automático.
    */
   async enqueueMessage({
@@ -89,6 +119,7 @@ class MessageQueueService {
     const queueKey = `${tenant.id}:${customerPhone}`;
 
     let queueItem = this.buffer.get(queueKey);
+    const isFirstInBurst = !queueItem;
 
     if (!queueItem) {
       queueItem = {
@@ -102,6 +133,7 @@ class MessageQueueService {
         documentItems: [],
         sharedContacts: [],
         lastMessageKey: null,
+        typingSession: null,
         timer: null
       };
       this.buffer.set(queueKey, queueItem);
@@ -131,6 +163,25 @@ class MessageQueueService {
     }
     if (messageKey && messageKey.id) {
       queueItem.lastMessageKey = messageKey;
+    }
+
+    // Inicia "digitando..." logo após a 1ª mensagem do cliente (padrão whatsapp-stock-bot),
+    // mantendo presença viva sem corrida durante o debounce e o raciocínio da IA.
+    if (isFirstInBurst && instanceName) {
+      const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
+      const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
+      void this.shouldStartEarlyTyping(tenant, customerPhone, syncPrefs).then((canType) => {
+        if (!canType) return;
+        if (queueItem.typingSession) return;
+        const sessionCtrl = evolutionClient.createTypingSession(instanceName, customerPhone, {
+          overrideCfg,
+          altJid: messageKey?.remoteJid || null,
+          quotedMessageKey: messageKey || null,
+          pulseMs: 2400
+        });
+        queueItem.typingSession = sessionCtrl;
+        sessionCtrl.start(650);
+      });
     }
 
     // Cancela timer anterior e reinicia a janela de debounce
@@ -565,6 +616,7 @@ class MessageQueueService {
       lastMessageKey,
       instanceName
     } = item;
+    let typingSession = item.typingSession || null;
 
     const features = this.getBotFeatures(tenant);
     const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
@@ -629,6 +681,7 @@ class MessageQueueService {
           lastMessageKey,
           syncPrefs,
           overrideCfg,
+          typingSession,
           userInputLabel: consolidatedText || mediaSummaryLabel,
           userMediaUrl: savedAudioUrl,
           logUserMessage: true
@@ -652,7 +705,8 @@ class MessageQueueService {
           instanceName,
           lastMessageKey,
           syncPrefs,
-          overrideCfg
+          overrideCfg,
+          typingSession
         });
         if (agendaCmdResult?.handled) {
           return {
@@ -692,7 +746,8 @@ class MessageQueueService {
             instanceName,
             lastMessageKey,
             syncPrefs,
-            overrideCfg
+            overrideCfg,
+            typingSession
           });
           if (confResult?.handled) {
             await chatSessionService.appendMessage({
@@ -818,7 +873,8 @@ class MessageQueueService {
           instanceName,
           lastMessageKey,
           syncPrefs,
-          overrideCfg
+          overrideCfg,
+          typingSession
         });
         if (confResult?.handled) {
           return {
@@ -842,7 +898,8 @@ class MessageQueueService {
           instanceName,
           lastMessageKey,
           syncPrefs,
-          overrideCfg
+          overrideCfg,
+          typingSession
         });
         if (billingInquiry?.handled) {
           return {
@@ -864,22 +921,28 @@ class MessageQueueService {
         );
         if (autoReply) {
           if (instanceName) {
-            await antiBanService.enforceRateLimit(tenant);
             const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
               ? lastMessageKey.remoteJid
               : presenceTarget;
-            const typingMs =
-              syncPrefs.typingIndicator !== false
-                ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(autoReply.renderedText, tenant)))
-                : 0;
-            await evolutionClient.sendTextMessage(
-              instanceName,
-              canonicalTarget,
-              autoReply.renderedText,
-              features.quotedRepliesEnabled ? lastMessageKey : null,
+            const qrBubbles = String(autoReply.renderedText || '')
+              .split('\n\n')
+              .map((b) => b.trim())
+              .filter(Boolean);
+            const typingOn = syncPrefs.typingIndicator !== false;
+            if (typingOn && typingSession) {
+              await typingSession.finishBeforeFirstBubble(2000);
+            }
+            await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, qrBubbles, {
+              quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
               overrideCfg,
-              typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
-            );
+              altJid: lastMessageKey?.remoteJid || null,
+              typingEnabled: typingOn,
+              firstBubbleTypingHandled: Boolean(typingOn && typingSession),
+              perBubbleTypingMs: 2100,
+              interBubblePauseMs: 450,
+              computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant))),
+              beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
+            });
           }
           if (autoReply.triggerHandoff) {
             const handoffHours = tenant.parsedSettings?.features?.automaticHandoffHours || 6;
@@ -938,11 +1001,17 @@ class MessageQueueService {
           ? `${basePromptText}\n[Contato compartilhado pelo colaborador para Celular: ${activeSharedContacts[0].name || 'Contato'} (+${activeSharedContacts[0].phone})]`
           : basePromptText;
 
-      // 4.9 Inicia "digitando..." imediatamente enquanto a IA gera a resposta (não-bloqueante)
+      // 4.9 Garante "digitando..." contínuo e sem corrida enquanto a IA gera a resposta
       if (instanceName && syncPrefs.typingIndicator !== false) {
-        void evolutionClient
-          .sendTypingIndicator(instanceName, presenceTarget, 4500, overrideCfg, lastMessageKey?.remoteJid)
-          .catch(() => {});
+        if (!typingSession) {
+          typingSession = evolutionClient.createTypingSession(instanceName, presenceTarget || customerPhone, {
+            overrideCfg,
+            altJid: lastMessageKey?.remoteJid || null,
+            quotedMessageKey: lastMessageKey || null,
+            pulseMs: 2400
+          });
+        }
+        typingSession.start(0);
       }
 
       // 5. Gera resposta com o Gemini (Multimodal: texto + fotos + áudios + PDFs)
@@ -981,7 +1050,8 @@ class MessageQueueService {
           instanceName,
           lastMessageKey,
           syncPrefs,
-          overrideCfg
+          overrideCfg,
+          typingSession
         });
         if (editRes?.handled) {
           return {
@@ -1008,7 +1078,8 @@ class MessageQueueService {
           instanceName,
           lastMessageKey,
           syncPrefs,
-          overrideCfg
+          overrideCfg,
+          typingSession
         });
         return {
           ...aiResult,
@@ -1019,31 +1090,31 @@ class MessageQueueService {
         };
       }
 
-      // 7. Envia resposta via Evolution API com "digitando..." nativo (delay + presence composing) + Citação
+      // 7. Envia resposta via Evolution API com "digitando..." realista (~2s+) em TODOS os balões + Citação no 1º balão
       if (aiResult.text && instanceName) {
         const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
           ? lastMessageKey.remoteJid
           : presenceTarget;
         const bubbles = aiResult.text.split('\n\n').filter((b) => b.trim() !== '');
-        for (let idx = 0; idx < bubbles.length; idx++) {
-          const bubble = bubbles[idx].trim();
-          await antiBanService.enforceRateLimit(tenant);
-          const typingMs =
-            syncPrefs.typingIndicator !== false
-              ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(bubble, tenant)))
-              : 0;
-          await evolutionClient.sendTextMessage(
-            instanceName,
-            canonicalTarget,
-            bubble,
-            idx === 0 && features.quotedRepliesEnabled ? lastMessageKey : null,
-            overrideCfg,
-            typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        const typingOn = syncPrefs.typingIndicator !== false;
+        if (typingOn && typingSession) {
+          const firstBubbleMinMs = Math.min(
+            3200,
+            Math.max(2000, antiBanService.computeTypingDelayMs(bubbles[0] || '', tenant))
           );
-          if (idx < bubbles.length - 1) {
-            await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
-          }
+          await typingSession.finishBeforeFirstBubble(firstBubbleMinMs);
         }
+        await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, bubbles, {
+          quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
+          overrideCfg,
+          altJid: lastMessageKey?.remoteJid || null,
+          typingEnabled: typingOn,
+          firstBubbleTypingHandled: Boolean(typingOn && typingSession),
+          perBubbleTypingMs: 2100,
+          interBubblePauseMs: 450,
+          computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant))),
+          beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
+        });
       }
 
       // 7.1 Envia fotos/vídeos reais do catálogo quando a IA referenciar {{COD:...}}
@@ -1116,6 +1187,9 @@ class MessageQueueService {
       logger.error({ err: err.message, stack: err.stack, tenantId: tenant.id, customerPhone }, 'Erro no pipeline de processamento de mensagens');
       throw err;
     } finally {
+      if (typingSession) {
+        typingSession.stop();
+      }
       this.processingLocks.delete(queueKey);
     }
   }

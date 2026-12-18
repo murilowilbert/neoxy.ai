@@ -1254,24 +1254,13 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
       const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
       const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
 
-      for (let i = 0; i < bubbles.length; i++) {
-        const bubble = bubbles[i];
-        const typingMs =
-          syncPrefs?.typingIndicator !== false
-            ? Math.min(4000, Math.max(1600, antiBanService.computeTypingDelayMs(bubble, tenant)))
-            : 0;
-        await evolutionClient.sendTextMessage(
-          activeInstance,
-          phone,
-          bubble,
-          null,
-          overrideCfg,
-          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
-        );
-        if (i < bubbles.length - 1) {
-          await antiBanService.sleep(550);
-        }
-      }
+      await evolutionClient.sendTextBubblesWithTyping(activeInstance, phone, bubbles, {
+        overrideCfg,
+        typingEnabled: syncPrefs?.typingIndicator !== false,
+        perBubbleTypingMs: 2100,
+        interBubblePauseMs: 450,
+        computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant)))
+      });
       deliveredViaWhatsApp = true;
     } catch (err) {
       logger.warn(
@@ -1356,7 +1345,8 @@ async function tryHandleConfirmationReply({
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
-  overrideCfg = null
+  overrideCfg = null,
+  typingSession = null
 }) {
   const features = getAgendaFeatures(tenant);
   if (!features.autoConfirmation) return null;
@@ -1380,11 +1370,21 @@ async function tryHandleConfirmationReply({
   let decision = audioParts.length === 0 ? classifyYesNo(text) : null;
   let replySummary = String(text || '').trim();
 
+  let localTypingSession = typingSession;
+  let ownedTypingSession = false;
+
   if (!decision && (audioParts.length > 0 || replySummary)) {
     if (instanceName && syncPrefs?.typingIndicator !== false) {
-      void evolutionClient
-        .sendTypingIndicator(instanceName, customerPhone, 4000, overrideCfg, lastMessageKey?.remoteJid)
-        .catch(() => {});
+      if (!localTypingSession) {
+        localTypingSession = evolutionClient.createTypingSession(instanceName, customerPhone, {
+          overrideCfg,
+          altJid: lastMessageKey?.remoteJid || null,
+          quotedMessageKey: lastMessageKey || null,
+          pulseMs: 2400
+        });
+        ownedTypingSession = true;
+      }
+      localTypingSession.start(0);
     }
     const aiService = require('../ai/aiService');
     const aiClass = await aiService.classifyClientConfirmationReply({
@@ -1399,7 +1399,10 @@ async function tryHandleConfirmationReply({
     }
   }
 
-  if (decision !== 'YES' && decision !== 'NO') return null;
+  if (decision !== 'YES' && decision !== 'NO') {
+    if (ownedTypingSession && localTypingSession) localTypingSession.stop();
+    return null;
+  }
 
   const tz = getTenantTimeZone(tenant);
   const serviceLabel = pendingAppt.title || pendingAppt.service?.name || 'serviço';
@@ -1431,10 +1434,13 @@ async function tryHandleConfirmationReply({
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
       ? lastMessageKey.remoteJid
       : customerPhone;
-    const typingMs =
-      syncPrefs?.typingIndicator !== false
-        ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(replyText, tenant)))
-        : 0;
+    const typingOn = syncPrefs?.typingIndicator !== false;
+    const typingMs = typingOn
+      ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(replyText, tenant)))
+      : 0;
+    if (typingOn && localTypingSession) {
+      await localTypingSession.finishBeforeFirstBubble(typingMs || 2000);
+    }
     await evolutionClient
       .sendTextMessage(
         instanceName,
@@ -1442,7 +1448,11 @@ async function tryHandleConfirmationReply({
         replyText,
         lastMessageKey,
         overrideCfg,
-        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        typingOn && localTypingSession
+          ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+          : typingMs > 0
+          ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+          : {}
       )
       .catch(() => {});
   }
@@ -1737,6 +1747,7 @@ async function commitOperatorDraft({
   lastMessageKey = null,
   syncPrefs = {},
   overrideCfg = null,
+  typingSession = null,
   logUserMessage = true
 }) {
   await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
@@ -1838,15 +1849,18 @@ async function commitOperatorDraft({
       `${saved.address ? ` (${saved.address})` : ''}.` +
       `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
 
-  const typingMs =
-    syncPrefs?.typingIndicator !== false
-      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(savedMsg, tenant)))
-      : 0;
+  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingMs = typingOn
+    ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(savedMsg, tenant)))
+    : 0;
 
   if (instanceName) {
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
       ? lastMessageKey.remoteJid
       : operatorPhone;
+    if (typingOn && typingSession) {
+      await typingSession.finishBeforeFirstBubble(typingMs || 2000);
+    }
     await evolutionClient
       .sendTextMessage(
         instanceName,
@@ -1854,7 +1868,11 @@ async function commitOperatorDraft({
         savedMsg,
         lastMessageKey,
         overrideCfg,
-        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        typingOn && typingSession
+          ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+          : typingMs > 0
+          ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+          : {}
       )
       .catch(() => {});
   }
@@ -1891,6 +1909,7 @@ async function cancelOperatorDraft({
   lastMessageKey = null,
   syncPrefs = {},
   overrideCfg = null,
+  typingSession = null,
   logUserMessage = true
 }) {
   await chatSessionService.updateSessionState(tenant.id, operatorPhone, 'IDLE', null);
@@ -1907,15 +1926,18 @@ async function cancelOperatorDraft({
   }
 
   const cancelMsg = 'Combinado, cancelei o rascunho. Nada foi salvo na agenda.';
-  const typingMs =
-    syncPrefs?.typingIndicator !== false
-      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(cancelMsg, tenant)))
-      : 0;
+  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingMs = typingOn
+    ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(cancelMsg, tenant)))
+    : 0;
 
   if (instanceName) {
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
       ? lastMessageKey.remoteJid
       : operatorPhone;
+    if (typingOn && typingSession) {
+      await typingSession.finishBeforeFirstBubble(typingMs || 2000);
+    }
     await evolutionClient
       .sendTextMessage(
         instanceName,
@@ -1923,7 +1945,11 @@ async function cancelOperatorDraft({
         cancelMsg,
         lastMessageKey,
         overrideCfg,
-        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        typingOn && typingSession
+          ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+          : typingMs > 0
+          ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+          : {}
       )
       .catch(() => {});
   }
@@ -1950,7 +1976,8 @@ async function dispatchAgendaDraftPrompt({
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
-  overrideCfg = null
+  overrideCfg = null,
+  typingSession = null
 }) {
   await chatSessionService.updateSessionState(
     tenant.id,
@@ -1961,10 +1988,10 @@ async function dispatchAgendaDraftPrompt({
 
   const tz = getTenantTimeZone(tenant);
   const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz);
-  const typingMs =
-    syncPrefs?.typingIndicator !== false
-      ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(confirmMsg, tenant)))
-      : 0;
+  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingMs = typingOn
+    ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(confirmMsg, tenant)))
+    : 0;
 
   let contactCardDataUrl = null;
   if (draft.contactSource === 'whatsapp_contact' && draft.customerPhone) {
@@ -1982,10 +2009,13 @@ async function dispatchAgendaDraftPrompt({
   }
 
   if (instanceName) {
-    // 1. Dispara mensagem de confirmação padronizada com "digitando..." nativo
+    // 1. Dispara mensagem de confirmação padronizada com "digitando..." confiável (@lid + canônico)
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
       ? lastMessageKey.remoteJid
       : operatorPhone;
+    if (typingOn && typingSession) {
+      await typingSession.finishBeforeFirstBubble(typingMs || 2000);
+    }
     await evolutionClient
       .sendTextMessage(
         instanceName,
@@ -1993,7 +2023,11 @@ async function dispatchAgendaDraftPrompt({
         confirmMsg,
         lastMessageKey,
         overrideCfg,
-        typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+        typingOn && typingSession
+          ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+          : typingMs > 0
+          ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+          : {}
       )
       .catch(() => {});
 
@@ -2043,7 +2077,8 @@ async function createOrUpdateOperatorDraft({
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
-  overrideCfg = null
+  overrideCfg = null,
+  typingSession = null
 }) {
   const now = new Date();
   const services = await prisma.serviceItem.findMany({
@@ -2237,7 +2272,8 @@ async function createOrUpdateOperatorDraft({
     instanceName,
     lastMessageKey,
     syncPrefs,
-    overrideCfg
+    overrideCfg,
+    typingSession
   });
 }
 
@@ -2257,6 +2293,7 @@ async function handleOperatorPendingDraftTurn({
   lastMessageKey = null,
   syncPrefs = {},
   overrideCfg = null,
+  typingSession = null,
   userInputLabel = null,
   userMediaUrl = null,
   logUserMessage = true
@@ -2297,11 +2334,20 @@ async function handleOperatorPendingDraftTurn({
     return null;
   }
 
-  // Inicia "digitando..." imediatamente enquanto processa a confirmação/edição do rascunho da agenda
+  // Garante "digitando..." contínuo sem corrida enquanto processa confirmação/edição do rascunho
+  let activeTypingSession = typingSession;
+  let ownsTypingSession = false;
   if (instanceName && syncPrefs?.typingIndicator !== false) {
-    void evolutionClient
-      .sendTypingIndicator(instanceName, operatorPhone, 4000, overrideCfg, lastMessageKey?.remoteJid)
-      .catch(() => {});
+    if (!activeTypingSession) {
+      activeTypingSession = evolutionClient.createTypingSession(instanceName, operatorPhone, {
+        overrideCfg,
+        altJid: lastMessageKey?.remoteJid || null,
+        quotedMessageKey: lastMessageKey || null,
+        pulseMs: 2400
+      });
+      ownsTypingSession = true;
+    }
+    activeTypingSession.start(0);
   }
 
   const validShared = Array.isArray(sharedContacts)
@@ -2366,7 +2412,8 @@ async function handleOperatorPendingDraftTurn({
       instanceName,
       lastMessageKey,
       syncPrefs,
-      overrideCfg
+      overrideCfg,
+      typingSession: activeTypingSession
     });
   }
 
@@ -2379,6 +2426,7 @@ async function handleOperatorPendingDraftTurn({
       /^(opa|oi|ola|bom dia|boa tarde|boa noite|fala|e ai|eae)\b/.test(normTrimmed) ||
       billingService.isOpenBillingInquiryIntent(trimmed)
     ) {
+      if (ownsTypingSession && activeTypingSession) activeTypingSession.stop();
       return null;
     }
   }
@@ -2406,6 +2454,7 @@ async function handleOperatorPendingDraftTurn({
           lastMessageKey,
           syncPrefs,
           overrideCfg,
+          typingSession: activeTypingSession,
           logUserMessage
         });
       }
@@ -2419,6 +2468,7 @@ async function handleOperatorPendingDraftTurn({
           lastMessageKey,
           syncPrefs,
           overrideCfg,
+          typingSession: activeTypingSession,
           logUserMessage
         });
       }
@@ -2449,6 +2499,7 @@ async function handleOperatorPendingDraftTurn({
       lastMessageKey,
       syncPrefs,
       overrideCfg,
+      typingSession: activeTypingSession,
       logUserMessage
     });
   }
@@ -2463,6 +2514,7 @@ async function handleOperatorPendingDraftTurn({
       lastMessageKey,
       syncPrefs,
       overrideCfg,
+      typingSession: activeTypingSession,
       logUserMessage
     });
   }
@@ -2486,10 +2538,12 @@ async function handleOperatorPendingDraftTurn({
       instanceName,
       lastMessageKey,
       syncPrefs,
-      overrideCfg
+      overrideCfg,
+      typingSession: activeTypingSession
     });
   }
 
+  if (ownsTypingSession && activeTypingSession) activeTypingSession.stop();
   return null;
 }
 
@@ -2503,7 +2557,8 @@ async function tryHandleWhatsAppAgendaCommand({
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
-  overrideCfg = null
+  overrideCfg = null,
+  typingSession = null
 }) {
   const features = getAgendaFeatures(tenant);
   if (!features.whatsappCommand) return null;
@@ -2528,6 +2583,7 @@ async function tryHandleWhatsAppAgendaCommand({
       lastMessageKey,
       syncPrefs,
       overrideCfg,
+      typingSession,
       userInputLabel: trimmed,
       logUserMessage: true
     });
@@ -2536,10 +2592,17 @@ async function tryHandleWhatsAppAgendaCommand({
   // Etapa 1: Comando !agenda ou Agenda: recebido
   if (!isAgendaCmdSyntax) return null;
 
+  let activeTypingSession = typingSession;
   if (instanceName && syncPrefs?.typingIndicator !== false) {
-    void evolutionClient
-      .sendTypingIndicator(instanceName, customerPhone, 3500, overrideCfg, lastMessageKey?.remoteJid)
-      .catch(() => {});
+    if (!activeTypingSession) {
+      activeTypingSession = evolutionClient.createTypingSession(instanceName, customerPhone, {
+        overrideCfg,
+        altJid: lastMessageKey?.remoteJid || null,
+        quotedMessageKey: lastMessageKey || null,
+        pulseMs: 2400
+      });
+    }
+    activeTypingSession.start(0);
   }
 
   await chatSessionService.appendMessage({
@@ -2560,13 +2623,16 @@ async function tryHandleWhatsAppAgendaCommand({
       `*!agenda João Silva, 15/12 14:30, Rua das Flores 120, Igrejinha, Desentupimento pia, 60min, 51999998888*\n\n` +
       `(Ou mande um áudio natural falando cliente, serviço, data, horário e endereço.)`;
     if (instanceName) {
-      const typingMs =
-        syncPrefs?.typingIndicator !== false
-          ? Math.min(4500, Math.max(1600, antiBanService.computeTypingDelayMs(helpMsg, tenant)))
-          : 0;
+      const typingOn = syncPrefs?.typingIndicator !== false;
+      const typingMs = typingOn
+        ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(helpMsg, tenant)))
+        : 0;
       const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
         ? lastMessageKey.remoteJid
         : customerPhone;
+      if (typingOn && activeTypingSession) {
+        await activeTypingSession.finishBeforeFirstBubble(typingMs || 2000);
+      }
       await evolutionClient
         .sendTextMessage(
           instanceName,
@@ -2574,7 +2640,11 @@ async function tryHandleWhatsAppAgendaCommand({
           helpMsg,
           lastMessageKey,
           overrideCfg,
-          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+          typingOn && activeTypingSession
+            ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+            : typingMs > 0
+            ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+            : {}
         )
         .catch(() => {});
     }
@@ -2605,7 +2675,8 @@ async function tryHandleWhatsAppAgendaCommand({
     instanceName,
     lastMessageKey,
     syncPrefs,
-    overrideCfg
+    overrideCfg,
+    typingSession: activeTypingSession
   });
 }
 
@@ -3360,7 +3431,8 @@ async function createOrUpdateOperatorEditDraft({
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
-  overrideCfg = null
+  overrideCfg = null,
+  typingSession = null
 }) {
   const features = getAgendaFeatures(tenant);
   if (!features.whatsappCommand) {
@@ -3380,10 +3452,13 @@ async function createOrUpdateOperatorEditDraft({
       const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
         ? lastMessageKey.remoteJid
         : operatorPhone;
-      const typingMs =
-        syncPrefs?.typingIndicator !== false
-          ? Math.min(5000, Math.max(1600, antiBanService.computeTypingDelayMs(msg, tenant)))
-          : 0;
+      const typingOn = syncPrefs?.typingIndicator !== false;
+      const typingMs = typingOn
+        ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(msg, tenant)))
+        : 0;
+      if (typingOn && typingSession) {
+        await typingSession.finishBeforeFirstBubble(typingMs || 2000);
+      }
       await evolutionClient
         .sendTextMessage(
           instanceName,
@@ -3391,7 +3466,11 @@ async function createOrUpdateOperatorEditDraft({
           msg,
           lastMessageKey,
           overrideCfg,
-          typingMs > 0 ? { delay: typingMs, presence: 'composing' } : {}
+          typingOn && typingSession
+            ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+            : typingMs > 0
+            ? { delay: typingMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+            : {}
         )
         .catch(() => {});
     }
@@ -3510,7 +3589,8 @@ async function createOrUpdateOperatorEditDraft({
     instanceName,
     lastMessageKey,
     syncPrefs,
-    overrideCfg
+    overrideCfg,
+    typingSession
   });
 }
 

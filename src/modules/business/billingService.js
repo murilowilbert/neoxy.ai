@@ -244,6 +244,14 @@ function buildClientsIndex(clients = []) {
   return { byId, byDoc, byPhone };
 }
 
+function stripCompanySuffixes(str) {
+  return normalizeText(str)
+    .replace(/\b(ltda|me|epp|eireli|s\/a|s\.a\.|sa|ss|sociedade|simples|limitada|comercio|servicos|industria)\b/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Tenta localizar o cliente cadastrado por CPF/CNPJ, telefone ou nome;
  * se não existir, retorna sugestão estruturada para o modal perguntar ao usuário se deseja cadastrar.
@@ -267,6 +275,7 @@ async function findMatchingClient(tenantId, extracted = {}) {
 
   const targetDoc = normalizeDigits(extracted.customerDocument);
   const targetName = normalizeText(extracted.customerName);
+  const targetCoreName = stripCompanySuffixes(extracted.customerName);
   const targetPhone = normalizeDigits(extracted.customerPhone);
 
   let matched = null;
@@ -276,14 +285,21 @@ async function findMatchingClient(tenantId, extracted = {}) {
     matched = clients.find((c) => normalizeDigits(c.document) === targetDoc) || null;
   }
 
-  // 2) Nome exato ou muito próximo (Fantasia / Razão Social)
+  // 2) Nome exato ou muito próximo (Fantasia / Razão Social, tolerando sufixos LTDA/ME/EPP)
   if (!matched && targetName.length >= 3) {
     matched =
       clients.find((c) => {
         const tn = normalizeText(c.tradeName);
         const ln = normalizeText(c.legalName);
-        return (tn && (tn === targetName || tn.includes(targetName) || targetName.includes(tn))) ||
-          (ln && (ln === targetName || ln.includes(targetName) || targetName.includes(ln)));
+        const tnCore = stripCompanySuffixes(c.tradeName);
+        const lnCore = stripCompanySuffixes(c.legalName);
+        return (
+          (tn && (tn === targetName || tn.includes(targetName) || targetName.includes(tn))) ||
+          (ln && (ln === targetName || ln.includes(targetName) || targetName.includes(ln))) ||
+          (targetCoreName.length >= 3 &&
+            ((tnCore && (tnCore === targetCoreName || tnCore.includes(targetCoreName) || targetCoreName.includes(tnCore))) ||
+              (lnCore && (lnCore === targetCoreName || lnCore.includes(targetCoreName) || targetCoreName.includes(lnCore)))))
+        );
       }) || null;
   }
 
@@ -368,14 +384,30 @@ async function uploadAndExtractDocument(tenant, { fileBase64, mimeType, original
     ext: validated.ext
   });
 
+  const clientResolution = await findMatchingClient(tenant.id, extracted);
+  const matched = clientResolution.matchedClient;
+
+  // Quando o cliente já existe no cadastro, priorizamos os dados validados do cadastro
+  // sobre os dados crus da Nota Fiscal / Boleto (nome, telefone, e-mail, documento, endereço).
+  const prioritizedExtracted = matched
+    ? {
+        ...extracted,
+        customerName: matched.tradeName || matched.legalName || extracted.customerName || '',
+        customerDocument: matched.document
+          ? formatCpfCnpjDigits(matched.document) || matched.document
+          : extracted.customerDocument || '',
+        customerPhone: matched.linkedContactPhone || matched.phone || extracted.customerPhone || '',
+        customerEmail: matched.email || extracted.customerEmail || '',
+        customerAddress: matched.address || extracted.customerAddress || ''
+      }
+    : extracted;
+
   const organizedFileName = sanitizeOrganizedFileName({
     kind: docRole,
-    customerName: extracted.customerName,
-    dueDate: extracted.dueDate,
+    customerName: prioritizedExtracted.customerName,
+    dueDate: prioritizedExtracted.dueDate,
     ext: validated.ext
   });
-
-  const clientResolution = await findMatchingClient(tenant.id, extracted);
 
   return {
     fileUrl: savedAsset.fileUrl,
@@ -383,8 +415,8 @@ async function uploadAndExtractDocument(tenant, { fileBase64, mimeType, original
     mimeType: validated.mimeType,
     ext: validated.ext,
     docRole,
-    extracted,
-    matchedClient: clientResolution.matchedClient,
+    extracted: prioritizedExtracted,
+    matchedClient: matched,
     suggestedNewClient: clientResolution.suggestedNewClient
   };
 }
@@ -877,13 +909,13 @@ async function dispatchBillingReminder(
     }
   };
 
-  // Balão 1: Saudação
+  // Balão 1: Saudação (com ~2s "digitando...")
   await sendBubble(greetingBubble, typingDelayMs);
   if (!transportOverride && antiBanService.sleep) {
-    await antiBanService.sleep(550);
+    await antiBanService.sleep(450);
   }
 
-  // Balão 2: Valor + vencimento
+  // Balão 2: Valor + vencimento (com ~2s "digitando...")
   await sendBubble(infoBubble, typingDelayMs);
 
   // Etapa intermediária (opcional): NF e/ou Boleto em mensagens separadas com legendas próprias
@@ -1536,6 +1568,7 @@ async function tryHandleCustomerBillingInquiry({
   lastMessageKey = null,
   syncPrefs = {},
   overrideCfg = null,
+  typingSession = null,
   transportOverride = null
 }) {
   let enabledModules = [];
@@ -1588,6 +1621,7 @@ async function tryHandleCustomerBillingInquiry({
         lastMessageKey,
         syncPrefs,
         overrideCfg,
+        typingSession,
         transportOverride
       });
       return { handled: true, outcome: 'cancelled', text: cancelReply };
@@ -1638,6 +1672,7 @@ async function tryHandleCustomerBillingInquiry({
       lastMessageKey,
       syncPrefs,
       overrideCfg,
+      typingSession,
       transportOverride
     });
     return { handled: true, outcome: 'asked_document', text: askReply };
@@ -1669,6 +1704,7 @@ async function tryHandleCustomerBillingInquiry({
       lastMessageKey,
       syncPrefs,
       overrideCfg,
+      typingSession,
       transportOverride
     });
     return { handled: true, outcome: 'all_paid', text: allPaidReply, openBillings: [] };
@@ -1729,6 +1765,7 @@ async function tryHandleCustomerBillingInquiry({
     lastMessageKey,
     syncPrefs,
     overrideCfg,
+    typingSession,
     transportOverride
   });
 
@@ -1751,11 +1788,13 @@ async function sendCustomerBillingReply({
   lastMessageKey = null,
   syncPrefs = {},
   overrideCfg = null,
+  typingSession = null,
   transportOverride = null
 }) {
-  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 2000;
+  const typingOn = syncPrefs.typingIndicator !== false;
+  const typingDelayMs = typingOn ? 2000 : 0;
 
-  const sendTextBubble = async (msgText, includeQuoted = false) => {
+  const sendTextBubble = async (msgText, includeQuoted = false, handledBySession = false) => {
     if (transportOverride?.sendText) {
       await transportOverride.sendText({
         tenantId: tenant.id,
@@ -1773,12 +1812,22 @@ async function sendCustomerBillingReply({
         msgText,
         includeQuoted && lastMessageKey?.id ? lastMessageKey : null,
         overrideCfg,
-        typingDelayMs > 0 ? { delay: typingDelayMs, presence: 'composing' } : {}
+        handledBySession
+          ? { delay: 0, skipPresence: true, altJid: lastMessageKey?.remoteJid || null }
+          : typingDelayMs > 0
+          ? { delay: typingDelayMs, presence: 'composing', altJid: lastMessageKey?.remoteJid || null }
+          : {}
       );
     }
   };
 
-  await sendTextBubble(text, true);
+  let firstBubbleHandled = false;
+  if (!transportOverride && instanceName && typingOn && typingSession) {
+    await typingSession.finishBeforeFirstBubble(2000);
+    firstBubbleHandled = true;
+  }
+
+  await sendTextBubble(text, true, firstBubbleHandled);
 
   const sentFiles = await sendPdfAttachmentsWithCaptions({
     tenantId: tenant.id,
@@ -1791,7 +1840,10 @@ async function sendCustomerBillingReply({
   });
 
   if (closingText) {
-    await sendTextBubble(closingText, false);
+    if (!transportOverride && antiBanService.sleep) {
+      await antiBanService.sleep(450);
+    }
+    await sendTextBubble(closingText, false, false);
   }
 
   const fullText = closingText ? `${text}\n\n${closingText}` : text;

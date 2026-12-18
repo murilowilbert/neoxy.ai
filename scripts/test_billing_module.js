@@ -187,14 +187,15 @@ async function main() {
     assert(fakePdfBlocked, 'PDF falso sem magic bytes %PDF- deve ser rejeitado');
     pass('2. Bloqueio Anti-XXE em XML e validação estrita de magic bytes em PDF');
 
-    // 3. Auto-matching de cliente cadastrado
+    // 3. Auto-matching de cliente cadastrado + prioridade dos dados cadastrados sobre dados crus da NF
     const savedClient = await prisma.client.create({
       data: {
         tenantId: tenant.id,
         document: '12.345.678/0001-95',
-        tradeName: 'Metalurgica Horizonte Ltda',
-        phone: testPhones[0],
-        email: 'financeiro@horizonte.com.br'
+        tradeName: 'Horizonte Metalurgica (Cadastro)',
+        phone: '5551988887777',
+        email: 'corrigido@horizonte.com.br',
+        address: 'Rua Corrigida, 999, Igrejinha - RS'
       }
     });
     createdClientIds.push(savedClient.id);
@@ -205,7 +206,20 @@ async function main() {
     });
     assert(matchRes.matchedClient && matchRes.matchedClient.id === savedClient.id);
     assert.strictEqual(matchRes.suggestedNewClient, null);
-    pass('3. Matching automático por CNPJ encontra o cliente cadastrado sem duplicar sugestão');
+
+    const prioritizedUpload = await billingService.uploadAndExtractDocument(tenant, {
+      fileBase64: `data:application/xml;base64,${Buffer.from(sampleXml, 'utf8').toString('base64')}`,
+      mimeType: 'application/xml',
+      originalName: 'nfe-4589-cadastrado.xml'
+    });
+    createdAssetUrls.push(prioritizedUpload.fileUrl);
+    assert.strictEqual(prioritizedUpload.matchedClient?.id, savedClient.id);
+    assert.strictEqual(prioritizedUpload.extracted.customerName, 'Horizonte Metalurgica (Cadastro)');
+    assert.strictEqual(prioritizedUpload.extracted.customerPhone, '5551988887777');
+    assert.strictEqual(prioritizedUpload.extracted.customerEmail, 'corrigido@horizonte.com.br');
+    assert.strictEqual(prioritizedUpload.extracted.customerAddress, 'Rua Corrigida, 999, Igrejinha - RS');
+    assert.strictEqual(prioritizedUpload.suggestedNewClient, null);
+    pass('3. Matching automático por CNPJ encontra o cliente cadastrado e prioriza dados do cadastro sobre a NF');
 
     // 4. Upload de NF PDF + Boleto PDF + disparo real simulado no vencimento (09:00 BRT) e manual
     const { todayIso } = billingService.getBrtNowParts();

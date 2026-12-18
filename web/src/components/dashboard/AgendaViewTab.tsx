@@ -11,10 +11,10 @@ import {
   Plus,
   Search,
   Send,
+  Check,
   CheckCircle2,
   XCircle,
   AlertCircle,
-  HelpCircle,
   Edit3,
   Trash2,
   FileText,
@@ -23,7 +23,8 @@ import {
   List,
   CalendarDays,
   MessageSquare,
-  Phone
+  Phone,
+  ExternalLink
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import JellyRadio from '../reactbits/JellyRadio';
@@ -124,6 +125,76 @@ function formatDateShort(iso: string): string {
   return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function formatPhoneBrDisplay(raw?: string | null): string {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  let digits = str.replace(/\D/g, '');
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  }
+  if (digits.length === 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  return str;
+}
+
+function buildWhatsAppUrl(raw?: string | null): string | null {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const normalized = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+  return `https://wa.me/${normalized}`;
+}
+
+function shortenFullName(raw?: string | null): string {
+  const parts = String(raw || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length <= 2) return parts.join(' ');
+  return `${parts[0]} ${parts[parts.length - 1]}`;
+}
+
+function parseAppointmentAudit(appt: AgendaAppointmentItem) {
+  const rawNotes = String(appt.notes || '').trim();
+  const segments = rawNotes
+    ? rawNotes
+        .split('|')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const auditPattern = /^(?:criado|alterado|atualizado|agendado|cancelado)\s+via\s+/i;
+  const auditSegments = segments.filter((s) => auditPattern.test(s));
+  const customSegments = segments.filter((s) => !auditPattern.test(s));
+
+  const src = String(appt.source || 'PANEL').toUpperCase();
+  const originLabel =
+    src === 'WHATSAPP_CMD' || src === 'WHATSAPP_BOT' || /via\s+whatsapp/i.test(rawNotes)
+      ? 'Via WhatsApp'
+      : 'Via Painel';
+
+  let authorShort = '';
+  for (const seg of auditSegments) {
+    const match = seg.match(/\bpor\s+(.+)$/i);
+    if (match && match[1]) {
+      const cleaned = match[1].replace(/[.\s]+$/, '').trim();
+      if (cleaned) {
+        authorShort = shortenFullName(cleaned);
+        break;
+      }
+    }
+  }
+
+  const summary = authorShort ? `${originLabel} · ${authorShort}` : originLabel;
+  const fullAudit = auditSegments.length > 0 ? auditSegments.join(' | ') : summary;
+  const customNotes = customSegments.join(' · ');
+
+  return { summary, fullAudit, customNotes };
+}
+
 function getConfirmationMeta(status?: string | null) {
   const s = String(status || 'PENDING').toUpperCase();
   if (s === 'CONFIRMED') {
@@ -133,8 +204,7 @@ function getConfirmationMeta(status?: string | null) {
       shortLabel: 'Confirmado',
       dotClass: 'bg-emerald-500',
       badgeClass:
-        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-      Icon: CheckCircle2
+        'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
     };
   }
   if (s === 'AWAITING_REPLY') {
@@ -144,8 +214,7 @@ function getConfirmationMeta(status?: string | null) {
       shortLabel: 'Aguardando',
       dotClass: 'bg-amber-500',
       badgeClass:
-        'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30',
-      Icon: Clock
+        'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
     };
   }
   if (s === 'DECLINED') {
@@ -154,8 +223,7 @@ function getConfirmationMeta(status?: string | null) {
       label: 'Cancelado',
       shortLabel: 'Cancelado',
       dotClass: 'bg-rose-500',
-      badgeClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
-      Icon: XCircle
+      badgeClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25'
     };
   }
   if (s === 'NO_RESPONSE') {
@@ -165,24 +233,22 @@ function getConfirmationMeta(status?: string | null) {
       shortLabel: 'Sem resposta',
       dotClass: 'bg-orange-500',
       badgeClass:
-        'bg-orange-500/12 text-orange-700 dark:text-orange-300 border-orange-500/30',
-      Icon: AlertCircle
+        'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/25'
     };
   }
   return {
     key: 'PENDING',
     label: 'Aguardando envio',
     shortLabel: 'Pendente',
-    dotClass: 'bg-zinc-400 dark:bg-zinc-500',
+    dotClass: 'bg-amber-400',
     badgeClass:
-      'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]',
-    Icon: HelpCircle
+      'bg-amber-50/70 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/25'
   };
 }
 
 function getSourceLabel(source?: string | null) {
   const s = String(source || 'PANEL').toUpperCase();
-  if (s === 'WHATSAPP_CMD') return '!agenda WhatsApp';
+  if (s === 'WHATSAPP_CMD') return 'WhatsApp';
   if (s === 'WHATSAPP_BOT') return 'Autoagendamento IA';
   return 'Painel';
 }
@@ -217,11 +283,24 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
   const [sendingConfId, setSendingConfId] = useState<string | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [rowMenu, setRowMenu] = useState<{
     appt: AgendaAppointmentItem;
     x: number;
     y: number;
   } | null>(null);
+
+  function handleCopyPhone(apptId: string, rawPhone: string) {
+    const formatted = formatPhoneBrDisplay(rawPhone);
+    if (!formatted) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(formatted).catch(() => {});
+    }
+    setCopiedPhoneId(apptId);
+    window.setTimeout(() => {
+      setCopiedPhoneId((prev) => (prev === apptId ? null : prev));
+    }, 2000);
+  }
 
   useEffect(() => {
     if (!rowMenu) return;
@@ -244,8 +323,8 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
   function openRowMenu(e: React.MouseEvent<HTMLButtonElement>, appt: AgendaAppointmentItem) {
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
-    const menuWidth = 196;
-    const menuHeight = 228;
+    const menuWidth = 220;
+    const menuHeight = 290;
     const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
     const y = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8));
     setRowMenu((prev) => (prev?.appt.id === appt.id ? null : { appt, x, y }));
@@ -411,102 +490,147 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
   function renderAppointmentCard(appt: AgendaAppointmentItem) {
     const conf = getConfirmationMeta(appt.confirmationStatus);
-    const ConfIcon = conf.Icon;
     const duration = Number(appt.agreedDuration || appt.service?.durationMinutes || 60);
     const serviceLabel = appt.title || appt.service?.name || 'Serviço agendado';
+    const formattedPhone = formatPhoneBrDisplay(appt.customerPhone);
+    const waUrl = buildWhatsAppUrl(appt.customerPhone);
+    const audit = parseAppointmentAudit(appt);
     const isSending = sendingConfId === appt.id;
     const isUpdating = updatingStatusId === appt.id;
+    const isPhoneCopied = copiedPhoneId === appt.id;
 
     return (
       <div
         key={appt.id}
         data-testid={`agenda-card-${appt.id}`}
-        className="nx-card-interactive !rounded-2xl overflow-hidden flex flex-col justify-between"
+        className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[var(--nx-surface)] overflow-hidden flex flex-col justify-between transition-colors hover:border-neutral-300 dark:hover:border-neutral-700"
       >
         <div className="p-4 sm:p-5 space-y-3">
-          {/* Linha superior: Data/Hora + Badge de Confirmação WhatsApp */}
-          <div className="flex items-start justify-between gap-2.5 flex-wrap">
-            <div className="flex items-center gap-2">
-              <div className="px-2.5 py-1 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs font-bold text-[var(--nx-text)] tabular-data inline-flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                <span>
-                  {formatDateShort(appt.scheduledAt)} · {formatTime(appt.scheduledAt)}
-                </span>
-                <span className="text-[10.5px] font-medium text-[var(--nx-muted)]">
-                  ({duration}m)
-                </span>
-              </div>
-
-              <span className="px-2 py-0.5 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[10px] font-semibold text-[var(--nx-muted)]">
-                {getSourceLabel(appt.source)}
+          {/* Topo: Data/Hora limpa à esquerda + Badge única de status à direita */}
+          <div className="flex items-center justify-between gap-2.5 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 text-sm tabular-data min-w-0">
+              <Clock className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
+              <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                {formatDateShort(appt.scheduledAt)} · {formatTime(appt.scheduledAt)}
+              </span>
+              <span className="text-xs font-normal text-neutral-400 dark:text-neutral-500">
+                ({duration}m)
               </span>
             </div>
 
             <span
-              className={`inline-flex items-center gap-1.5 h-7 pl-2 pr-3 rounded-full text-[11px] font-semibold leading-none border ${conf.badgeClass}`}
+              className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-medium leading-none border shrink-0 ${conf.badgeClass}`}
             >
-              <ConfIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${conf.dotClass}`} />
               <span className="leading-none">{conf.label}</span>
             </span>
           </div>
 
-          {/* Título do serviço + Cliente */}
-          <div>
-            <h4 className="text-[15px] font-bold text-[var(--nx-text)] leading-snug">
+          {/* Corpo: Serviço (Nível 1), Cliente/Telefone e Endereço (Nível 2) */}
+          <div className="space-y-1.5">
+            <h4 className="text-[15px] font-semibold text-neutral-900 dark:text-neutral-100 leading-snug">
               {serviceLabel}
             </h4>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--nx-muted)]">
-              <span className="font-semibold text-[var(--nx-text)]">{appt.customerName}</span>
-              {appt.customerPhone && (
-                <span className="inline-flex items-center gap-1 tabular-data">
-                  <Phone className="w-3 h-3 text-[var(--nx-subtle)]" />
-                  {appt.customerPhone}
-                </span>
-              )}
-              {appt.professional?.name && (
-                <span className="inline-flex items-center gap-1">
-                  <Users className="w-3 h-3 text-[var(--nx-primary)]" />
-                  {appt.professional.name}
-                </span>
-              )}
-            </div>
-          </div>
 
-          {/* Endereço / Local */}
-          {appt.address && (
-            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] text-xs text-[var(--nx-text)]">
-              <MapPin className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0 mt-0.5" />
-              <span className="leading-snug">{appt.address}</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+              <span className="font-medium text-neutral-600 dark:text-neutral-400">
+                {appt.customerName}
+              </span>
+
+              {formattedPhone && (
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid={`agenda-copy-phone-${appt.id}`}
+                    onClick={() => handleCopyPhone(appt.id, appt.customerPhone)}
+                    data-tooltip={isPhoneCopied ? 'Número copiado!' : 'Clique para copiar o telefone'}
+                    className="inline-flex items-center gap-1.5 text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors tabular-data rounded-md py-0.5"
+                  >
+                    {isPhoneCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                          Copiado
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Phone className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
+                        <span>{formattedPhone}</span>
+                      </>
+                    )}
+                  </button>
+
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-tooltip="Abrir conversa no WhatsApp"
+                      aria-label={`Abrir WhatsApp de ${appt.customerName}`}
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-md text-neutral-400 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition-colors shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </span>
+              )}
+
+              {appt.professional?.name && (
+                <span className="inline-flex items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  <Users className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
+                  <span>{appt.professional.name}</span>
+                </span>
+              )}
             </div>
-          )}
+
+            {appt.address && (
+              <div className="flex items-start gap-1.5 text-sm text-neutral-600 dark:text-neutral-400 pt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0 mt-1" />
+                <span className="leading-snug">{appt.address}</span>
+              </div>
+            )}
+          </div>
 
           {/* Resposta real recebida do cliente no WhatsApp */}
           {appt.confirmationReplyText && (
-            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[11.5px] text-[var(--nx-muted)]">
-              <MessageSquare className="w-3.5 h-3.5 text-[var(--nx-text)] shrink-0 mt-0.5" />
-              <span>
+            <div className="flex items-start gap-2 pl-2.5 border-l-2 border-neutral-200 dark:border-neutral-700 text-xs text-neutral-600 dark:text-neutral-400">
+              <MessageSquare className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0 mt-0.5" />
+              <span className="leading-snug">
                 Resposta no WhatsApp:{' '}
-                <strong className="text-[var(--nx-text)]">
+                <strong className="font-medium text-neutral-900 dark:text-neutral-100">
                   "{appt.confirmationReplyText}"
                 </strong>
               </span>
             </div>
           )}
 
-          {appt.notes && (
-            <p className="text-xs text-[var(--nx-muted)] line-clamp-2">{appt.notes}</p>
+          {audit.customNotes && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400 line-clamp-2">
+              {audit.customNotes}
+            </p>
           )}
         </div>
 
-        {/* Barra de ações padronizada: botão WhatsApp à esquerda + menu 3 pontos à direita */}
-        <div className="px-4 sm:px-5 py-3 border-t border-[var(--nx-border)] bg-[var(--nx-bg)]/70 flex items-center justify-between gap-3">
-          <div className="flex items-center min-w-0">
+        {/* Rodapé minimalista: Origem/auditoria à esquerda (Nível 3 + tooltip) + Ações agrupadas à direita */}
+        <div className="px-4 sm:px-5 py-3 border-t border-neutral-200/80 dark:border-neutral-800/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0 max-w-full">
+            <span
+              data-testid={`agenda-audit-${appt.id}`}
+              data-tooltip={audit.fullAudit}
+              className="inline-block max-w-full truncate text-xs text-neutral-400 dark:text-neutral-500 cursor-default hover:text-neutral-600 dark:hover:text-neutral-300 transition-colors"
+            >
+              {audit.summary}
+            </span>
+          </div>
+
+          <div className="ml-auto flex items-center justify-end gap-1.5 max-w-full">
             {agendaFeatures.autoConfirmation && (
               <button
                 type="button"
                 disabled={isSending || !appt.customerPhone}
                 onClick={() => handleSendConfirmation(appt)}
-                className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-xl bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity active:scale-[0.98] whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 h-9 px-3 sm:px-3.5 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-xs font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity active:scale-[0.98] whitespace-nowrap min-w-0"
                 title={
                   appt.customerPhone
                     ? 'Enviar mensagem pedindo confirmação (Sim/Não) no WhatsApp'
@@ -514,7 +638,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 }
               >
                 <Send className="w-3.5 h-3.5 shrink-0" />
-                <span>
+                <span className="truncate">
                   {isSending
                     ? 'Enviando...'
                     : appt.confirmationStatus === 'AWAITING_REPLY'
@@ -523,19 +647,20 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 </span>
               </button>
             )}
-          </div>
 
-          <button
-            type="button"
-            data-agenda-row-menu
-            disabled={isUpdating}
-            onClick={(e) => openRowMenu(e, appt)}
-            className="w-9 h-9 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-text)]/40 flex items-center justify-center transition-colors shrink-0 disabled:opacity-40"
-            title="Mais ações"
-            aria-label="Mais ações do serviço"
-          >
-            <MoreVertical className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              data-agenda-row-menu
+              data-testid={`agenda-more-btn-${appt.id}`}
+              disabled={isUpdating}
+              onClick={(e) => openRowMenu(e, appt)}
+              className="h-9 w-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center transition-colors shrink-0 disabled:opacity-40"
+              title="Mais ações"
+              aria-label="Mais ações do serviço"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1166,7 +1291,6 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   ) : (
                     calendarDisplayedAppointments.map((appt) => {
                       const conf = getConfirmationMeta(appt.confirmationStatus);
-                      const ConfIcon = conf.Icon;
                       const duration = Number(
                         appt.agreedDuration || appt.service?.durationMinutes || 60
                       );
@@ -1187,20 +1311,20 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-[var(--nx-text)]">
+                            <div className="font-semibold text-neutral-900 dark:text-neutral-100">
                               {appt.customerName}
                             </div>
-                            <div className="text-[11px] text-[var(--nx-muted)] tabular-data">
-                              {appt.customerPhone || 'Sem telefone'}
+                            <div className="text-[11px] text-neutral-600 dark:text-neutral-400 tabular-data">
+                              {formatPhoneBrDisplay(appt.customerPhone) || 'Sem telefone'}
                             </div>
                           </td>
                           <td className="py-3.5 px-4 max-w-[260px]">
-                            <div className="font-semibold text-[var(--nx-text)] truncate">
+                            <div className="font-semibold text-neutral-900 dark:text-neutral-100 truncate">
                               {serviceLabel}
                             </div>
                             {appt.address && (
-                              <div className="text-[11px] text-[var(--nx-muted)] truncate flex items-center gap-1 mt-0.5">
-                                <MapPin className="w-3 h-3 shrink-0" />
+                              <div className="text-[11px] text-neutral-600 dark:text-neutral-400 truncate flex items-center gap-1 mt-0.5">
+                                <MapPin className="w-3 h-3 text-neutral-400 dark:text-neutral-500 shrink-0" />
                                 {appt.address}
                               </div>
                             )}
@@ -1208,29 +1332,29 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                           <td className="py-3.5 px-4">
                             <div className="space-y-1">
                               <span
-                                className={`inline-flex items-center gap-1.5 h-7 pl-2 pr-3 rounded-full text-[11px] font-semibold leading-none border ${conf.badgeClass}`}
+                                className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-medium leading-none border ${conf.badgeClass}`}
                               >
-                                <ConfIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${conf.dotClass}`} />
                                 <span className="leading-none">{conf.label}</span>
                               </span>
                               {appt.confirmationReplyText && (
-                                <div className="text-[11px] text-[var(--nx-muted)] truncate max-w-[190px]">
+                                <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate max-w-[190px]">
                                   "{appt.confirmationReplyText}"
                                 </div>
                               )}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-[var(--nx-muted)]">
+                          <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-neutral-400 dark:text-neutral-500">
                             {getSourceLabel(appt.source)}
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-2">
+                            <div className="inline-flex items-center gap-1.5">
                               {agendaFeatures.autoConfirmation && (
                                 <button
                                   type="button"
                                   disabled={isSending || !appt.customerPhone}
                                   onClick={() => handleSendConfirmation(appt)}
-                                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-[11px] font-bold hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#0A0A0B] dark:bg-[#D4FF00] text-[#D4FF00] dark:text-[#0A0A0B] text-[11px] font-semibold hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                                   title="Enviar confirmação no WhatsApp"
                                 >
                                   <Send className="w-3 h-3 shrink-0" />
@@ -1241,11 +1365,11 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                                 type="button"
                                 data-agenda-row-menu
                                 onClick={(e) => openRowMenu(e, appt)}
-                                className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center"
+                                className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors shrink-0"
                                 title="Mais ações"
                                 aria-label="Mais ações"
                               >
-                                <MoreVertical className="w-3.5 h-3.5" />
+                                <MoreVertical className="w-4 h-4" />
                               </button>
                             </div>
                           </td>
@@ -1267,7 +1391,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           <div
             data-agenda-row-menu
             style={{ top: rowMenu.y, left: rowMenu.x }}
-            className="fixed z-[160] w-48 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 text-xs animate-fade-up"
+            className="fixed z-[160] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 text-xs animate-fade-up"
           >
             <button
               type="button"
@@ -1319,6 +1443,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
               Comprovante
             </button>
+            {buildWhatsAppUrl(rowMenu.appt.customerPhone) && (
+              <a
+                href={buildWhatsAppUrl(rowMenu.appt.customerPhone) || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setRowMenu(null)}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center gap-2 font-medium"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                Abrir no WhatsApp
+              </a>
+            )}
             <div className="my-1 border-t border-[var(--nx-border)]" />
             <button
               type="button"
@@ -1332,6 +1468,15 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               <Trash2 className="w-3.5 h-3.5" />
               Excluir
             </button>
+            {(() => {
+              const auditInfo = parseAppointmentAudit(rowMenu.appt);
+              if (!auditInfo.fullAudit) return null;
+              return (
+                <div className="mt-1 pt-1.5 px-2.5 pb-1 border-t border-[var(--nx-border)] text-[10.5px] leading-relaxed text-neutral-400 dark:text-neutral-500">
+                  {auditInfo.fullAudit}
+                </div>
+              );
+            })()}
           </div>,
           document.body
         )}
