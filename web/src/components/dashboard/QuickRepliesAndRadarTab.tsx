@@ -155,8 +155,9 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up">
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold text-[var(--nx-text)]">
+        <div className="flex items-center gap-2.5">
+          <MessageSquare className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
+          <h2 className="text-lg font-bold text-[var(--nx-text)]">
             Respostas Rápidas (/atalho) & Gatilhos Automáticos
           </h2>
         </div>
@@ -438,15 +439,11 @@ export const FollowUpRadarTab: React.FC<FollowUpRadarTabProps> = ({
   return (
     <div className="space-y-6 animate-fade-up">
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
-            <Radio className="w-4 h-4 text-amber-500" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[var(--nx-text)]">
-              Radar de Conversas & Follow-up
-            </h2>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <Radio className="w-5 h-5 text-amber-500 shrink-0" />
+          <h2 className="text-lg font-bold text-[var(--nx-text)]">
+            Radar de Conversas & Follow-up
+          </h2>
         </div>
         <button
           type="button"

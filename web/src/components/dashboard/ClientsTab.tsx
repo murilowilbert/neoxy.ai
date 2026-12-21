@@ -803,7 +803,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     <div className="space-y-5 animate-fade-up" data-testid="clients-tab">
       {/* Cabeçalho + Busca ao lado de "+ Novo Cliente" (Desktop) e empilhado (Mobile) */}
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
-        <div className="min-w-0">
+        <div className="min-w-0 flex items-center gap-2.5">
+          <User className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
           <h2 className="text-lg font-bold text-[var(--nx-text)]">Clientes</h2>
         </div>
 

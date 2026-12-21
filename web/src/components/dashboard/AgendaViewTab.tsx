@@ -709,8 +709,9 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
       {/* Cabeçalho principal (compacto, padrão NEO Toolbar) */}
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="min-w-0 flex items-center gap-2 flex-wrap">
-            <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
+          <div className="min-w-0 flex items-center gap-2.5">
+            <Calendar className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
+            <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda</h2>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">

@@ -333,6 +333,17 @@ class EvolutionClient {
       .trim();
   }
 
+  rememberOutboundKey(instanceName, responseData) {
+    const id = responseData?.key?.id;
+    if (!id || !instanceName) return;
+    try {
+      const redis = require('../../database/redis');
+      void redis.set(`wa:outbound:${instanceName}:${id}`, '1', 'EX', 120).catch(() => {});
+    } catch {
+      // ignore
+    }
+  }
+
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
     const safeText = this.sanitizeOutgoingText(text);
     if (!safeText) return null;
@@ -373,6 +384,7 @@ class EvolutionClient {
 
     try {
       const response = await httpClient.post(`/message/sendText/${instanceName}`, payload, { timeout: 20000 });
+      this.rememberOutboundKey(instanceName, response.data);
       return response.data;
     } catch (err) {
       const status = err?.response?.status;
@@ -794,6 +806,7 @@ class EvolutionClient {
 
       try {
         const response = await httpClient.post(`/message/sendMedia/${instanceName}`, payload, reqConfig);
+        this.rememberOutboundKey(instanceName, response.data);
         return response.data;
       } catch (sendErr) {
         if (payload.quoted) {

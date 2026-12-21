@@ -97,7 +97,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
 
-  // 4 destinos principais na zona do polegar (regra de ouro: máximo 5 itens na dock)
+  // 4 destinos principais na zona do polegar (regra de ouro: máximo 5 itens na dock: Resumo, Vendas, Agenda, Cobranças + Outros)
   const primaryItems: DockItem[] = [
     {
       id: 'overview',
@@ -105,19 +105,46 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       label: 'Resumo',
       icon: LayoutDashboard,
       matchTabs: ['overview']
-    },
-    {
+    }
+  ];
+
+  const pushUnique = (item: DockItem) => {
+    if (!primaryItems.some((p) => p.id === item.id || p.tab === item.tab)) {
+      primaryItems.push(item);
+    }
+  };
+
+  // Slot 2: Vendas (prioridade máxima) -> fallback Conversas / Catálogo / Serviços
+  if (hasSales) {
+    pushUnique({
+      id: 'sales',
+      tab: 'sales',
+      label: 'Vendas',
+      icon: Store,
+      matchTabs: ['sales']
+    });
+  } else {
+    pushUnique({
       id: 'whatsapp',
       tab: 'inbox',
       label: 'Conversas',
       icon: MessageSquare,
       matchTabs: ['inbox', 'contacts'],
       badge: handoffCount > 0 ? handoffCount : undefined
-    }
-  ];
+    });
+  }
 
-  if (hasStock) {
-    primaryItems.push({
+  // Slot 3: Agenda (prioridade máxima) -> fallback Catálogo / Serviços / Links / Conversas
+  if (hasAppointments) {
+    pushUnique({
+      id: 'appointments',
+      tab: 'appointments',
+      label: 'Agenda',
+      icon: Calendar,
+      matchTabs: ['appointments']
+    });
+  } else if (hasStock) {
+    pushUnique({
       id: 'catalog',
       tab: 'catalog',
       label: 'Catálogo',
@@ -125,68 +152,96 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       matchTabs: ['catalog', 'promotions', 'catalog_popular', 'catalog_opportunities']
     });
   } else if (hasServices) {
-    primaryItems.push({
+    pushUnique({
       id: 'services',
       tab: 'services',
       label: 'Serviços',
       icon: Scissors,
       matchTabs: ['services', 'promotions', 'services_popular', 'services_opportunities']
     });
-  } else {
-    primaryItems.push({
-      id: 'contacts',
-      tab: 'contacts',
-      label: 'Contatos',
-      icon: Users,
-      matchTabs: ['contacts']
-    });
-  }
-
-  if (hasAppointments) {
-    primaryItems.push({
-      id: 'appointments',
-      tab: 'appointments',
-      label: 'Agenda',
-      icon: Calendar,
-      matchTabs: ['appointments']
-    });
   } else if (hasWebLinks) {
-    primaryItems.push({
+    pushUnique({
       id: 'web_links',
       tab: 'web_links',
       label: 'Links',
       icon: Globe,
       matchTabs: ['web_links']
     });
-  } else if (hasStock && hasServices) {
-    primaryItems.push({
-      id: 'services',
-      tab: 'services',
-      label: 'Serviços',
-      icon: Scissors,
-      matchTabs: ['services', 'services_popular', 'services_opportunities']
-    });
-  } else if (hasDocuments) {
-    primaryItems.push({
+  }
+
+  // Slot 4: Cobranças (prioridade máxima) -> fallbacks disponíveis até completar 4 itens principais
+  if (hasDocuments) {
+    pushUnique({
       id: 'documents',
       tab: 'documents',
-      label: 'Docs',
-      icon: FileText,
+      label: 'Cobranças',
+      icon: CircleDollarSign,
       matchTabs: ['documents']
     });
-  } else {
-    primaryItems.push({
+  }
+
+  // Preenche eventuais slots faltantes caso algum módulo acima esteja desativado no tenant
+  const fallbackPool: DockItem[] = [
+    {
+      id: 'whatsapp',
+      tab: 'inbox',
+      label: 'Conversas',
+      icon: MessageSquare,
+      matchTabs: ['inbox', 'contacts'],
+      badge: handoffCount > 0 ? handoffCount : undefined
+    },
+    ...(hasStock
+      ? [
+          {
+            id: 'catalog',
+            tab: 'catalog',
+            label: 'Catálogo',
+            icon: Package,
+            matchTabs: ['catalog', 'promotions', 'catalog_popular', 'catalog_opportunities']
+          }
+        ]
+      : []),
+    ...(hasServices
+      ? [
+          {
+            id: 'services',
+            tab: 'services',
+            label: 'Serviços',
+            icon: Scissors,
+            matchTabs: ['services', 'promotions', 'services_popular', 'services_opportunities']
+          }
+        ]
+      : []),
+    ...(hasWebLinks
+      ? [
+          {
+            id: 'web_links',
+            tab: 'web_links',
+            label: 'Links',
+            icon: Globe,
+            matchTabs: ['web_links']
+          }
+        ]
+      : []),
+    {
       id: 'settings',
       tab: 'whatsapp_sync',
       label: 'Ajustes',
       icon: Settings,
       matchTabs: ['whatsapp_sync', 'ai_settings', 'settings', 'profile_hours']
-    });
+    }
+  ];
+
+  for (const candidate of fallbackPool) {
+    if (primaryItems.length >= 4) break;
+    pushUnique(candidate);
   }
 
   const allPrimaryMatchedTabs = new Set(primaryItems.flatMap((i) => i.matchTabs));
   const isOthersActive = drawerOpen || !allPrimaryMatchedTabs.has(activeTab);
-  const othersNeedsAttention = hasWhatsappStatus && !whatsappConnected;
+  const othersNeedsAttention =
+    (hasWhatsappStatus && !whatsappConnected) ||
+    (!allPrimaryMatchedTabs.has('inbox') && handoffCount > 0);
 
   const whatsappTiles: SheetTile[] = [
     { tab: 'inbox', label: 'Conversas', icon: MessageSquare, badge: handoffCount || undefined },
@@ -435,7 +490,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                   )}
                 </span>
                 <span
-                  className={`relative z-10 text-[10px] font-semibold leading-none tracking-tight ${
+                  className={`relative z-10 text-[10px] font-semibold leading-none tracking-tight whitespace-nowrap ${
                     isActive ? 'text-[#09090B]' : 'text-zinc-400'
                   }`}
                 >

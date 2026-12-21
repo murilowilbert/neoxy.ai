@@ -1186,6 +1186,7 @@ async function listChatSessionsWithLastMessage(tenantId) {
 
       return {
         ...s,
+        contactId: contact?.id || null,
         customerName:
           contact?.name || contact?.pushName || linkedClient?.tradeName || s.customerName || null,
         pushName: contact?.pushName || null,

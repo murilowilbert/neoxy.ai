@@ -728,7 +728,8 @@ class MessageQueueService {
           role: 'user',
           content: mediaSummaryLabel,
           mediaType,
-          mediaUrl: savedAudioUrl
+          mediaUrl: savedAudioUrl,
+          metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
         });
         return { text: '', isNoResponse: true, disabledByAdmin: true };
       }
@@ -756,7 +757,8 @@ class MessageQueueService {
               role: 'user',
               content: mediaSummaryLabel,
               mediaType,
-              mediaUrl: savedAudioUrl
+              mediaUrl: savedAudioUrl,
+              metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
             });
             return {
               text: confResult.text,
@@ -776,7 +778,8 @@ class MessageQueueService {
             role: 'user',
             content: mediaSummaryLabel,
             mediaType,
-            mediaUrl: savedAudioUrl
+            mediaUrl: savedAudioUrl,
+            metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
           });
           return { text: '', isNoResponse: true, pausedByKillSwitch: true };
         }
@@ -797,7 +800,8 @@ class MessageQueueService {
             role: 'user',
             content: mediaSummaryLabel,
             mediaType,
-            mediaUrl: savedAudioUrl
+            mediaUrl: savedAudioUrl,
+            metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
           });
           return { text: '', isNoResponse: true, ignoredByTestMode: true };
         }
@@ -814,7 +818,8 @@ class MessageQueueService {
           role: 'user',
           content: mediaSummaryLabel,
           mediaType,
-          mediaUrl: savedAudioUrl
+          mediaUrl: savedAudioUrl,
+          metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
         });
         return { text: '', isNoResponse: true, blockedByContactFilter: true };
       }
@@ -831,7 +836,8 @@ class MessageQueueService {
           role: 'user',
           content: mediaSummaryLabel,
           mediaType,
-          mediaUrl: savedAudioUrl
+          mediaUrl: savedAudioUrl,
+          metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
         });
         return;
       }
@@ -860,7 +866,8 @@ class MessageQueueService {
         role: 'user',
         content: mediaSummaryLabel,
         mediaType,
-        mediaUrl: savedAudioUrl
+        mediaUrl: savedAudioUrl,
+        metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
       });
 
       // 3.25 Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado

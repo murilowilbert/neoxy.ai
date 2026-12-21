@@ -251,7 +251,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
     if (hasAppointments) {
       list.push({
         id: 'feat-appointments',
-        title: 'Agenda & Confirmações',
+        title: 'Agenda',
         subtitle: 'Marcar compromissos e acompanhar confirmações automáticas no WhatsApp',
         group: 'Funções & Páginas',
         keywords: 'agenda agendamentos horarios servicos confirmacao whatsapp',

@@ -504,9 +504,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] flex items-center justify-center text-[var(--nx-text)] shrink-0">
-                <Store className="w-4 h-4" />
-              </div>
+              <Store className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
               <h1 className="text-lg font-bold text-[var(--nx-text)] tracking-tight">Vendas</h1>
             </div>
 

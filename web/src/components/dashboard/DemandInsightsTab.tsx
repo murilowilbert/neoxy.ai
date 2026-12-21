@@ -138,14 +138,12 @@ export const DemandInsightsTab: React.FC<DemandInsightsTabProps> = ({
       {/* Barra de Filtros: Busca + Período */}
       <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="nx-icon-tile shrink-0">
-              {isPopular ? (
-                <TrendingUp className="w-5 h-5" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-amber-500" />
-              )}
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {isPopular ? (
+              <TrendingUp className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold text-[var(--nx-text)]">{title}</h2>

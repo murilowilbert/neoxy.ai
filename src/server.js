@@ -12,7 +12,9 @@ const {
   requireAuth,
   requireSuperAdmin,
   requireTenantAccess,
-  requireModule
+  requireModule,
+  enforceQuoteOnlyGuard,
+  requireTenantOwnerOrAdmin
 } = require('./modules/auth/authMiddleware');
 const businessModuleService = require('./modules/business/businessModuleService');
 const billingService = require('./modules/business/billingService');
@@ -206,6 +208,51 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
 // =========================================================================
 // 3. ROTAS DE ESTABELECIMENTOS (TENANTS) & CONFIGURAÇÕES (PROTEGIDAS ANTI-IDOR)
 // =========================================================================
+// Portal público leve de branding para /orcamento/:slug (não expõe dados sensíveis)
+app.get('/api/public/tenants/:slug/quote-portal', async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,80}$/.test(slug)) {
+      return res.status(400).json({ success: false, error: 'Identificador inválido.' });
+    }
+    const tenant = await tenantService.getTenantBySlug(slug);
+    if (!tenant || tenant.active === false) {
+      return res.status(404).json({ success: false, error: 'Estabelecimento não encontrado.' });
+    }
+    const storeLogoUrl = tenant.parsedSettings?.storeInfo?.logoUrl || null;
+    const localLogoPath = path.join(__dirname, 'assets', 'tenants', slug, 'logo.png');
+    const hasLocalLogo = fs.existsSync(localLogoPath);
+    const resolvedLogo = storeLogoUrl || (hasLocalLogo ? `/api/public/tenants/${slug}/logo.png` : null);
+    const portalData = {
+      slug: tenant.slug,
+      name: tenant.name,
+      hasLogo: Boolean(resolvedLogo),
+      logoUrl: resolvedLogo,
+      salesEnabled: Array.isArray(tenant.parsedModules) && tenant.parsedModules.includes('sales')
+    };
+    res.json({
+      success: true,
+      tenant: portalData,
+      portal: portalData
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/public/tenants/:slug/logo.png', async (req, res) => {
+  const slug = String(req.params.slug || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]{2,80}$/.test(slug)) return res.status(400).end();
+  const localLogoPath = path.join(__dirname, 'assets', 'tenants', slug, 'logo.png');
+  if (!fs.existsSync(localLogoPath)) return res.status(404).end();
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.sendFile(localLogoPath);
+});
+
+// Bloqueio centralizado anti-escalação para usuários com papel QUOTE_ONLY
+app.use('/api/tenants/:slug', requireAuth, requireTenantAccess, enforceQuoteOnlyGuard);
+
 app.get('/api/tenants', requireAuth, async (req, res) => {
   try {
     let tenants = [];
@@ -223,9 +270,105 @@ app.get('/api/tenants', requireAuth, async (req, res) => {
 
 app.get('/api/tenants/:slug', requireAuth, requireTenantAccess, async (req, res) => {
   try {
-    res.json({ success: true, tenant: req.tenant });
+    if (req.memberRole === 'QUOTE_ONLY' && req.user?.role !== 'SUPER_ADMIN') {
+      const salesQuoteConfig = salesService.getSalesQuoteConfig(req.tenant);
+      return res.json({
+        success: true,
+        tenant: {
+          id: req.tenant.id,
+          slug: req.tenant.slug,
+          name: req.tenant.name,
+          segment: req.tenant.segment,
+          businessType: req.tenant.businessType,
+          enabledModules: req.tenant.enabledModules,
+          parsedModules: req.tenant.parsedModules,
+          memberRole: req.memberRole,
+          salesQuoteConfig
+        }
+      });
+    }
+    res.json({ success: true, tenant: { ...req.tenant, memberRole: req.memberRole || 'OWNER' } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Gestão administrativa de operadores restritos a orçamento (QUOTE_ONLY)
+app.get('/api/tenants/:slug/quote-operators', requireAuth, requireTenantAccess, requireTenantOwnerOrAdmin, async (req, res) => {
+  try {
+    const members = await prismaClient.tenantMember.findMany({
+      where: { tenantId: req.tenant.id, role: 'QUOTE_ONLY' },
+      include: {
+        user: { select: { id: true, name: true, email: true, createdAt: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json({
+      success: true,
+      operators: members.map((m) => ({
+        userId: m.user.id,
+        name: m.user.name,
+        email: m.user.email,
+        role: m.role,
+        createdAt: m.createdAt
+      }))
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/quote-operators', requireAuth, requireTenantAccess, requireTenantOwnerOrAdmin, async (req, res) => {
+  try {
+    const bcrypt = require('bcryptjs');
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, error: 'Informe nome e e-mail válidos.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, error: 'A senha deve ter pelo menos 6 caracteres.' });
+    }
+
+    let user = await prismaClient.user.findUnique({ where: { email } });
+    if (!user) {
+      const passwordHash = await bcrypt.hash(password, 10);
+      user = await prismaClient.user.create({
+        data: { name, email, passwordHash, role: 'USER' }
+      });
+    } else if (user.role === 'SUPER_ADMIN') {
+      return res.status(400).json({ success: false, error: 'Não é possível converter um Super Admin em operador restrito.' });
+    }
+
+    await prismaClient.tenantMember.upsert({
+      where: { userId_tenantId: { userId: user.id, tenantId: req.tenant.id } },
+      update: { role: 'QUOTE_ONLY' },
+      create: { userId: user.id, tenantId: req.tenant.id, role: 'QUOTE_ONLY' }
+    });
+
+    res.json({
+      success: true,
+      operator: { userId: user.id, name: user.name, email: user.email, role: 'QUOTE_ONLY' }
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/quote-operators/:userId', requireAuth, requireTenantAccess, requireTenantOwnerOrAdmin, async (req, res) => {
+  try {
+    const targetUserId = String(req.params.userId || '').trim();
+    if (!targetUserId) {
+      return res.status(400).json({ success: false, error: 'Usuário inválido.' });
+    }
+    await prismaClient.tenantMember.deleteMany({
+      where: { tenantId: req.tenant.id, userId: targetUserId, role: 'QUOTE_ONLY' }
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -630,26 +773,326 @@ app.post('/api/tenants/:slug/inbox/handoff', requireAuth, requireTenantAccess, a
 // Envio de resposta humana / resposta rápida diretamente pela Inbox
 app.post('/api/tenants/:slug/inbox/reply', requireAuth, requireTenantAccess, async (req, res) => {
   try {
-    const { customerPhone, text } = req.body || {};
-    if (!customerPhone || !String(text || '').trim()) {
+    const { customerPhone, text, attendantName } = req.body || {};
+    const rawText = String(text || '').trim();
+    if (!customerPhone || !rawText) {
       return res.status(400).json({ success: false, error: 'Informe o telefone e o texto da resposta.' });
     }
     const chatSessionService = require('./modules/chat/chatSessionService');
     const evolutionClient = require('./modules/whatsapp/evolutionClient');
 
+    const cleanAttendant = String(attendantName || '').trim();
+    const firstName = cleanAttendant ? cleanAttendant.split(/\s+/)[0] : '';
+    const prefix = firstName ? `*${firstName}:*\n` : '';
+    const finalText =
+      firstName && !rawText.startsWith(`*${firstName}:*`) ? `${prefix}${rawText}` : rawText;
+
+    const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    let waRes = null;
+    if (instanceName) {
+      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, finalText);
+    }
+
     const msg = await chatSessionService.appendMessage({
       tenantId: req.tenant.id,
       customerPhone,
       role: 'human_agent',
-      content: String(text).trim()
+      content: finalText,
+      metadata: {
+        attendantName: cleanAttendant || null,
+        firstName: firstName || null,
+        waMessageKey: waRes?.key || null
+      }
     });
 
+    res.json({ success: true, message: msg });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Envio de mídia (Imagem, Vídeo, Áudio, Documento/PDF) pela Inbox
+app.post('/api/tenants/:slug/inbox/send-media', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const { customerPhone, fileBase64, mimeType, fileName, caption, attendantName } = req.body || {};
+    if (!customerPhone || !fileBase64) {
+      return res.status(400).json({ success: false, error: 'Informe o telefone e o arquivo de mídia.' });
+    }
+    const chatSessionService = require('./modules/chat/chatSessionService');
+    const evolutionClient = require('./modules/whatsapp/evolutionClient');
+
+    const persisted = await chatSessionService.persistChatMedia(req.tenant, fileBase64, mimeType);
+    const cleanAttendant = String(attendantName || '').trim();
+    const firstName = cleanAttendant ? cleanAttendant.split(/\s+/)[0] : '';
+    const rawCaption = String(caption || '').trim();
+    const finalCaption = rawCaption
+      ? firstName && !rawCaption.startsWith(`*${firstName}:*`)
+        ? `*${firstName}:*\n${rawCaption}`
+        : rawCaption
+      : '';
+
+    const cleanB64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '').trim();
+    const dataUri = `data:${persisted.mimeType};base64,${cleanB64}`;
     const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    let waRes = null;
+
     if (instanceName) {
-      await evolutionClient.sendTextMessage(instanceName, customerPhone, String(text).trim());
+      if (persisted.mediaType === 'audio' && typeof evolutionClient.sendAudioMessage === 'function') {
+        waRes = await evolutionClient.sendAudioMessage(instanceName, customerPhone, dataUri);
+      } else {
+        waRes = await evolutionClient.sendMediaMessage(
+          instanceName,
+          customerPhone,
+          dataUri,
+          finalCaption,
+          persisted.mediaType,
+          null,
+          { isBase64: true, mimetype: persisted.mimeType, fileName: fileName || persisted.filename }
+        );
+      }
     }
 
+    const storedContent = finalCaption || `[${fileName || persisted.mediaType}]`;
+    const msg = await chatSessionService.appendMessage({
+      tenantId: req.tenant.id,
+      customerPhone,
+      role: 'human_agent',
+      content: storedContent,
+      mediaType: persisted.mediaType,
+      mediaUrl: persisted.url,
+      metadata: {
+        attendantName: cleanAttendant || null,
+        firstName: firstName || null,
+        fileName: fileName || persisted.filename,
+        mimeType: persisted.mimeType,
+        waMessageKey: waRes?.key || null
+      }
+    });
+
     res.json({ success: true, message: msg });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Transcrição sob demanda de áudio de conversa via Gemini
+app.post('/api/tenants/:slug/inbox/messages/:messageId/transcribe', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const msg = await prismaClient.chatMessage.findFirst({
+      where: { id: req.params.messageId, tenantId: req.tenant.id }
+    });
+    if (!msg) {
+      return res.status(404).json({ success: false, error: 'Mensagem não encontrada.' });
+    }
+    let meta = {};
+    try {
+      meta = msg.metadata ? JSON.parse(msg.metadata) : {};
+    } catch {
+      meta = {};
+    }
+    if (meta.transcript) {
+      return res.json({ success: true, transcript: meta.transcript, cached: true });
+    }
+
+    const mediaUrl = String(msg.mediaUrl || '').trim();
+    if (!mediaUrl) {
+      return res.status(400).json({ success: false, error: 'Mensagem sem arquivo de áudio.' });
+    }
+
+    let audioBuffer = null;
+    let mimeType = meta.mimeType || 'audio/ogg';
+    const mediaMatch = mediaUrl.match(/\/chat-media\/(chat-[a-zA-Z0-9_-]+\.[a-z0-9]{2,6})$/);
+    if (mediaMatch) {
+      const asset = await prismaClient.mediaAsset.findFirst({
+        where: { filename: mediaMatch[1], tenantId: req.tenant.id }
+      });
+      if (asset?.data) {
+        audioBuffer = Buffer.from(asset.data);
+        mimeType = asset.mimeType || mimeType;
+      }
+    }
+
+    if (!audioBuffer) {
+      return res.status(404).json({ success: false, error: 'Áudio não disponível no servidor para transcrição.' });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY || config.geminiApiKey;
+    if (!apiKey) {
+      return res.status(400).json({ success: false, error: 'Chave Gemini não configurada para transcrição.' });
+    }
+
+    const { GoogleGenerativeAI } = require('@google/generative-ai');
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+    const result = await model.generateContent([
+      {
+        inlineData: {
+          mimeType,
+          data: audioBuffer.toString('base64')
+        }
+      },
+      'Transcreva exatamente o que foi falado neste áudio em português do Brasil. Retorne apenas a transcrição limpa, sem introduções ou comentários.'
+    ]);
+    const transcript = String(result?.response?.text?.() || '').trim();
+    if (!transcript) {
+      return res.status(422).json({ success: false, error: 'Não foi possível identificar fala neste áudio.' });
+    }
+
+    meta.transcript = transcript;
+    await prismaClient.chatMessage.update({
+      where: { id: msg.id },
+      data: { metadata: JSON.stringify(meta) }
+    });
+
+    res.json({ success: true, transcript });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Reagir com emoji a uma mensagem do chat (sincroniza com WhatsApp quando houver waMessageKey)
+app.post('/api/tenants/:slug/inbox/messages/:messageId/react', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const emoji = String(req.body?.emoji || '').trim();
+    const msg = await prismaClient.chatMessage.findFirst({
+      where: { id: req.params.messageId, tenantId: req.tenant.id }
+    });
+    if (!msg) {
+      return res.status(404).json({ success: false, error: 'Mensagem não encontrada.' });
+    }
+
+    let meta = {};
+    try {
+      meta = msg.metadata ? JSON.parse(msg.metadata) : {};
+    } catch {
+      meta = {};
+    }
+
+    const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    if (instanceName && meta.waMessageKey?.id) {
+      const evolutionClient = require('./modules/whatsapp/evolutionClient');
+      await evolutionClient.sendReaction(instanceName, meta.waMessageKey, emoji);
+    }
+
+    const prevReactions = Array.isArray(meta.reactions) ? meta.reactions : [];
+    const byName = req.user?.name || req.user?.email || 'Equipe';
+    const filtered = prevReactions.filter((r) => r.by !== byName);
+    if (emoji) {
+      filtered.push({ emoji, by: byName });
+    }
+    meta.reactions = filtered;
+
+    const updated = await prismaClient.chatMessage.update({
+      where: { id: msg.id },
+      data: { metadata: JSON.stringify(meta) }
+    });
+    realtimeBus.emitTenantEvent(req.tenant.id, 'inbox_updated', { customerPhone: msg.customerPhone });
+    res.json({ success: true, message: updated });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Enviar cartão de contato (vCard) pela Inbox
+app.post('/api/tenants/:slug/inbox/send-contact', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const { customerPhone, contactName, contactPhone, organization, attendantName } = req.body || {};
+    if (!customerPhone || !contactName || !contactPhone) {
+      return res.status(400).json({ success: false, error: 'Informe o cliente, nome e telefone do contato.' });
+    }
+    const chatSessionService = require('./modules/chat/chatSessionService');
+    const evolutionClient = require('./modules/whatsapp/evolutionClient');
+    const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    let waRes = null;
+    if (instanceName) {
+      waRes = await evolutionClient.sendContactCard(instanceName, customerPhone, {
+        fullName: String(contactName).trim(),
+        phoneNumber: String(contactPhone).trim(),
+        organization: organization ? String(organization).trim() : req.tenant.name
+      });
+    }
+
+    const cleanAttendant = String(attendantName || '').trim();
+    const firstName = cleanAttendant ? cleanAttendant.split(/\s+/)[0] : '';
+    const prefix = firstName ? `*${firstName}:*\n` : '';
+    const msg = await chatSessionService.appendMessage({
+      tenantId: req.tenant.id,
+      customerPhone,
+      role: 'human_agent',
+      content: `${prefix}[Contato] ${String(contactName).trim()} · ${String(contactPhone).trim()}`,
+      metadata: {
+        type: 'contact',
+        contactName: String(contactName).trim(),
+        contactPhone: String(contactPhone).trim(),
+        organization: organization || req.tenant.name,
+        attendantName: cleanAttendant || null,
+        firstName: firstName || null,
+        waMessageKey: waRes?.key || null
+      }
+    });
+
+    res.json({ success: true, message: msg });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Gerar e enviar chave PIX / QR Code pela Inbox
+app.post('/api/tenants/:slug/inbox/send-pix', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const { customerPhone, amount, code, attendantName } = req.body || {};
+    if (!customerPhone) {
+      return res.status(400).json({ success: false, error: 'Informe o telefone do cliente.' });
+    }
+    const tenant = await tenantService.getTenantBySlug(req.params.slug);
+    const pixData = await salesService.generateTenantPixQr(tenant, {
+      amount: amount !== undefined && amount !== '' ? Number(amount) : null,
+      code: code || ''
+    });
+    if (!pixData.configured) {
+      return res.status(400).json({
+        success: false,
+        error: 'Chave PIX não configurada. Configure em Configurações -> Empresa & Pagamentos.'
+      });
+    }
+
+    const chatSessionService = require('./modules/chat/chatSessionService');
+    const evolutionClient = require('./modules/whatsapp/evolutionClient');
+    const cleanAttendant = String(attendantName || '').trim();
+    const firstName = cleanAttendant ? cleanAttendant.split(/\s+/)[0] : '';
+    const prefix = firstName ? `*${firstName}:*\n` : '';
+    const amountLabel =
+      amount !== undefined && amount !== '' && Number(amount) > 0
+        ? ` no valor de *R$ ${Number(amount).toFixed(2).replace('.', ',')}*`
+        : '';
+    const textMsg =
+      amount !== undefined && amount !== '' && Number(amount) > 0
+        ? `${prefix}Segue os dados para pagamento via *PIX*${amountLabel}:\n\n*Chave PIX:* ${pixData.pixKey}\n\n*PIX Copia e Cola:*\n${pixData.brCode}`
+        : `${prefix}Segue nossa *Chave PIX*:\n\n${pixData.pixKey}`;
+
+    const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    let waRes = null;
+    if (instanceName) {
+      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, textMsg);
+    }
+
+    const msg = await chatSessionService.appendMessage({
+      tenantId: req.tenant.id,
+      customerPhone,
+      role: 'human_agent',
+      content: textMsg,
+      metadata: {
+        type: 'pix',
+        pixKey: pixData.pixKey,
+        brCode: pixData.brCode,
+        amount: amount ? Number(amount) : null,
+        attendantName: cleanAttendant || null,
+        firstName: firstName || null,
+        waMessageKey: waRes?.key || null
+      }
+    });
+
+    res.json({ success: true, message: msg, pix: pixData });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -1232,6 +1675,15 @@ app.delete('/api/tenants/:slug/equipment/:equipmentId', requireAuth, requireTena
 });
 
 // B4. Módulo Vendas / Orçamentos (sales)
+app.get('/api/tenants/:slug/sales/config', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const salesQuoteConfig = salesService.getSalesQuoteConfig(req.tenant);
+    res.json({ success: true, salesQuoteConfig });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get('/api/tenants/:slug/sales', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
   try {
     const data = await salesService.listSalesQuotes(req.tenant.id);
@@ -1244,7 +1696,12 @@ app.get('/api/tenants/:slug/sales', requireAuth, requireTenantAccess, requireMod
 
 app.post('/api/tenants/:slug/sales', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
   try {
-    const quote = await salesService.createOrUpdateSalesQuote(req.tenant.id, req.tenant, req.body || {});
+    const bodyPayload = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    // Operador QUOTE_ONLY só pode criar novos orçamentos (nunca editar/sobrescrever existentes)
+    if (req.memberRole === 'QUOTE_ONLY' && req.user?.role !== 'SUPER_ADMIN') {
+      delete bodyPayload.id;
+    }
+    const quote = await salesService.createOrUpdateSalesQuote(req.tenant.id, req.tenant, bodyPayload);
     res.json({ success: true, quote });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1855,7 +2312,7 @@ app.get('/uploads/:filename', async (req, res, next) => {
 app.get('/api/tenants/:slug/chat-media/:filename', requireAuth, requireTenantAccess, async (req, res, next) => {
   try {
     const filename = String(req.params.filename || '').trim();
-    if (!/^chat-(?:audio|doc)-[a-zA-Z0-9_-]+\.[a-z0-9]{2,5}$/.test(filename)) {
+    if (!/^chat-(?:audio|doc|media)-[a-zA-Z0-9_-]+\.[a-z0-9]{2,6}$/.test(filename)) {
       return res.status(400).json({ success: false, error: 'Arquivo de mídia inválido.' });
     }
 

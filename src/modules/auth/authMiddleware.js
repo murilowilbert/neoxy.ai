@@ -94,9 +94,64 @@ function requireModule(moduleName) {
   };
 }
 
+function isQuoteOnlyAllowedRoute(method, subPath) {
+  const m = String(method || '').toUpperCase();
+  const p = String(subPath || '/').replace(/\/+$/, '') || '/';
+  if (m === 'GET') {
+    if (
+      p === '/' ||
+      p === '/sales/config' ||
+      p === '/services' ||
+      p === '/equipment' ||
+      p === '/professionals' ||
+      p === '/clients' ||
+      p === '/contacts'
+    ) {
+      return true;
+    }
+    if (/^\/sales\/[^/]+\/pdf$/i.test(p)) return true;
+    return false;
+  }
+  if (m === 'POST') {
+    if (
+      p === '/sales' ||
+      p === '/sales/pix-qrcode' ||
+      p === '/sales/attachments/upload'
+    ) {
+      return true;
+    }
+    if (/^\/sales\/[^/]+\/send-whatsapp$/i.test(p)) return true;
+    return false;
+  }
+  return false;
+}
+
+function enforceQuoteOnlyGuard(req, res, next) {
+  if (!req.user || req.user.role === 'SUPER_ADMIN') return next();
+  if (req.memberRole !== 'QUOTE_ONLY') return next();
+  if (isQuoteOnlyAllowedRoute(req.method, req.path)) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    error: 'Seu acesso é restrito à criação de novos orçamentos.'
+  });
+}
+
+function requireTenantOwnerOrAdmin(req, res, next) {
+  if (req.user && req.user.role === 'SUPER_ADMIN') return next();
+  if (req.memberRole === 'OWNER') return next();
+  return res.status(403).json({
+    success: false,
+    error: 'Apenas o proprietário ou administrador pode gerenciar acessos da empresa.'
+  });
+}
+
 module.exports = {
   requireAuth,
   requireSuperAdmin,
   requireTenantAccess,
-  requireModule
+  requireModule,
+  enforceQuoteOnlyGuard,
+  requireTenantOwnerOrAdmin
 };

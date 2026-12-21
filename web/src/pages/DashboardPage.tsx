@@ -1955,14 +1955,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   }
 
-  async function handleSendInboxReply(customerPhone: string) {
+  async function handleSendInboxReply(customerPhone: string, attendantName?: string) {
     const text = (inboxReplyDrafts[customerPhone] || '').trim();
     if (!text) return;
     setSendingInboxPhone(customerPhone);
     try {
       await apiFetch(`/api/tenants/${selectedTenant.slug}/inbox/reply`, {
         method: 'POST',
-        body: JSON.stringify({ customerPhone, text })
+        body: JSON.stringify({ customerPhone, text, attendantName: attendantName || user?.name || '' })
       });
       setInboxReplyDrafts((prev) => ({ ...prev, [customerPhone]: '' }));
       await loadTenantData(selectedTenant.slug);
@@ -5702,6 +5702,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onToggleHandoff={handleToggleHandoff}
             onSendLocation={handleSendInboxLocation}
             onSendReview={handleSendInboxReview}
+            onRefreshInbox={() => selectedTenant && loadTenantData(selectedTenant.slug)}
+            onNotify={showToast}
+            userName={user?.name}
+            professionals={professionals}
+            clients={clients}
+            whatsappContacts={contacts}
             isLive={realtimeConnected}
           />
         )}

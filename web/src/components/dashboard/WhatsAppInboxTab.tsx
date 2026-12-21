@@ -1,26 +1,42 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
+  Camera,
+  CheckCheck,
   ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Download,
   FileText,
+  Image as ImageIcon,
   Loader2,
   MapPin,
+  MessageSquare,
   Mic,
+  MoreVertical,
+  Paperclip,
   Pause,
   PauseCircle,
   Play,
   PlayCircle,
+  QrCode,
   Search,
   Send,
+  ShieldAlert,
+  SmilePlus,
+  Square,
   ThumbsUp,
-  Minimize2,
-  Maximize2
+  User,
+  UserCheck,
+  X
 } from 'lucide-react';
-import { apiDownloadBlob, getToken } from '../../lib/api';
+import { apiDownloadBlob, apiFetch, getToken } from '../../lib/api';
+import { NumberField, parseDecimalNumber } from '../NumberField';
 import { QuickReplyItem } from './QuickRepliesAndRadarTab';
+import { ClientItem } from './ClientsTab';
+import { WhatsAppContactItem } from './WhatsAppContactsTab';
 
-interface WhatsAppInboxTabProps {
+export interface WhatsAppInboxTabProps {
   tenantSlug?: string;
   sessions: any[];
   quickReplies: QuickReplyItem[];
@@ -29,12 +45,30 @@ interface WhatsAppInboxTabProps {
   inboxReplyDrafts: Record<string, string>;
   onChangeDraft: (phone: string, text: string) => void;
   sendingInboxPhone: string | null;
-  onSendReply: (phone: string) => void;
+  onSendReply: (phone: string, attendantName?: string) => void;
   onToggleHandoff: (phone: string, pauseForHuman: boolean) => void;
   onSendLocation: (phone: string) => void;
   onSendReview: (phone: string) => void;
+  onRefreshInbox?: () => Promise<void> | void;
+  onNotify?: (msg: string) => void;
+  userName?: string;
+  professionals?: Array<{ id: string; name: string; active?: boolean }>;
+  clients?: ClientItem[];
+  whatsappContacts?: WhatsAppContactItem[];
   isLive?: boolean;
 }
+
+type FilterChipKey = 'ALL' | 'AI' | 'WAITING' | 'UNREAD' | 'DISABLED';
+
+const REACTION_EMOJIS = [
+  String.fromCodePoint(0x1f44d),
+  String.fromCodePoint(0x2764, 0xfe0f),
+  String.fromCodePoint(0x1f602),
+  String.fromCodePoint(0x1f62e),
+  String.fromCodePoint(0x1f622),
+  String.fromCodePoint(0x1f64f)
+];
+const WAVEFORM_BARS = [30, 55, 40, 75, 92, 48, 65, 88, 52, 36, 70, 95, 60, 42, 78, 50, 84, 62, 44, 32];
 
 function getInitials(name?: string | null, phone?: string) {
   const clean = String(name || '').trim();
@@ -48,43 +82,15 @@ function getInitials(name?: string | null, phone?: string) {
   return digits.slice(-2) || 'WA';
 }
 
-const InboxAvatar: React.FC<{
-  src?: string | null;
-  alt: string;
-  fallbackText: string;
-  sizeClass: string;
-  textClass: string;
-}> = ({ src, alt, fallbackText, sizeClass, textClass }) => {
-  const [imgError, setImgError] = useState(false);
+function formatPhoneDisplay(phone?: string | null): string {
+  const raw = String(phone || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('+')) return raw;
+  const digits = raw.replace(/\D/g, '');
+  return digits ? `+${digits}` : raw;
+}
 
-  useEffect(() => {
-    setImgError(false);
-  }, [src]);
-
-  return (
-    <div
-      className={`${sizeClass} rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center`}
-    >
-      {src && !imgError ? (
-        <img
-          src={src}
-          alt={alt}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <span className={`${textClass} font-bold text-[#008069] dark:text-[#25D366]`}>
-          {fallbackText}
-        </span>
-      )}
-    </div>
-  );
-};
-
-function formatWaTime(iso?: string) {
+function formatWaTime(iso?: string): string {
   if (!iso) return '';
   try {
     return new Date(iso).toLocaleTimeString('pt-BR', {
@@ -96,21 +102,112 @@ function formatWaTime(iso?: string) {
   }
 }
 
+function formatListDateOrTime(iso?: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const todayKey = now.toDateString();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === todayKey) {
+      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    if (d.toDateString() === yesterday.toDateString()) {
+      return 'Ontem';
+    }
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function formatDateDivider(iso?: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const months = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    ];
+    const dayMonth = `${d.getDate()} de ${months[d.getMonth()]}`;
+    if (d.toDateString() === now.toDateString()) return `Hoje, ${dayMonth}`;
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return `Ontem, ${dayMonth}`;
+    return `${dayMonth} de ${d.getFullYear()}`;
+  } catch {
+    return '';
+  }
+}
+
+function parseMetaSafe(raw: any): Record<string, any> {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(String(raw));
+  } catch {
+    return {};
+  }
+}
+
+function serializeComposerDomToWhatsApp(root: HTMLElement): string {
+  function walk(node: Node, bold: boolean, italic: boolean): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.textContent || '';
+      if (!txt) return '';
+      if (bold && italic && txt.trim()) return `*_${txt}_*`;
+      if (bold && txt.trim()) return `*${txt}*`;
+      if (italic && txt.trim()) return `_${txt}_`;
+      return txt;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'br') return '\n';
+
+    const styleWeight = el.style?.fontWeight;
+    const styleItalic = el.style?.fontStyle;
+    const isBold =
+      bold || tag === 'b' || tag === 'strong' || styleWeight === 'bold' || Number(styleWeight) >= 600;
+    const isItalic = italic || tag === 'i' || tag === 'em' || styleItalic === 'italic';
+
+    let inner = '';
+    el.childNodes.forEach((child) => {
+      inner += walk(child, isBold, isItalic);
+    });
+
+    if ((tag === 'div' || tag === 'p') && el.previousSibling) {
+      return `\n${inner}`;
+    }
+    return inner;
+  }
+
+  let out = '';
+  root.childNodes.forEach((child) => {
+    out += walk(child, false, false);
+  });
+  return out.replace(/\u00A0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function renderWhatsAppInline(text: string, depth = 0): React.ReactNode {
   const safe = String(text || '');
-  if (!safe || depth > 4) return safe;
+  if (!safe || depth > 5) return safe;
 
   const patterns: Array<{
-    type: 'bold' | 'italic' | 'strike' | 'code';
+    type: 'bold_italic' | 'bold' | 'italic' | 'strike' | 'code';
     regex: RegExp;
   }> = [
+    { type: 'bold_italic', regex: /\*_([^\n*_]+?)_\*/ },
+    { type: 'bold_italic', regex: /_\*([^\n*_]+?)\*_/ },
     { type: 'bold', regex: /(?<![\w*])\*(?!\s)([^\n*]+?)(?<!\s)\*(?!\w)/ },
     { type: 'italic', regex: /(?<![\w_])_(?!\s)([^\n_]+?)(?<!\s)_(?!\w)/ },
     { type: 'strike', regex: /(?<![\w~])~(?!\s)([^\n~]+?)(?<!\s)~(?!\w)/ },
     { type: 'code', regex: /`([^\n`]+)`/ }
   ];
 
-  let best: { type: 'bold' | 'italic' | 'strike' | 'code'; match: RegExpExecArray } | null = null;
+  let best: { type: 'bold_italic' | 'bold' | 'italic' | 'strike' | 'code'; match: RegExpExecArray } | null = null;
   for (const p of patterns) {
     const m = p.regex.exec(safe);
     if (m && (!best || m.index < best.match.index)) {
@@ -127,9 +224,15 @@ function renderWhatsAppInline(text: string, depth = 0): React.ReactNode {
   const after = safe.slice(idx + full.length);
 
   let node: React.ReactNode;
-  if (best.type === 'bold') {
+  if (best.type === 'bold_italic') {
     node = (
-      <strong key={`b-${depth}-${idx}`} className="font-semibold">
+      <strong key={`bi-${depth}-${idx}`} className="font-bold italic">
+        {renderWhatsAppInline(inner, depth + 1)}
+      </strong>
+    );
+  } else if (best.type === 'bold') {
+    node = (
+      <strong key={`b-${depth}-${idx}`} className="font-bold">
         {renderWhatsAppInline(inner, depth + 1)}
       </strong>
     );
@@ -176,10 +279,52 @@ function renderWhatsAppText(text: string) {
   ));
 }
 
+const InboxAvatar: React.FC<{
+  src?: string | null;
+  alt: string;
+  fallbackText: string;
+  sizeClass: string;
+  textClass: string;
+  statusColorClass?: string;
+}> = ({ src, alt, fallbackText, sizeClass, textClass, statusColorClass }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  return (
+    <div className={`relative shrink-0 ${sizeClass}`}>
+      <div className="w-full h-full rounded-full overflow-hidden border border-black/10 bg-[#00A884]/15 flex items-center justify-center">
+        {src && !imgError ? (
+          <img
+            src={src}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <span className={`${textClass} font-bold text-[#008069] dark:text-[#25D366]`}>
+            {fallbackText}
+          </span>
+        )}
+      </div>
+      {statusColorClass && (
+        <span
+          className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--nx-surface)] ${statusColorClass}`}
+        />
+      )}
+    </div>
+  );
+};
+
 interface ParsedAttachment {
   name: string;
   docId?: string;
-  kind?: string;
+  url?: string;
   direction?: 'sent' | 'received';
 }
 
@@ -187,37 +332,27 @@ function extractMessagePresentation(msg: any): {
   displayText: string;
   attachments: ParsedAttachment[];
   isAudio: boolean;
+  isImage: boolean;
+  isVideo: boolean;
+  meta: Record<string, any>;
 } {
   let text = String(msg?.content || '').trim();
   const attachments: ParsedAttachment[] = [];
+  const meta = parseMetaSafe(msg?.metadata);
 
-  let parsedMeta: any = null;
-  if (msg?.metadata) {
-    if (typeof msg.metadata === 'string') {
-      try {
-        parsedMeta = JSON.parse(msg.metadata);
-      } catch {
-        parsedMeta = null;
-      }
-    } else if (typeof msg.metadata === 'object') {
-      parsedMeta = msg.metadata;
-    }
-  }
-
-  if (Array.isArray(parsedMeta?.attachments)) {
-    for (const item of parsedMeta.attachments) {
+  if (Array.isArray(meta?.attachments)) {
+    for (const item of meta.attachments) {
       if (item?.name) {
         attachments.push({
           name: String(item.name).trim(),
           docId: item.docId ? String(item.docId) : undefined,
-          kind: item.kind ? String(item.kind) : undefined,
+          url: item.url ? String(item.url) : undefined,
           direction: 'sent'
         });
       }
     }
   }
 
-  // Remove texto bruto legado de "📎 Anexos enviados: ..."
   const sentFooterMatch = text.match(/(?:\r?\n){1,2}(?:📎\s*)?Anexos enviados:\s*(.+)$/i);
   if (sentFooterMatch) {
     if (attachments.length === 0) {
@@ -232,28 +367,46 @@ function extractMessagePresentation(msg: any): {
     text = text.slice(0, sentFooterMatch.index).trim();
   }
 
-  // Extrai placeholder de documento recebido "[Documento enviado: ...]" / "[Documento PDF enviado: ...]"
   const incomingDocMatch = text.match(/^\[Documento(?:\s+PDF)?\s+enviado:\s*([^\]]+)\]$/i);
   if (incomingDocMatch) {
     if (attachments.length === 0) {
       attachments.push({
         name: incomingDocMatch[1].trim() || 'Documento.pdf',
+        url: msg?.mediaUrl || undefined,
         direction: 'received'
       });
     }
     text = '';
   }
 
+  if (msg?.mediaType === 'document' && attachments.length === 0) {
+    attachments.push({
+      name: meta?.fileName || 'Documento.pdf',
+      url: msg?.mediaUrl || undefined,
+      direction: msg?.role === 'user' ? 'received' : 'sent'
+    });
+    if (/^\[.+\]$/.test(text)) text = '';
+  }
+
   const isAudioPlaceholder = /^\[Áudio(?:\s+de\s+voz)?\s+enviado[^\]]*\]$/i.test(text);
   const isAudio = msg?.mediaType === 'audio' || isAudioPlaceholder;
-  if (isAudioPlaceholder) {
+  if (isAudioPlaceholder || (isAudio && /^\[.+\]$/.test(text))) {
     text = '';
   }
 
-  return { displayText: text, attachments, isAudio };
-}
+  const isImage =
+    msg?.mediaType === 'image' ||
+    Boolean(msg?.mediaUrl && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(String(msg.mediaUrl)));
+  const isVideo =
+    msg?.mediaType === 'video' ||
+    Boolean(msg?.mediaUrl && /\.(mp4|mov|webm)(\?|$)/i.test(String(msg.mediaUrl)));
 
-const WAVEFORM_BARS = [30, 55, 40, 75, 92, 48, 65, 88, 52, 36, 70, 95, 60, 42, 78, 50, 84, 62, 44, 32];
+  if ((isImage || isVideo) && /^\[.+\]$/.test(text)) {
+    text = '';
+  }
+
+  return { displayText: text, attachments, isAudio, isImage, isVideo, meta };
+}
 
 function formatAudioSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -263,7 +416,92 @@ function formatAudioSeconds(sec: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-const ChatAudioBubble: React.FC<{ mediaUrl?: string | null }> = ({ mediaUrl }) => {
+const AuthenticatedChatMedia: React.FC<{
+  mediaUrl: string;
+  kind: 'image' | 'video';
+  alt?: string;
+  onZoom?: (resolvedUrl: string) => void;
+}> = ({ mediaUrl, kind, alt = 'Mídia', onZoom }) => {
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objUrl: string | null = null;
+    const needsAuth = mediaUrl.startsWith('/api/');
+
+    if (!needsAuth) {
+      setResolvedUrl(mediaUrl);
+      return;
+    }
+
+    const token = getToken();
+    fetch(mediaUrl, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Falha ao carregar mídia');
+        return res.blob();
+      })
+      .then((blob) => {
+        if (!active) return;
+        objUrl = URL.createObjectURL(blob);
+        setResolvedUrl(objUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [mediaUrl]);
+
+  if (failed) {
+    return (
+      <div className="px-3 py-2 rounded-lg bg-black/5 dark:bg-white/5 text-[11px] text-[var(--nx-muted)]">
+        Mídia indisponível
+      </div>
+    );
+  }
+
+  if (!resolvedUrl) {
+    return (
+      <div className="w-48 h-32 rounded-lg bg-black/5 dark:bg-white/5 flex items-center justify-center">
+        <Loader2 className="w-4 h-4 animate-spin text-[var(--nx-muted)]" />
+      </div>
+    );
+  }
+
+  if (kind === 'video') {
+    return (
+      <video
+        src={resolvedUrl}
+        controls
+        className="max-w-full max-h-64 rounded-lg border border-black/10 bg-black"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onZoom?.(resolvedUrl)}
+      className="block rounded-lg overflow-hidden border border-black/10 hover:opacity-95 transition-opacity"
+    >
+      <img src={resolvedUrl} alt={alt} className="max-w-[260px] max-h-64 object-cover block" />
+    </button>
+  );
+};
+
+const ChatAudioBubble: React.FC<{
+  mediaUrl?: string | null;
+  messageId?: string;
+  tenantSlug?: string;
+  initialTranscript?: string | null;
+  isIncoming: boolean;
+}> = ({ mediaUrl, messageId, tenantSlug, initialTranscript, isIncoming }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -272,13 +510,18 @@ const ChatAudioBubble: React.FC<{ mediaUrl?: string | null }> = ({ mediaUrl }) =
   const [duration, setDuration] = useState(0);
   const [rateIdx, setRateIdx] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<string | null>(initialTranscript || null);
+  const [transcribing, setTranscribing] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(Boolean(initialTranscript));
   const rates = [1, 1.5, 2];
 
   useEffect(() => {
+    if (initialTranscript) setTranscript(initialTranscript);
+  }, [initialTranscript]);
+
+  useEffect(() => {
     return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
+      if (audioRef.current) audioRef.current.pause();
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
@@ -297,9 +540,7 @@ const ChatAudioBubble: React.FC<{ mediaUrl?: string | null }> = ({ mediaUrl }) =
       const res = await fetch(mediaUrl, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
-      if (!res.ok) {
-        throw new Error('Áudio indisponível');
-      }
+      if (!res.ok) throw new Error('Áudio indisponível');
       const blob = await res.blob();
       const objUrl = URL.createObjectURL(blob);
       objectUrlRef.current = objUrl;
@@ -309,9 +550,7 @@ const ChatAudioBubble: React.FC<{ mediaUrl?: string | null }> = ({ mediaUrl }) =
       audio.onloadedmetadata = () => {
         if (Number.isFinite(audio.duration)) setDuration(audio.duration);
       };
-      audio.ontimeupdate = () => {
-        setCurrentTime(audio.currentTime || 0);
-      };
+      audio.ontimeupdate = () => setCurrentTime(audio.currentTime || 0);
       audio.onended = () => {
         setPlaying(false);
         setCurrentTime(0);
@@ -334,197 +573,160 @@ const ChatAudioBubble: React.FC<{ mediaUrl?: string | null }> = ({ mediaUrl }) =
       audio.pause();
       setPlaying(false);
     } else {
-      await audio.play().catch(() => setLoadError('Formato de áudio não suportado neste navegador.'));
+      await audio.play().catch(() => setLoadError('Formato não suportado neste navegador.'));
       setPlaying(true);
     }
   }
 
-  function handleCycleRate() {
-    const nextIdx = (rateIdx + 1) % rates.length;
-    setRateIdx(nextIdx);
-    if (audioRef.current) {
-      audioRef.current.playbackRate = rates[nextIdx];
+  async function handleTranscribe() {
+    if (transcript) {
+      setShowTranscript((v) => !v);
+      return;
     }
-  }
-
-  function handleSeek(ratio: number) {
-    if (!audioRef.current || !duration) return;
-    const target = Math.max(0, Math.min(duration, duration * ratio));
-    audioRef.current.currentTime = target;
-    setCurrentTime(target);
-  }
-
-  if (!mediaUrl) {
-    return (
-      <div className="flex items-center gap-2.5 py-1 min-w-[205px]">
-        <div className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center shrink-0">
-          <Mic className="w-4 h-4 text-[var(--nx-muted)]" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-[2px] h-4 opacity-45">
-            {WAVEFORM_BARS.map((h, idx) => (
-              <span
-                key={idx}
-                className="w-[3px] rounded-full bg-[var(--nx-muted)]"
-                style={{ height: `${Math.max(22, h * 0.85)}%` }}
-              />
-            ))}
-          </div>
-          <div className="text-[10.5px] text-[var(--nx-muted)]">
-            Mensagem de voz (histórico)
-          </div>
-        </div>
-      </div>
-    );
+    if (!tenantSlug || !messageId) return;
+    setTranscribing(true);
+    try {
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/inbox/messages/${messageId}/transcribe`, {
+        method: 'POST',
+        timeoutMs: 30000
+      });
+      if (res?.transcript) {
+        setTranscript(res.transcript);
+        setShowTranscript(true);
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Falha ao transcrever áudio.');
+    } finally {
+      setTranscribing(false);
+    }
   }
 
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div className="w-[228px] sm:w-[244px] py-1 space-y-1" data-testid="inbox-audio-player">
-      <div className="flex items-center gap-2.5">
+    <div className="space-y-1.5 min-w-[210px] sm:min-w-[240px]">
+      <div
+        className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border ${
+          isIncoming
+            ? 'bg-zinc-50 dark:bg-white/5 border-zinc-200 dark:border-white/10'
+            : 'bg-black/5 dark:bg-black/20 border-black/10'
+        }`}
+      >
         <button
           type="button"
           onClick={handleTogglePlay}
-          disabled={loadingAudio}
-          aria-label={playing ? 'Pausar áudio' : 'Reproduzir áudio'}
-          className="w-8 h-8 rounded-full bg-[#00A884] hover:bg-[#008F6F] text-white flex items-center justify-center shrink-0 transition-colors disabled:opacity-60"
+          disabled={!mediaUrl || loadingAudio}
+          className="w-8 h-8 rounded-full bg-[#0A0A0B] text-white dark:bg-[#D4FF00] dark:text-[#0A0A0B] flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity disabled:opacity-50"
+          aria-label={playing ? 'Pausar áudio' : 'Ouvir áudio'}
         >
           {loadingAudio ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : playing ? (
-            <Pause className="w-3.5 h-3.5 fill-current" />
+            <Pause className="w-3.5 h-3.5" />
           ) : (
-            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+            <Play className="w-3.5 h-3.5 ml-0.5" />
           )}
         </button>
 
-        <div className="flex-1 min-w-0 space-y-1">
-          <div
-            role="slider"
-            aria-label="Progresso do áudio"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(duration || 0)}
-            aria-valuenow={Math.round(currentTime)}
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0;
-              handleSeek(ratio);
-            }}
-            className="flex items-center gap-[3px] h-5 cursor-pointer select-none"
-          >
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-[2px] h-5">
             {WAVEFORM_BARS.map((h, idx) => {
-              const barRatio = (idx + 1) / WAVEFORM_BARS.length;
-              const filled = progress >= barRatio;
+              const filled = idx / WAVEFORM_BARS.length <= progress && progress > 0;
               return (
                 <span
                   key={idx}
-                  className={`flex-1 rounded-full transition-colors ${
-                    filled ? 'bg-[#00A884]' : 'bg-black/20 dark:bg-white/25'
-                  }`}
                   style={{ height: `${Math.max(22, h)}%` }}
+                  className={`flex-1 rounded-full transition-colors ${
+                    filled ? 'bg-[#00A884]' : 'bg-zinc-400/50 dark:bg-white/25'
+                  }`}
                 />
               );
             })}
           </div>
-
-          <div className="flex items-center justify-between text-[10px] nx-wa-meta tabular-data">
-            <span>
-              {playing || currentTime > 0
-                ? formatAudioSeconds(currentTime)
-                : duration > 0
-                ? formatAudioSeconds(duration)
-                : 'Áudio'}
-            </span>
+          <div className="flex items-center justify-between text-[10px] text-[var(--nx-muted)] mt-0.5">
+            <span>{playing || currentTime > 0 ? formatAudioSeconds(currentTime) : duration > 0 ? formatAudioSeconds(duration) : 'Áudio'}</span>
             <button
               type="button"
-              onClick={handleCycleRate}
-              className="px-1.5 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-[9.5px] font-bold hover:bg-black/15 dark:hover:bg-white/20"
-              title="Alterar velocidade de reprodução"
+              onClick={() => {
+                const next = (rateIdx + 1) % rates.length;
+                setRateIdx(next);
+                if (audioRef.current) audioRef.current.playbackRate = rates[next];
+              }}
+              className="font-bold hover:underline"
             >
               {rates[rateIdx]}x
             </button>
           </div>
         </div>
       </div>
-      {loadError && <div className="text-[10px] text-rose-600 dark:text-rose-400">{loadError}</div>}
+
+      {tenantSlug && messageId && mediaUrl && (
+        <button
+          type="button"
+          onClick={handleTranscribe}
+          disabled={transcribing}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-[#25D366] hover:underline"
+        >
+          {transcribing && <Loader2 className="w-3 h-3 animate-spin" />}
+          <span>{transcribing ? 'Transcrevendo...' : transcript ? (showTranscript ? 'Ocultar transcrição' : 'Ver transcrição') : 'Ver transcrição'}</span>
+        </button>
+      )}
+
+      {showTranscript && transcript && (
+        <div className="text-xs italic text-[var(--nx-text)] bg-black/5 dark:bg-white/5 rounded-lg px-2.5 py-1.5 border border-black/5">
+          “{transcript}”
+        </div>
+      )}
+
+      {loadError && <p className="text-[10px] text-rose-500">{loadError}</p>}
     </div>
   );
 };
 
-const ChatAttachmentCard: React.FC<{
+const AttachmentDownloadCard: React.FC<{
   attachment: ParsedAttachment;
   tenantSlug?: string;
 }> = ({ attachment, tenantSlug }) => {
   const [downloading, setDownloading] = useState(false);
-  const extMatch = attachment.name.match(/\.([a-zA-Z0-9]{2,5})$/);
-  const ext = (extMatch?.[1] || 'PDF').toUpperCase();
-  const canDownload = Boolean(
-    tenantSlug && attachment.docId && (attachment.kind === 'NF' || attachment.kind === 'BOLETO')
-  );
-
-  const badgeTone =
-    ext === 'PDF'
-      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25'
-      : ext === 'XML'
-      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25'
-      : 'bg-black/10 dark:bg-white/10 text-[var(--nx-text)] border-black/10 dark:border-white/15';
-
-  const subtitle =
-    attachment.kind === 'NF'
-      ? 'Nota Fiscal • Anexo enviado'
-      : attachment.kind === 'BOLETO'
-      ? 'Boleto bancário • Anexo enviado'
-      : attachment.direction === 'received'
-      ? `Documento ${ext} recebido`
-      : `Documento ${ext} enviado`;
 
   async function handleDownload() {
-    if (!canDownload || !tenantSlug || !attachment.docId) return;
+    if (downloading) return;
     setDownloading(true);
     try {
-      const kindRoute = attachment.kind === 'NF' ? 'nf' : 'boleto';
-      await apiDownloadBlob(
-        `/api/tenants/${tenantSlug}/documents/${attachment.docId}/download/${kindRoute}`,
-        {},
-        attachment.name
-      );
+      const targetUrl = attachment.url
+        ? attachment.url
+        : attachment.docId && tenantSlug
+        ? `/api/tenants/${tenantSlug}/documents/${attachment.docId}/download`
+        : null;
+      if (!targetUrl) return;
+      await apiDownloadBlob(targetUrl, { method: 'GET' }, attachment.name || 'documento.pdf');
+    } catch {
+      // silent
     } finally {
       setDownloading(false);
     }
   }
 
+  const canDownload = Boolean(attachment.url || (attachment.docId && tenantSlug));
+
   return (
-    <div
-      data-testid="inbox-attachment-card"
-      className="mt-2 rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.045] dark:bg-black/25 px-2.5 py-2 flex items-center gap-2.5"
-    >
-      <div
-        className={`w-8 h-8 rounded-lg border flex flex-col items-center justify-center shrink-0 ${badgeTone}`}
-      >
-        <FileText className="w-3.5 h-3.5" />
-        <span className="text-[7.5px] font-bold leading-none mt-0.5">{ext.slice(0, 4)}</span>
+    <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/5 dark:bg-white/10 border border-black/10 max-w-[260px]">
+      <div className="w-8 h-8 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+        <FileText className="w-4 h-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[11.5px] font-semibold text-[var(--nx-text)] truncate">
-          {attachment.name}
-        </div>
-        <div className="text-[10px] nx-wa-meta truncate">{subtitle}</div>
+        <p className="text-xs font-semibold truncate text-[var(--nx-text)]">{attachment.name}</p>
+        <p className="text-[10px] text-[var(--nx-muted)]">Documento</p>
       </div>
       {canDownload && (
         <button
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          title="Baixar documento"
-          aria-label={`Baixar ${attachment.name}`}
-          className="w-7 h-7 rounded-lg border border-black/10 dark:border-white/15 bg-[var(--nx-surface)]/80 hover:bg-[var(--nx-surface)] text-[var(--nx-text)] flex items-center justify-center shrink-0 transition-colors disabled:opacity-50"
+          title="Baixar arquivo"
+          className="w-7 h-7 rounded-lg bg-white dark:bg-black/30 border border-black/10 flex items-center justify-center text-[var(--nx-text)] hover:opacity-80 shrink-0"
         >
-          {downloading ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Download className="w-3.5 h-3.5" />
-          )}
+          {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
         </button>
       )}
     </div>
@@ -534,7 +736,6 @@ const ChatAttachmentCard: React.FC<{
 export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   tenantSlug,
   sessions,
-  quickReplies,
   highlightedPhone,
   onClearHighlight,
   inboxReplyDrafts,
@@ -544,580 +745,1520 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   onToggleHandoff,
   onSendLocation,
   onSendReview,
-  isLive = false
+  onRefreshInbox,
+  onNotify,
+  userName,
+  professionals = [],
+  clients = [],
+  whatsappContacts = []
 }) => {
   const [search, setSearch] = useState('');
-  // Todas as conversas iniciam minimizadas por padrão (somente sessões em `expandedIds` ficam abertas)
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [filterChip, setFilterChip] = useState<FilterChipKey>('ALL');
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
-  const messageFingerprint = useMemo(
-    () => sessions.map((s) => `${s.id}:${Array.isArray(s.messages) ? s.messages.length : 0}`).join('|'),
-    [sessions]
-  );
+  // Portalized floating menus (fixes clipping/stacking-context overlap)
+  const attendantBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [attendantPos, setAttendantPos] = useState<{ top: number; right: number } | null>(null);
+  const overflowBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [overflowPos, setOverflowPos] = useState<{ top: number; right: number } | null>(null);
+
+  const [rowMenuState, setRowMenuState] = useState<{ phone: string; top: number; right: number } | null>(null);
+  const chatMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [chatMenuPos, setChatMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const attachBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [attachMenuPos, setAttachMenuPos] = useState<{ bottom: number; left: number } | null>(null);
+  const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Pending file upload modal (with optional caption!)
+  const [pendingUpload, setPendingUpload] = useState<{
+    file: File;
+    previewUrl: string | null;
+    caption: string;
+  } | null>(null);
+
+  // Modals for Contact & PIX send
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [contactSearch, setContactSearch] = useState('');
+  const [contactNameInput, setContactNameInput] = useState('');
+  const [contactPhoneInput, setContactPhoneInput] = useState('');
+  const [pixModalOpen, setPixModalOpen] = useState(false);
+  const [pixAmountInput, setPixAmountInput] = useState('');
+  const [sendingAction, setSendingAction] = useState(false);
+
+  // Audio recording
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+
+  // File & WYSIWYG composer refs
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const [composerHasText, setComposerHasText] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Read tracking in localStorage
+  const readStorageKey = `neo_inbox_last_read_${tenantSlug || 'default'}`;
+  const [readMap, setReadMap] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem(readStorageKey);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Attendant list & localStorage persistence
+  const attendantOptions = useMemo(() => {
+    const names: string[] = [];
+    if (userName?.trim()) names.push(userName.trim());
+    for (const p of professionals) {
+      if (p?.name?.trim() && p.active !== false) names.push(p.name.trim());
+    }
+    const dedup = Array.from(new Set(names));
+    return dedup.length > 0 ? dedup : ['Equipe'];
+  }, [userName, professionals]);
+
+  const attendantStorageKey = `neo_attendant_name_${tenantSlug || 'default'}`;
+  const [attendantName, setAttendantName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(attendantStorageKey) || attendantOptions[0] || 'Equipe';
+    } catch {
+      return attendantOptions[0] || 'Equipe';
+    }
+  });
 
   useEffect(() => {
-    for (const s of sessions) {
-      if (!expandedIds[s.id]) continue;
-      const el = scrollRefs.current[s.id];
-      if (el) {
-        el.scrollTop = el.scrollHeight;
-      }
+    if (attendantOptions.length > 0 && !attendantOptions.includes(attendantName)) {
+      setAttendantName(attendantOptions[0]);
     }
-  }, [messageFingerprint, expandedIds]);
+  }, [attendantOptions]);
 
-  // Ao abrir via "Ver conversa" em Oportunidades, expande automaticamente aquela conversa
-  useEffect(() => {
-    if (!highlightedPhone) return;
-    const match = sessions.find((s) => s.customerPhone === highlightedPhone);
-    if (match) {
-      setExpandedIds((prev) => ({ ...prev, [match.id]: true }));
+  function handleSelectAttendant(name: string) {
+    setAttendantName(name);
+    setAttendantPos(null);
+    try {
+      localStorage.setItem(attendantStorageKey, name);
+    } catch {
+      // ignore
     }
-  }, [highlightedPhone, sessions]);
-
-  const sortedAndFiltered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return [...sessions]
-      .filter((s) => {
-        if (!q) return true;
-        return (
-          String(s.customerName || '').toLowerCase().includes(q) ||
-          String(s.pushName || '').toLowerCase().includes(q) ||
-          String(s.customerPhone || '').toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => {
-        if (highlightedPhone && a.customerPhone === highlightedPhone) return -1;
-        if (highlightedPhone && b.customerPhone === highlightedPhone) return 1;
-        const score = (x: any) =>
-          x.sentiment === 'URGENT' ? 2 : x.sentiment === 'FRUSTRATED' ? 1 : 0;
-        return score(b) - score(a);
-      });
-  }, [sessions, search, highlightedPhone]);
-
-  const expandedSessions = useMemo(
-    () => sortedAndFiltered.filter((s) => Boolean(expandedIds[s.id])),
-    [sortedAndFiltered, expandedIds]
-  );
-
-  const minimizedSessions = useMemo(
-    () => sortedAndFiltered.filter((s) => !expandedIds[s.id]),
-    [sortedAndFiltered, expandedIds]
-  );
-
-  const allCollapsed =
-    sortedAndFiltered.length > 0 && expandedSessions.length === 0;
-
-  function toggleOne(id: string) {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
-  function toggleAll() {
-    if (expandedSessions.length > 0) {
-      setExpandedIds({});
+  function markSessionRead(phone: string) {
+    const now = Date.now();
+    setReadMap((prev) => {
+      const next = { ...prev, [phone]: now };
+      try {
+        localStorage.setItem(readStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
+  // Enrich sessions
+  const enrichedSessions = useMemo(() => {
+    return (sessions || []).map((s) => {
+      const msgs = Array.isArray(s.messages) ? s.messages : [];
+      const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+      const isPaused = Boolean(s.pausedUntil && new Date(s.pausedUntil) > new Date());
+      const isAiDisabled = Boolean(s.aiBlocked);
+      const isWaiting =
+        !isAiDisabled &&
+        (isPaused || s.sentiment === 'URGENT' || s.sentiment === 'FRUSTRATED' || lastMsg?.role === 'user');
+      const lastReadTs = readMap[s.customerPhone] || 0;
+      const unreadCount = msgs.filter(
+        (m: any) => m.role === 'user' && new Date(m.createdAt).getTime() > lastReadTs
+      ).length;
+
+      let statusCategory: 'AI' | 'WAITING' | 'DISABLED' = 'AI';
+      if (isAiDisabled) statusCategory = 'DISABLED';
+      else if (isWaiting) statusCategory = 'WAITING';
+
+      const statusDotClass =
+        statusCategory === 'DISABLED'
+          ? 'bg-zinc-400'
+          : statusCategory === 'WAITING'
+          ? 'bg-rose-500'
+          : 'bg-[#22C55E]';
+
+      let lastMessagePreview = 'Sem mensagens ainda';
+      if (lastMsg) {
+        const pres = extractMessagePresentation(lastMsg);
+        const prefix =
+          lastMsg.role === 'user'
+            ? ''
+            : lastMsg.role === 'model'
+            ? 'IA: '
+            : pres.meta?.firstName
+            ? `${pres.meta.firstName}: `
+            : 'Equipe: ';
+        if (pres.isAudio) lastMessagePreview = `${prefix}Áudio`;
+        else if (pres.isImage) lastMessagePreview = `${prefix}Foto${pres.displayText ? ` · ${pres.displayText}` : ''}`;
+        else if (pres.isVideo) lastMessagePreview = `${prefix}Vídeo`;
+        else if (pres.attachments.length > 0) lastMessagePreview = `${prefix}${pres.attachments[0].name}`;
+        else lastMessagePreview = `${prefix}${pres.displayText.replace(/\*/g, '')}`;
+      }
+
+      return {
+        ...s,
+        msgs,
+        lastMsg,
+        isPaused,
+        isAiDisabled,
+        isWaiting,
+        unreadCount,
+        statusCategory,
+        statusDotClass,
+        lastMessagePreview
+      };
+    });
+  }, [sessions, readMap]);
+
+  const counts = useMemo(() => {
+    let ai = 0;
+    let waiting = 0;
+    let unread = 0;
+    let disabled = 0;
+    for (const s of enrichedSessions) {
+      if (s.statusCategory === 'AI') ai += 1;
+      if (s.statusCategory === 'WAITING') waiting += 1;
+      if (s.unreadCount > 0) unread += 1;
+      if (s.statusCategory === 'DISABLED') disabled += 1;
+    }
+    return { all: enrichedSessions.length, ai, waiting, unread, disabled };
+  }, [enrichedSessions]);
+
+  const filteredSessions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enrichedSessions.filter((s) => {
+      if (filterChip === 'AI' && s.statusCategory !== 'AI') return false;
+      if (filterChip === 'WAITING' && s.statusCategory !== 'WAITING') return false;
+      if (filterChip === 'UNREAD' && s.unreadCount === 0) return false;
+      if (filterChip === 'DISABLED' && s.statusCategory !== 'DISABLED') return false;
+      if (q) {
+        const hay = `${s.customerName || ''} ${s.pushName || ''} ${s.customerPhone || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [enrichedSessions, filterChip, search]);
+
+  useEffect(() => {
+    if (highlightedPhone) {
+      setSelectedPhone(highlightedPhone);
+      setMobileShowChat(true);
+      markSessionRead(highlightedPhone);
+      onClearHighlight();
       return;
     }
-    const map: Record<string, boolean> = {};
-    for (const s of sortedAndFiltered) {
-      map[s.id] = true;
+    if (!selectedPhone && filteredSessions.length > 0) {
+      setSelectedPhone(filteredSessions[0].customerPhone);
     }
-    setExpandedIds(map);
+  }, [highlightedPhone, filteredSessions]);
+
+  const activeSession = useMemo(
+    () => enrichedSessions.find((s) => s.customerPhone === selectedPhone) || null,
+    [enrichedSessions, selectedPhone]
+  );
+
+  // Sync composer contentEditable when switching conversations
+  useEffect(() => {
+    if (!composerRef.current || !activeSession) return;
+    const saved = inboxReplyDrafts[activeSession.customerPhone] || '';
+    if (!saved && composerRef.current.innerHTML) {
+      composerRef.current.innerHTML = '';
+      setComposerHasText(false);
+    } else if (saved && !composerRef.current.textContent) {
+      composerRef.current.textContent = saved;
+      setComposerHasText(Boolean(saved.trim()));
+    }
+  }, [activeSession?.customerPhone]);
+
+  useEffect(() => {
+    if (activeSession) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeSession?.customerPhone, activeSession?.msgs?.length]);
+
+  // Close popovers on outside click or scroll
+  useEffect(() => {
+    const close = () => {
+      setAttendantPos(null);
+      setOverflowPos(null);
+      setRowMenuState(null);
+      setChatMenuPos(null);
+      setAttachMenuPos(null);
+      setReactionTargetId(null);
+    };
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, []);
+
+  // Combined contacts list with avatars for "Enviar Contato" modal
+  const searchableContacts = useMemo(() => {
+    const map = new Map<string, { name: string; phone: string; avatarUrl?: string | null }>();
+    for (const w of whatsappContacts) {
+      const phone = String(w.phone || '').trim();
+      const name = String(w.name || w.pushName || phone).trim();
+      if (phone) map.set(phone, { name, phone, avatarUrl: w.avatarUrl });
+    }
+    for (const c of clients) {
+      const phone = String(c.phone || c.linkedContactPhone || '').trim();
+      const name = String(c.tradeName || phone).trim();
+      if (phone && !map.has(phone)) {
+        map.set(phone, { name, phone, avatarUrl: c.avatarUrl });
+      }
+    }
+    const list = Array.from(map.values());
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (i) => i.name.toLowerCase().includes(q) || i.phone.toLowerCase().includes(q)
+    );
+  }, [whatsappContacts, clients, contactSearch]);
+
+  async function handleToggleAiBlock(phone: string, nextBlocked: boolean) {
+    if (!tenantSlug) return;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/contacts/${encodeURIComponent(phone)}/ai-block`, {
+        method: 'PATCH',
+        body: JSON.stringify({ aiBlocked: nextBlocked })
+      });
+      await onRefreshInbox?.();
+      onNotify?.(nextBlocked ? 'IA desativada para este contato.' : 'IA reativada para este contato.');
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Erro ao atualizar bloqueio da IA.');
+    }
   }
 
+  function openUploadPreview(file: File | null) {
+    if (!file) return;
+    const isImg = file.type.startsWith('image/');
+    const previewUrl = isImg ? URL.createObjectURL(file) : null;
+    setPendingUpload({ file, previewUrl, caption: '' });
+  }
+
+  async function uploadMediaFile(file: File, caption = '') {
+    if (!tenantSlug || !activeSession) return;
+    setSendingAction(true);
+    try {
+      const reader = new FileReader();
+      const base64 = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Falha ao ler arquivo'));
+        reader.readAsDataURL(file);
+      });
+      await apiFetch(`/api/tenants/${tenantSlug}/inbox/send-media`, {
+        method: 'POST',
+        timeoutMs: 30000,
+        body: JSON.stringify({
+          customerPhone: activeSession.customerPhone,
+          fileBase64: base64,
+          mimeType: file.type || 'application/octet-stream',
+          fileName: file.name,
+          caption: caption.trim(),
+          attendantName
+        })
+      });
+      await onRefreshInbox?.();
+      onNotify?.(`Arquivo enviado: ${file.name}`);
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Erro ao enviar arquivo.');
+    } finally {
+      setSendingAction(false);
+    }
+  }
+
+  async function handleConfirmUpload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingUpload) return;
+    const { file, previewUrl, caption } = pendingUpload;
+    setPendingUpload(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    await uploadMediaFile(file, caption);
+  }
+
+  async function handleToggleRecording() {
+    if (!activeSession || !tenantSlug) return;
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 200) return;
+        const file = new File([blob], `audio-${Date.now()}.webm`, { type: blob.type });
+        await uploadMediaFile(file, '');
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      onNotify?.('Permissão de microfone negada ou indisponível neste navegador.');
+    }
+  }
+
+  async function handleReactMessage(messageId: string, emoji: string) {
+    if (!tenantSlug) return;
+    setReactionTargetId(null);
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/inbox/messages/${messageId}/react`, {
+        method: 'POST',
+        body: JSON.stringify({ emoji })
+      });
+      await onRefreshInbox?.();
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Erro ao reagir à mensagem.');
+    }
+  }
+
+  async function handleSendContactSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tenantSlug || !activeSession || !contactNameInput.trim() || !contactPhoneInput.trim()) return;
+    setSendingAction(true);
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/inbox/send-contact`, {
+        method: 'POST',
+        body: JSON.stringify({
+          customerPhone: activeSession.customerPhone,
+          contactName: contactNameInput.trim(),
+          contactPhone: contactPhoneInput.trim(),
+          attendantName
+        })
+      });
+      setContactModalOpen(false);
+      setContactNameInput('');
+      setContactPhoneInput('');
+      setContactSearch('');
+      await onRefreshInbox?.();
+      onNotify?.('Contato enviado na conversa!');
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Erro ao enviar contato.');
+    } finally {
+      setSendingAction(false);
+    }
+  }
+
+  async function handleSendPixSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tenantSlug || !activeSession) return;
+    setSendingAction(true);
+    try {
+      const parsed = parseDecimalNumber(pixAmountInput);
+      const amount = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+      await apiFetch(`/api/tenants/${tenantSlug}/inbox/send-pix`, {
+        method: 'POST',
+        body: JSON.stringify({
+          customerPhone: activeSession.customerPhone,
+          amount,
+          attendantName
+        })
+      });
+      setPixModalOpen(false);
+      setPixAmountInput('');
+      await onRefreshInbox?.();
+      onNotify?.('Chave PIX enviada na conversa!');
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Erro ao enviar PIX.');
+    } finally {
+      setSendingAction(false);
+    }
+  }
+
+  function handleSendComposerMessage() {
+    if (!activeSession || !composerRef.current) return;
+    const markdown = serializeComposerDomToWhatsApp(composerRef.current);
+    if (!markdown) return;
+    const phone = activeSession.customerPhone;
+    onChangeDraft(phone, markdown);
+    // Clear composer visually right away; DashboardPage uses inboxReplyDrafts or we can call reply directly
+    composerRef.current.innerHTML = '';
+    setComposerHasText(false);
+    // Ensure DashboardPage receives the markdown even before React state flushes:
+    void (async () => {
+      try {
+        await apiFetch(`/api/tenants/${tenantSlug}/inbox/reply`, {
+          method: 'POST',
+          body: JSON.stringify({ customerPhone: phone, text: markdown, attendantName })
+        });
+        onChangeDraft(phone, '');
+        await onRefreshInbox?.();
+      } catch (err: any) {
+        onNotify?.(err?.message || 'Erro ao enviar mensagem.');
+      }
+    })();
+  }
+
+  // Primary visible chips (no wrapping, no truncation)
+  const mainRowChips: Array<{ key: FilterChipKey; label: string; count: number; dotClass?: string }> = [
+    { key: 'ALL', label: 'Todas', count: counts.all },
+    { key: 'AI', label: 'IA Ativa', count: counts.ai, dotClass: 'bg-[#22C55E]' },
+    { key: 'WAITING', label: 'Aguardando', count: counts.waiting, dotClass: 'bg-rose-500' }
+  ];
+
+  // All filters inside `>` popover (including Não lidas & Desativado)
+  const allFilterChips: Array<{ key: FilterChipKey; label: string; count: number; dotClass?: string }> = [
+    ...mainRowChips,
+    { key: 'UNREAD', label: 'Não lidas', count: counts.unread, dotClass: 'bg-amber-400' },
+    { key: 'DISABLED', label: 'Desativado', count: counts.disabled, dotClass: 'bg-zinc-400' }
+  ];
+
+  const isOverflowFilterActive = filterChip === 'UNREAD' || filterChip === 'DISABLED';
+
   return (
-    <div className="space-y-4 animate-fade-up" data-testid="whatsapp-inbox-tab">
-      {/* Barra superior da Inbox */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-[var(--nx-text)]">
-              Conversas
-            </h2>
-            {isLive && (
-              <span
-                data-testid="inbox-live-badge"
-                className="inline-flex items-center gap-1.5 h-6 pl-[7px] pr-2.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10.5px] font-bold leading-none text-emerald-700 dark:text-emerald-300"
+    <div className="space-y-4">
+      {/* 1. CABEÇALHO SUPERIOR FULL-WIDTH */}
+      <div className="nx-spotlight-card px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5">
+          <MessageSquare className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
+          <h2 className="text-lg font-bold text-[var(--nx-text)]">Conversas</h2>
+        </div>
+
+        {/* Seletor "Atendendo como: [Nome]" (Dropdown via Portal p/ nunca ficar atrás dos cards) */}
+        <div onClick={(e) => e.stopPropagation()}>
+          <button
+            ref={attendantBtnRef}
+            type="button"
+            data-testid="inbox-attendant-selector"
+            onClick={() => {
+              if (attendantPos) {
+                setAttendantPos(null);
+                return;
+              }
+              const rect = attendantBtnRef.current?.getBoundingClientRect();
+              if (rect) {
+                setAttendantPos({
+                  top: rect.bottom + 6,
+                  right: Math.max(12, window.innerWidth - rect.right)
+                });
+              }
+            }}
+            className="inline-flex items-center gap-2 h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+          >
+            <User className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+            <span className="text-[var(--nx-muted)] hidden sm:inline">Atendendo como:</span>
+            <span className="font-bold">{attendantName}</span>
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+          </button>
+
+          {attendantPos &&
+            createPortal(
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{ top: attendantPos.top, right: attendantPos.right }}
+                className="fixed w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl py-1.5 z-[10050]"
               >
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                <span className="leading-none">Ao vivo</span>
-              </span>
+                <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                  Operador nesta sessão
+                </p>
+                {attendantOptions.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => handleSelectAttendant(name)}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-[var(--nx-surface-alt)] ${
+                      attendantName === name ? 'font-bold text-[var(--nx-text)]' : 'text-[var(--nx-muted)]'
+                    }`}
+                  >
+                    <span className="truncate">{name}</span>
+                    {attendantName === name && <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />}
+                  </button>
+                ))}
+              </div>,
+              document.body
+            )}
+        </div>
+      </div>
+
+      {/* 2. LAYOUT SPLIT-PANE DUAS COLUNAS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:h-[calc(100vh-220px)] lg:min-h-[560px] lg:max-h-[780px]">
+        {/* COLUNA ESQUERDA (~33%): CARD ÚNICO DE CONTATOS */}
+        <div
+          className={`lg:col-span-4 nx-spotlight-card flex flex-col overflow-hidden ${
+            mobileShowChat ? 'hidden lg:flex' : 'flex h-[72vh] lg:h-full'
+          }`}
+        >
+          {/* Busca + Chips em linha única */}
+          <div className="p-3.5 border-b border-[var(--nx-border)] space-y-2.5 shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar nome ou número..."
+                data-testid="inbox-search-input"
+                className="w-full h-9 pl-9 pr-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-border-strong)]"
+              />
+            </div>
+
+            {/* Chips em linha única + botão > (Popover via Portal) */}
+            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
+                {mainRowChips.map((chip) => {
+                  const active = filterChip === chip.key;
+                  return (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => setFilterChip(chip.key)}
+                      className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors border ${
+                        active
+                          ? 'bg-[#0A0A0B] text-white border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-alt)]'
+                      }`}
+                    >
+                      {chip.dotClass && <span className={`w-1.5 h-1.5 rounded-full ${chip.dotClass}`} />}
+                      <span>{chip.label}</span>
+                      <span className={`text-[10px] ${active ? 'opacity-80' : 'text-[var(--nx-muted)]'}`}>
+                        {chip.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                ref={overflowBtnRef}
+                type="button"
+                aria-label="Mais filtros"
+                data-testid="inbox-filter-overflow-btn"
+                onClick={() => {
+                  if (overflowPos) {
+                    setOverflowPos(null);
+                    return;
+                  }
+                  const rect = overflowBtnRef.current?.getBoundingClientRect();
+                  if (rect) {
+                    setOverflowPos({
+                      top: rect.bottom + 6,
+                      right: Math.max(12, window.innerWidth - rect.right)
+                    });
+                  }
+                }}
+                className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                  isOverflowFilterActive
+                    ? 'bg-[#0A0A0B] text-white border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                    : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
+                }`}
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
+              {overflowPos &&
+                createPortal(
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ top: overflowPos.top, right: overflowPos.right }}
+                    className="fixed w-52 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl py-1.5 z-[10050]"
+                  >
+                    {allFilterChips.map((chip) => (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        onClick={() => {
+                          setFilterChip(chip.key);
+                          setOverflowPos(null);
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-[var(--nx-surface-alt)] ${
+                          filterChip === chip.key ? 'font-bold text-[var(--nx-text)]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${chip.dotClass || 'bg-[var(--nx-text)]'}`} />
+                          {chip.label}
+                        </span>
+                        <span className="text-[11px]">{chip.count}</span>
+                      </button>
+                    ))}
+                  </div>,
+                  document.body
+                )}
+            </div>
+          </div>
+
+          {/* Lista de Contatos (divisórias finas) */}
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--nx-border)]">
+            {filteredSessions.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--nx-muted)]">
+                Nenhuma conversa encontrada para este filtro.
+              </div>
+            ) : (
+              filteredSessions.map((s) => {
+                const isSelected = activeSession?.customerPhone === s.customerPhone;
+                const displayName =
+                  s.customerName || s.pushName || formatPhoneDisplay(s.customerPhone);
+                return (
+                  <div
+                    key={s.customerPhone}
+                    onClick={() => {
+                      setSelectedPhone(s.customerPhone);
+                      setMobileShowChat(true);
+                      markSessionRead(s.customerPhone);
+                    }}
+                    className={`relative px-3.5 py-3 flex items-center gap-3 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-[var(--nx-surface-alt)]' : 'hover:bg-[var(--nx-bg)]'
+                    }`}
+                  >
+                    <InboxAvatar
+                      src={s.avatarUrl}
+                      alt={displayName}
+                      fallbackText={getInitials(displayName, s.customerPhone)}
+                      sizeClass="w-11 h-11"
+                      textClass="text-xs"
+                      statusColorClass={s.statusDotClass}
+                    />
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[var(--nx-text)] truncate">{displayName}</p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] text-[var(--nx-muted)]">
+                            {formatListDateOrTime(s.lastMsg?.createdAt || s.lastInteraction)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Opções da conversa"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (rowMenuState?.phone === s.customerPhone) {
+                                setRowMenuState(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setRowMenuState({
+                                phone: s.customerPhone,
+                                top: rect.bottom + 4,
+                                right: Math.max(12, window.innerWidth - rect.right)
+                              });
+                            }}
+                            className="w-5 h-5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[var(--nx-muted)]"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-[11px] text-[var(--nx-muted)] truncate">
+                          {s.lastMessagePreview}
+                        </p>
+                        {s.unreadCount > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#22C55E] text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                            {s.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {rowMenuState?.phone === s.customerPhone &&
+                      createPortal(
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ top: rowMenuState.top, right: rowMenuState.right }}
+                          className="fixed w-44 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl py-1 z-[10050]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onToggleHandoff(s.customerPhone, !s.isPaused);
+                              setRowMenuState(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2"
+                          >
+                            {s.isPaused ? <PlayCircle className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
+                            <span>{s.isPaused ? 'Reativar IA' : 'Assumir conversa'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleToggleAiBlock(s.customerPhone, !s.isAiDisabled);
+                              setRowMenuState(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>{s.isAiDisabled ? 'Habilitar IA' : 'Desativar IA'}</span>
+                          </button>
+                        </div>,
+                        document.body
+                      )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-          <div className="relative flex-1 sm:flex-none sm:w-56">
-            <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              inputMode="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar nome ou número..."
-              className="nx-search-input w-full"
-            />
-          </div>
+        {/* COLUNA DIREITA (~67%): CHAT ATIVO */}
+        <div
+          className={`lg:col-span-8 nx-spotlight-card flex flex-col overflow-hidden ${
+            mobileShowChat ? 'flex h-[76vh] lg:h-full' : 'hidden lg:flex'
+          }`}
+        >
+          {!activeSession ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
+              <MessageSquare className="w-10 h-10 text-[var(--nx-subtle)]" />
+              <p className="text-sm font-bold text-[var(--nx-text)]">Selecione uma conversa</p>
+              <p className="text-xs text-[var(--nx-muted)] max-w-xs">
+                Escolha um contato à esquerda para visualizar o histórico, ouvir áudios ou responder pelo WhatsApp.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Cabeçalho do Chat */}
+              <div className="px-4 py-3 border-b border-[var(--nx-border)] flex items-center justify-between gap-3 shrink-0 bg-[var(--nx-surface)]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowChat(false)}
+                    className="lg:hidden w-8 h-8 rounded-lg border border-[var(--nx-border)] flex items-center justify-center shrink-0"
+                    aria-label="Voltar para contatos"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
 
-          {sortedAndFiltered.length > 0 && (
-            <button
-              type="button"
-              onClick={toggleAll}
-              className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 pl-3 pr-3.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium leading-none text-[var(--nx-text)] transition-colors whitespace-nowrap shrink-0"
-            >
-              {allCollapsed ? (
-                <>
-                  <Maximize2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
-                  <span className="leading-none">Expandir todas</span>
-                </>
-              ) : (
-                <>
-                  <Minimize2 className="w-4 h-4 text-[var(--nx-primary)] shrink-0" />
-                  <span className="leading-none">Minimizar todas</span>
-                </>
-              )}
-            </button>
+                  <InboxAvatar
+                    src={activeSession.avatarUrl}
+                    alt={activeSession.customerName || activeSession.customerPhone}
+                    fallbackText={getInitials(activeSession.customerName || activeSession.pushName, activeSession.customerPhone)}
+                    sizeClass="w-10 h-10"
+                    textClass="text-xs"
+                    statusColorClass={activeSession.statusDotClass}
+                  />
+
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[var(--nx-text)] truncate">
+                      {activeSession.customerName || activeSession.pushName || formatPhoneDisplay(activeSession.customerPhone)}
+                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] text-[var(--nx-muted)]">
+                        {formatPhoneDisplay(activeSession.customerPhone)}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          activeSession.isAiDisabled
+                            ? 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300'
+                            : activeSession.isPaused
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {activeSession.isAiDisabled
+                          ? 'IA Desativada'
+                          : activeSession.isPaused
+                          ? 'Atendimento Humano'
+                          : 'IA Ativa'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    data-testid="inbox-handoff-btn"
+                    onClick={() => onToggleHandoff(activeSession.customerPhone, !activeSession.isPaused)}
+                    className="h-9 px-3.5 rounded-xl bg-[#0A0A0B] text-white dark:bg-[#D4FF00] dark:text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                  >
+                    {activeSession.isPaused ? (
+                      <>
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Reativar IA</span>
+                      </>
+                    ) : (
+                      <>
+                        <PauseCircle className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Assumir conversa</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div>
+                    <button
+                      ref={chatMenuBtnRef}
+                      type="button"
+                      onClick={() => {
+                        if (chatMenuPos) {
+                          setChatMenuPos(null);
+                          return;
+                        }
+                        const rect = chatMenuBtnRef.current?.getBoundingClientRect();
+                        if (rect) {
+                          setChatMenuPos({
+                            top: rect.bottom + 6,
+                            right: Math.max(12, window.innerWidth - rect.right)
+                          });
+                        }
+                      }}
+                      aria-label="Ações da conversa"
+                      className="w-9 h-9 rounded-xl border border-[var(--nx-border)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-text)]"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+
+                    {chatMenuPos &&
+                      createPortal(
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ top: chatMenuPos.top, right: chatMenuPos.right }}
+                          className="fixed w-52 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl py-1 z-[10050]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSendLocation(activeSession.customerPhone);
+                              setChatMenuPos(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>Enviar Localização</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSendReview(activeSession.customerPhone);
+                              setChatMenuPos(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2"
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5" />
+                            <span>Solicitar Avaliação</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleToggleAiBlock(activeSession.customerPhone, !activeSession.isAiDisabled);
+                              setChatMenuPos(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>{activeSession.isAiDisabled ? 'Habilitar IA' : 'Desativar IA'}</span>
+                          </button>
+                        </div>,
+                        document.body
+                      )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Área de Mensagens com textura de bolinhas padrão Login / Solicitar Projeto */}
+              <div className="relative flex-1 min-h-0 bg-[#F4F5F6] dark:bg-[#0D0E10]">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-[0.075] dark:opacity-[0.09]"
+                  style={{
+                    backgroundImage: 'radial-gradient(circle, currentColor 1px, transparent 1px)',
+                    backgroundSize: '24px 24px'
+                  }}
+                />
+                <div className="relative z-10 h-full overflow-y-auto px-4 py-4 space-y-2.5">
+                {activeSession.msgs.map((msg: any, idx: number) => {
+                  const prevMsg = idx > 0 ? activeSession.msgs[idx - 1] : null;
+                  const showDateDivider =
+                    !prevMsg ||
+                    new Date(prevMsg.createdAt).toDateString() !== new Date(msg.createdAt).toDateString();
+
+                  const isIncoming = msg.role === 'user';
+                  const pres = extractMessagePresentation(msg);
+                  const reactions: Array<{ emoji: string; by?: string }> = Array.isArray(pres.meta?.reactions)
+                    ? pres.meta.reactions
+                    : [];
+
+                  const showAiPrefix =
+                    msg.role === 'model' &&
+                    pres.displayText &&
+                    !/^\*?[A-Za-zÀ-ÿ]+:\*/.test(pres.displayText);
+
+                  return (
+                    <React.Fragment key={msg.id || idx}>
+                      {showDateDivider && (
+                        <div className="flex justify-center py-1">
+                          <span className="px-3 py-1 rounded-full bg-white/90 dark:bg-white/10 border border-black/5 text-[11px] font-medium text-[var(--nx-muted)] shadow-2xs">
+                            {formatDateDivider(msg.createdAt)}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className={`flex flex-col ${isIncoming ? 'items-start' : 'items-end'} group`}>
+                        <div className="relative max-w-[85%] sm:max-w-[74%]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReactionTargetId((prev) => (prev === msg.id ? null : msg.id));
+                            }}
+                            aria-label="Reagir à mensagem"
+                            className={`opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 ${
+                              isIncoming ? '-right-7' : '-left-7'
+                            } w-6 h-6 rounded-full bg-white dark:bg-zinc-800 border border-black/10 shadow-xs flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)]`}
+                          >
+                            <SmilePlus className="w-3.5 h-3.5" />
+                          </button>
+
+                          {reactionTargetId === msg.id && msg.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className={`absolute -top-9 ${
+                                isIncoming ? 'left-0' : 'right-0'
+                              } flex items-center gap-1 px-2 py-1 rounded-full bg-white dark:bg-zinc-900 border border-[var(--nx-border-strong)] shadow-lg z-30`}
+                            >
+                              {REACTION_EMOJIS.map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => handleReactMessage(msg.id, em)}
+                                  className="w-6 h-6 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-sm flex items-center justify-center transition-transform hover:scale-125"
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div
+                            className={`px-3.5 py-2.5 rounded-2xl space-y-2 ${
+                              isIncoming
+                                ? 'nx-chat-bubble text-[var(--nx-text)] rounded-tl-xs'
+                                : 'nx-chat-bubble nx-chat-bubble--out text-[#111B21] dark:text-white rounded-tr-xs'
+                            }`}
+                          >
+                            {pres.isImage && msg.mediaUrl && (
+                              <AuthenticatedChatMedia
+                                mediaUrl={msg.mediaUrl}
+                                kind="image"
+                                onZoom={(url) => setLightboxUrl(url)}
+                              />
+                            )}
+
+                            {pres.isVideo && msg.mediaUrl && (
+                              <AuthenticatedChatMedia mediaUrl={msg.mediaUrl} kind="video" />
+                            )}
+
+                            {pres.isAudio && (
+                              <ChatAudioBubble
+                                mediaUrl={msg.mediaUrl}
+                                messageId={msg.id}
+                                tenantSlug={tenantSlug}
+                                initialTranscript={pres.meta?.transcript}
+                                isIncoming={isIncoming}
+                              />
+                            )}
+
+                            {pres.attachments.map((att, aIdx) => (
+                              <AttachmentDownloadCard
+                                key={`${att.name}-${aIdx}`}
+                                attachment={att}
+                                tenantSlug={tenantSlug}
+                              />
+                            ))}
+
+                            {pres.displayText && (
+                              <div className="text-[13px] leading-relaxed break-words">
+                                {showAiPrefix && <strong className="font-bold mr-1">IA:</strong>}
+                                {renderWhatsAppText(pres.displayText)}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-1 text-[10px] opacity-65 select-none">
+                              <span>{formatWaTime(msg.createdAt)}</span>
+                              {!isIncoming && <CheckCheck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300" />}
+                            </div>
+                          </div>
+
+                          {reactions.length > 0 && (
+                            <div
+                              className={`flex items-center gap-1 mt-0.5 ${
+                                isIncoming ? 'justify-start pl-2' : 'justify-end pr-2'
+                              }`}
+                            >
+                              {reactions.map((r, rIdx) => (
+                                <span
+                                  key={`${r.emoji}-${rIdx}`}
+                                  title={r.by || ''}
+                                  className="px-1.5 py-0.5 rounded-full bg-white dark:bg-zinc-800 border border-black/10 text-xs shadow-2xs"
+                                >
+                                  {r.emoji}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </React.Fragment>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Barra de Envio (Rodapé limpo com editor visual WYSIWYG — Ctrl+B / Ctrl+I) */}
+              <div className="border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 shrink-0">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSendComposerMessage();
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  {/* Botão Clipe (Menu via Portal) */}
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <button
+                      ref={attachBtnRef}
+                      type="button"
+                      data-testid="inbox-attach-btn"
+                      onClick={() => {
+                        if (attachMenuPos) {
+                          setAttachMenuPos(null);
+                          return;
+                        }
+                        const rect = attachBtnRef.current?.getBoundingClientRect();
+                        if (rect) {
+                          setAttachMenuPos({
+                            bottom: window.innerHeight - rect.top + 8,
+                            left: Math.max(12, rect.left)
+                          });
+                        }
+                      }}
+                      aria-label="Anexar"
+                      className="w-10 h-10 rounded-xl border border-[var(--nx-border)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] shrink-0 transition-colors"
+                    >
+                      <Paperclip className="w-4 h-4" />
+                    </button>
+
+                    {attachMenuPos &&
+                      createPortal(
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ bottom: attachMenuPos.bottom, left: attachMenuPos.left }}
+                          className="fixed w-52 rounded-2xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl py-1.5 z-[10050]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuPos(null);
+                              docInputRef.current?.click();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5"
+                          >
+                            <FileText className="w-4 h-4 text-violet-500" />
+                            <span>Documento</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuPos(null);
+                              mediaInputRef.current?.click();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5"
+                          >
+                            <ImageIcon className="w-4 h-4 text-sky-500" />
+                            <span>Fotos e vídeos</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuPos(null);
+                              cameraInputRef.current?.click();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5"
+                          >
+                            <Camera className="w-4 h-4 text-rose-500" />
+                            <span>Câmera</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuPos(null);
+                              setContactModalOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5"
+                          >
+                            <UserCheck className="w-4 h-4 text-blue-500" />
+                            <span>Contato</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuPos(null);
+                              setPixModalOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5"
+                          >
+                            <QrCode className="w-4 h-4 text-emerald-500" />
+                            <span>PIX</span>
+                          </button>
+                        </div>,
+                        document.body
+                      )}
+                  </div>
+
+                  {/* Hidden file inputs -> abrem modal com legenda opcional */}
+                  <input
+                    ref={docInputRef}
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      openUploadPreview(f);
+                    }}
+                  />
+                  <input
+                    ref={mediaInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      openUploadPreview(f);
+                    }}
+                  />
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      openUploadPreview(f);
+                    }}
+                  />
+
+                  {/* Editor WYSIWYG (Negrito/Itálico visual real via Ctrl+B / Ctrl+I) */}
+                  <div className="relative flex-1 min-w-0">
+                    {!composerHasText && (
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--nx-subtle)] truncate max-w-[calc(100%-24px)]">
+                        {`Digite uma mensagem como ${attendantName.split(/\s+/)[0]}...`}
+                      </span>
+                    )}
+                    <div
+                      ref={composerRef}
+                      contentEditable
+                      role="textbox"
+                      aria-multiline="true"
+                      data-testid="inbox-composer-input"
+                      onInput={(e) => {
+                        const txt = (e.currentTarget.textContent || '').trim();
+                        setComposerHasText(Boolean(txt));
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                          e.preventDefault();
+                          document.execCommand('bold');
+                        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+                          e.preventDefault();
+                          document.execCommand('italic');
+                        } else if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendComposerMessage();
+                        }
+                      }}
+                      className="w-full min-h-[40px] max-h-28 overflow-y-auto px-3.5 py-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-border-strong)] leading-relaxed"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleRecording}
+                    aria-label={recording ? 'Parar gravação' : 'Gravar áudio'}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                      recording
+                        ? 'bg-rose-500 border-rose-500 text-white animate-pulse'
+                        : 'border-[var(--nx-border)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      sendingAction ||
+                      sendingInboxPhone === activeSession.customerPhone ||
+                      !composerHasText
+                    }
+                    data-testid="inbox-send-btn"
+                    aria-label="Enviar mensagem"
+                    className="w-10 h-10 rounded-xl bg-[#0A0A0B] text-white dark:bg-[#D4FF00] dark:text-[#0A0A0B] flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-40 transition-opacity"
+                  >
+                    {sendingAction || sendingInboxPhone === activeSession.customerPhone ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                  </button>
+                </form>
+              </div>
+            </>
           )}
         </div>
       </div>
 
-      {highlightedPhone && (
-        <div className="px-4 py-2.5 rounded-lg bg-[var(--nx-primary-soft)] border border-[var(--nx-primary)]/40 flex items-center justify-between gap-3 text-xs">
-          <span className="text-[var(--nx-text)]">
-            Exibindo conversa destacada de{' '}
-            <strong className="tabular-data">+{highlightedPhone}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={onClearHighlight}
-            className="text-[var(--nx-primary)] font-semibold hover:underline"
+      {/* Lightbox de Imagem */}
+      {lightboxUrl &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10060] bg-black/85 flex items-center justify-center p-4"
+            onClick={() => setLightboxUrl(null)}
           >
-            Limpar destaque
-          </button>
-        </div>
-      )}
-
-      {sortedAndFiltered.length === 0 ? (
-        <div className="bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-xl p-10 text-center text-xs text-[var(--nx-subtle)]">
-          Nenhuma conversa encontrada. Use o simulador na aba Resumo ou aguarde mensagens no WhatsApp.
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {/* CONVERSAS ABERTAS EM FORMATO VERTICAL DE CELULAR */}
-          {expandedSessions.length > 0 && (
-            <div
-              className="flex flex-wrap gap-5 items-start"
-              data-testid="inbox-phone-grid"
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25"
             >
-              {expandedSessions.map((session) => {
-                const isPaused = session.state === 'HUMAN_HANDOFF';
-                const isSentimentRed =
-                  session.sentiment === 'URGENT' || session.sentiment === 'FRUSTRATED';
-                const isHighlighted = Boolean(
-                  highlightedPhone && session.customerPhone === highlightedPhone
-                );
-                const displayName =
-                  session.customerName || session.pushName || `Cliente +${session.customerPhone}`;
-                const msgs: any[] = Array.isArray(session.messages) ? session.messages : [];
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="Visualização"
+              className="max-w-full max-h-[88vh] rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          document.body
+        )}
 
-                return (
-                  <div
-                    key={session.id}
-                    data-testid="inbox-phone-card"
-                    className={`w-full sm:w-[375px] max-w-full rounded-[28px] border-2 overflow-hidden flex flex-col bg-[var(--nx-surface)] transition-shadow ${
-                      isSentimentRed
-                        ? 'border-[var(--nx-error)] ring-2 ring-[var(--nx-error)]/25 shadow-lg'
-                        : isHighlighted
-                        ? 'border-[var(--nx-primary)] ring-2 ring-[var(--nx-primary-ring)] shadow-lg'
-                        : 'border-[var(--nx-border-strong)] shadow-md'
-                    }`}
-                  >
-                    {/* Top Notch + Cabeçalho estilo Celular WhatsApp */}
-                    <div className="nx-wa-header px-3.5 pt-2.5 pb-2.5 border-b border-black/10 dark:border-white/10 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleOne(session.id)}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                          title="Minimizar conversa"
-                        >
-                          <div className="relative w-9 h-9 shrink-0">
-                            <InboxAvatar
-                              src={session.avatarUrl}
-                              alt={displayName}
-                              fallbackText={getInitials(displayName, session.customerPhone)}
-                              sizeClass="w-full h-full"
-                              textClass="text-[11px]"
-                            />
-                            <span
-                              className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
-                                isSentimentRed
-                                  ? 'bg-red-500'
-                                  : isPaused
-                                  ? 'bg-amber-500'
-                                  : 'bg-[#25D366]'
-                              }`}
-                            />
-                          </div>
+      {/* Modal Preview + Legenda Opcional ao enviar Foto, Vídeo ou Documento */}
+      {pendingUpload &&
+        createPortal(
+          <div className="fixed inset-0 z-[10050] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <form
+              onSubmit={handleConfirmUpload}
+              className="w-full max-w-md rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[var(--nx-text)]">Enviar Anexo</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingUpload.previewUrl) URL.revokeObjectURL(pendingUpload.previewUrl);
+                    setPendingUpload(null);
+                  }}
+                >
+                  <X className="w-4 h-4 text-[var(--nx-muted)]" />
+                </button>
+              </div>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[13px] font-bold text-[var(--nx-text)] truncate">
-                                {displayName}
-                              </span>
-                              {isSentimentRed && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded bg-[var(--nx-error)] text-white text-[9px] font-bold shrink-0"
-                                  title={session.sentimentReason || undefined}
-                                >
-                                  {session.sentiment === 'URGENT' ? 'Urgente' : 'Alerta'}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--nx-muted)] tabular-data truncate">
-                              <span>+{session.customerPhone}</span>
-                              <span>·</span>
-                              <span
-                                className={
-                                  isPaused
-                                    ? 'text-amber-600 dark:text-amber-300 font-semibold'
-                                    : 'text-[#008069] dark:text-[#25D366] font-semibold'
-                                }
-                              >
-                                {isPaused ? 'Humano' : 'IA Ativa'}
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleOne(session.id)}
-                          className="w-8 h-8 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] flex items-center justify-center shrink-0 transition-colors"
-                          title="Minimizar conversa"
-                        >
-                          <ChevronUp className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      {/* Ações compactas do aparelho */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSendLocation(session.customerPhone)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-[11px] font-medium text-[var(--nx-text)] transition-colors"
-                          title="Enviar Pin de Localização"
-                        >
-                          <MapPin className="w-3 h-3 text-[#008069] dark:text-[#25D366]" />
-                          Pin
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSendReview(session.customerPhone)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[#00A884] text-[11px] font-medium text-[var(--nx-text)] transition-colors"
-                          title="Enviar link de avaliação"
-                        >
-                          <ThumbsUp className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                          Avaliar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onToggleHandoff(session.customerPhone, !isPaused)}
-                          className={`ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                            isPaused
-                              ? 'bg-[#00A884] hover:bg-[#008F6F] text-white'
-                              : 'bg-[var(--nx-primary)] hover:bg-[var(--nx-primary-hover)] text-[var(--nx-primary-fg)]'
-                          }`}
-                        >
-                          {isPaused ? (
-                            <>
-                              <PlayCircle className="w-3 h-3" />
-                              Devolver IA
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="w-3 h-3" />
-                              Assumir
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Área Vertical de Mensagens (proporção de celular) */}
-                    <div
-                      ref={(el) => {
-                        scrollRefs.current[session.id] = el;
-                      }}
-                      className="nx-wa-canvas px-3 py-3 space-y-2 h-[400px] overflow-y-auto"
-                    >
-                      {msgs.length === 0 ? (
-                        <div className="text-center text-xs nx-wa-meta py-10">
-                          Nenhuma mensagem nesta conversa ainda.
-                        </div>
-                      ) : (
-                        msgs.map((m: any) => {
-                          const isUser = m.role === 'user';
-                          const isHuman = m.role === 'human_agent';
-                          const bubbleClass = isUser
-                            ? 'nx-wa-bubble-in mr-auto'
-                            : isHuman
-                            ? 'nx-wa-bubble-human ml-auto'
-                            : 'nx-wa-bubble-out ml-auto';
-                          const presentation = extractMessagePresentation(m);
-
-                          return (
-                            <div
-                              key={m.id}
-                              className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}
-                            >
-                              <div className={`${bubbleClass} px-3 py-1.5 max-w-[86%] text-[12.5px] leading-snug`}>
-                                <div className="flex items-center justify-between gap-2 mb-0.5">
-                                  <span
-                                    className={`text-[10px] font-bold ${
-                                      isUser
-                                        ? 'text-[#008069] dark:text-[#25D366]'
-                                        : isHuman
-                                        ? 'text-[#075E54] dark:text-[#53BDEB]'
-                                        : 'text-[#075E54] dark:text-[#A7F3D0]'
-                                    }`}
-                                  >
-                                    {isUser
-                                      ? displayName
-                                      : isHuman
-                                      ? 'Você (Atendente)'
-                                      : 'IA NEO'}
-                                  </span>
-                                </div>
-
-                                {presentation.isAudio && (
-                                  <ChatAudioBubble mediaUrl={m.mediaUrl} />
-                                )}
-
-                                {presentation.displayText && (
-                                  <div className="whitespace-pre-wrap break-words">
-                                    {renderWhatsAppText(presentation.displayText)}
-                                  </div>
-                                )}
-
-                                {presentation.attachments.length > 0 && (
-                                  <div className="space-y-1.5">
-                                    {presentation.attachments.map((att, attIdx) => (
-                                      <ChatAttachmentCard
-                                        key={`${m.id}-att-${attIdx}`}
-                                        attachment={att}
-                                        tenantSlug={tenantSlug}
-                                      />
-                                    ))}
-                                  </div>
-                                )}
-
-                                <div className="mt-1 flex items-center justify-end gap-1 text-[9.5px] nx-wa-meta tabular-data">
-                                  <span>{formatWaTime(m.createdAt)}</span>
-                                  {!isUser && (
-                                    <span
-                                      className="font-bold text-[#53BDEB] tracking-tighter"
-                                      aria-label="Entregue"
-                                    >
-                                      ✓✓
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Composer compacto do celular */}
-                    <div className="nx-wa-composer px-3 py-2.5 space-y-2 border-t border-black/10 dark:border-white/10">
-                      {quickReplies.length > 0 && (
-                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
-                          {quickReplies.slice(0, 6).map((qr) => (
-                            <button
-                              key={qr.id}
-                              type="button"
-                              onClick={() => onChangeDraft(session.customerPhone, qr.content)}
-                              className="px-2 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[#00A884] tabular-data text-[10px] text-[var(--nx-text)] shrink-0 transition-colors"
-                              title={qr.title}
-                            >
-                              {qr.shortcut}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={inboxReplyDrafts[session.customerPhone] || ''}
-                          onChange={(e) => onChangeDraft(session.customerPhone, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              onSendReply(session.customerPhone);
-                            }
-                          }}
-                          placeholder="Mensagem..."
-                          className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[#00A884]"
-                        />
-                        <button
-                          type="button"
-                          disabled={sendingInboxPhone === session.customerPhone}
-                          onClick={() => onSendReply(session.customerPhone)}
-                          aria-label="Enviar mensagem"
-                          className="w-9 h-9 rounded-full bg-[#00A884] hover:bg-[#008F6F] text-white flex items-center justify-center shrink-0 transition-colors disabled:opacity-60"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
+              {pendingUpload.previewUrl ? (
+                <div className="rounded-xl overflow-hidden border border-[var(--nx-border)] bg-black/5 flex items-center justify-center max-h-60">
+                  <img
+                    src={pendingUpload.previewUrl}
+                    alt={pendingUpload.file.name}
+                    className="max-h-60 w-auto object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                  <div className="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold truncate text-[var(--nx-text)]">{pendingUpload.file.name}</p>
+                    <p className="text-[11px] text-[var(--nx-muted)]">
+                      {(pendingUpload.file.size / 1024).toFixed(0)} KB
+                    </p>
+                  </div>
+                </div>
+              )}
 
-          {/* CONVERSAS MINIMIZADAS (LISTA COMPACTA) */}
-          {minimizedSessions.length > 0 && (
-            <div className="space-y-2.5" data-testid="inbox-minimized-list">
-              {minimizedSessions.map((session) => {
-                const isPaused = session.state === 'HUMAN_HANDOFF';
-                const isSentimentRed =
-                  session.sentiment === 'URGENT' || session.sentiment === 'FRUSTRATED';
-                const isHighlighted = Boolean(
-                  highlightedPhone && session.customerPhone === highlightedPhone
-                );
-                const displayName =
-                  session.customerName || session.pushName || `Cliente +${session.customerPhone}`;
-                const msgs: any[] = Array.isArray(session.messages) ? session.messages : [];
-                const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+              <div className="nx-field">
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder=" "
+                  value={pendingUpload.caption}
+                  onChange={(e) =>
+                    setPendingUpload((prev) => (prev ? { ...prev, caption: e.target.value } : null))
+                  }
+                />
+                <label>Legenda (opcional)</label>
+              </div>
 
-                return (
-                  <div
-                    key={session.id}
-                    data-testid="inbox-minimized-row"
-                    className={`rounded-xl border overflow-hidden transition-shadow ${
-                      isSentimentRed
-                        ? 'border-[var(--nx-error)] ring-1 ring-[var(--nx-error)]/25'
-                        : isHighlighted
-                        ? 'border-[var(--nx-primary)] ring-1 ring-[var(--nx-primary-ring)]'
-                        : 'border-[var(--nx-border-strong)] shadow-sm'
-                    }`}
-                  >
-                    <div className="nx-wa-header px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingUpload.previewUrl) URL.revokeObjectURL(pendingUpload.previewUrl);
+                    setPendingUpload(null);
+                  }}
+                  className="h-9 px-3.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button type="submit" disabled={sendingAction} className="nx-btn-primary h-9 px-4 text-xs">
+                  {sendingAction ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>Enviar</span>
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Enviar Contato (Padrão WhatsApp com Fotos + Caixas NEO) */}
+      {contactModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10050] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSendContactSubmit}
+              className="w-full max-w-md rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[var(--nx-text)]">Enviar Contato</h3>
+                <button type="button" onClick={() => setContactModalOpen(false)}>
+                  <X className="w-4 h-4 text-[var(--nx-muted)]" />
+                </button>
+              </div>
+
+              {/* Busca com fotos estilo WhatsApp */}
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={contactSearch}
+                    onChange={(e) => setContactSearch(e.target.value)}
+                    placeholder="Pesquisar contato ou cliente..."
+                    className="w-full h-9 pl-9 pr-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-border-strong)]"
+                  />
+                </div>
+
+                {searchableContacts.length > 0 && (
+                  <div className="max-h-44 overflow-y-auto border border-[var(--nx-border)] rounded-xl divide-y divide-[var(--nx-border)] bg-[var(--nx-bg)]">
+                    {searchableContacts.slice(0, 20).map((item, i) => (
                       <button
+                        key={`${item.phone}-${i}`}
                         type="button"
-                        onClick={() => toggleOne(session.id)}
-                        className="flex items-center gap-3 min-w-0 flex-1 text-left group"
-                        title="Abrir conversa"
+                        onClick={() => {
+                          setContactNameInput(item.name);
+                          setContactPhoneInput(item.phone);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-[var(--nx-surface-alt)] flex items-center gap-2.5 transition-colors"
                       >
-                        <div className="relative w-10 h-10 shrink-0">
-                          <InboxAvatar
-                            src={session.avatarUrl}
-                            alt={displayName}
-                            fallbackText={getInitials(displayName, session.customerPhone)}
-                            sizeClass="w-full h-full"
-                            textClass="text-xs"
-                          />
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 ring-2 ring-white dark:ring-[#202C33] ${
-                              isSentimentRed
-                                ? 'bg-red-500'
-                                : isPaused
-                                ? 'bg-amber-500'
-                                : 'bg-[#25D366]'
-                            }`}
-                          />
-                        </div>
-
+                        <InboxAvatar
+                          src={item.avatarUrl}
+                          alt={item.name}
+                          fallbackText={getInitials(item.name, item.phone)}
+                          sizeClass="w-8 h-8"
+                          textClass="text-[11px]"
+                        />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-[var(--nx-text)] truncate">
-                              {displayName}
-                            </span>
-                            <span className="text-[11px] text-[var(--nx-muted)] tabular-data">
-                              +{session.customerPhone}
-                            </span>
-                            {isSentimentRed && (
-                              <span
-                                className="px-2 py-0.5 rounded bg-[var(--nx-error)] text-white text-[10px] font-bold"
-                                title={session.sentimentReason || undefined}
-                              >
-                                {session.sentiment === 'URGENT'
-                                  ? 'Alerta Urgente'
-                                  : 'Cliente Insatisfeito'}
-                              </span>
-                            )}
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-                                isPaused
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  : 'bg-[#25D366]/15 text-[#008069] dark:text-[#25D366]'
-                              }`}
-                            >
-                              {isPaused ? 'Atendimento Humano' : 'IA Ativa'}
-                            </span>
-                          </div>
-
-                          {lastMsg && (
-                            <div className="text-xs text-[var(--nx-muted)] truncate mt-0.5 max-w-2xl">
-                              <span className="font-medium">
-                                {lastMsg.role === 'user'
-                                  ? 'Cliente: '
-                                  : lastMsg.role === 'human_agent'
-                                  ? 'Você: '
-                                  : 'IA: '}
-                              </span>
-                              {lastMsg.content}
-                            </div>
-                          )}
+                          <p className="text-xs font-bold text-[var(--nx-text)] truncate">{item.name}</p>
+                          <p className="text-[11px] text-[var(--nx-muted)] truncate">
+                            {formatPhoneDisplay(item.phone)}
+                          </p>
                         </div>
                       </button>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onToggleHandoff(session.customerPhone, !isPaused)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            isPaused
-                              ? 'bg-[#00A884] hover:bg-[#008F6F] text-white'
-                              : 'bg-[var(--nx-primary)] hover:bg-[var(--nx-primary-hover)] text-[var(--nx-primary-fg)]'
-                          }`}
-                        >
-                          {isPaused ? (
-                            <>
-                              <PlayCircle className="w-3.5 h-3.5" />
-                              Devolver para IA
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="w-3.5 h-3.5" />
-                              Assumir conversa
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleOne(session.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] transition-colors"
-                          title="Abrir conversa"
-                        >
-                          <ChevronDown className="w-4 h-4" />
-                          <span className="hidden sm:inline">Abrir</span>
-                        </button>
-                      </div>
-                    </div>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                )}
+              </div>
+
+              {/* Caixas de input no padrão oficial NEO (.nx-field) */}
+              <div className="space-y-3">
+                <div className="nx-field">
+                  <input
+                    type="text"
+                    required
+                    placeholder=" "
+                    value={contactNameInput}
+                    onChange={(e) => setContactNameInput(e.target.value)}
+                  />
+                  <label>Nome do contato *</label>
+                </div>
+                <div className="nx-field">
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    placeholder=" "
+                    value={contactPhoneInput}
+                    onChange={(e) => setContactPhoneInput(e.target.value)}
+                  />
+                  <label>Telefone WhatsApp *</label>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setContactModalOpen(false)}
+                  className="h-9 px-3.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button type="submit" disabled={sendingAction} className="nx-btn-primary h-9 px-4 text-xs">
+                  {sendingAction ? 'Enviando...' : 'Enviar Contato'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Enviar PIX (Somente Chave PIX / Copia e Cola + NumberField NEO) */}
+      {pixModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10050] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSendPixSubmit}
+              className="w-full max-w-sm rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[var(--nx-text)]">Enviar Chave PIX</h3>
+                <button type="button" onClick={() => setPixModalOpen(false)}>
+                  <X className="w-4 h-4 text-[var(--nx-muted)]" />
+                </button>
+              </div>
+              <p className="text-xs text-[var(--nx-muted)]">
+                Envia a chave PIX oficial da empresa diretamente no WhatsApp (sem imagem de QR Code).
+              </p>
+
+              <NumberField
+                label="Valor opcional (R$)"
+                currency
+                value={pixAmountInput}
+                onChange={setPixAmountInput}
+              />
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPixModalOpen(false)}
+                  className="h-9 px-3.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button type="submit" disabled={sendingAction} className="nx-btn-primary h-9 px-4 text-xs">
+                  {sendingAction ? 'Enviando...' : 'Enviar Chave PIX'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
-
-export default WhatsAppInboxTab;

@@ -3,6 +3,7 @@ import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PublicLinkHubPage } from './pages/PublicLinkHubPage';
+import { QuotePortalPage } from './pages/QuotePortalPage';
 import { ServiceInquiryTab } from './components/landing/ServiceInquiryTab';
 import { ThemeProvider } from './components/ThemeProvider';
 import { LanguageProvider } from './components/LanguageProvider';
@@ -68,6 +69,16 @@ function detectPublicLinkHubSlug(): string | null {
   return null;
 }
 
+function detectQuotePortalSlug(): string | null {
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const matchNeo = path.match(/^\/neo\/([a-z0-9-]+)\/orcamento$/i);
+  if (matchNeo) return matchNeo[1].toLowerCase();
+  const matchDirect = path.match(/^\/orcamento\/([a-z0-9-]+)$/i);
+  if (matchDirect) return matchDirect[1].toLowerCase();
+  return null;
+}
+
 function isCustomDomainHost(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
@@ -93,15 +104,16 @@ function isCustomDomainHost(): boolean {
 export function App() {
   useCardSpotlight();
   const publicLinkSlug = detectPublicLinkHubSlug();
-  const customDomainMode = !publicLinkSlug && isCustomDomainHost();
+  const quotePortalSlug = !publicLinkSlug ? detectQuotePortalSlug() : null;
+  const customDomainMode = !publicLinkSlug && !quotePortalSlug && isCustomDomainHost();
   const [view, setView] = useState<'landing' | 'login' | 'register' | 'inquiry' | 'dashboard'>('landing');
   const [prefillEmail, setPrefillEmail] = useState<string>('');
   const [user, setUser] = useState<any>(null);
   const [tenants, setTenants] = useState<any[]>([]);
-  const [initializing, setInitializing] = useState(!publicLinkSlug && !customDomainMode);
+  const [initializing, setInitializing] = useState(!publicLinkSlug && !quotePortalSlug && !customDomainMode);
 
   async function restoreSession() {
-    if (publicLinkSlug || customDomainMode) {
+    if (publicLinkSlug || quotePortalSlug || customDomainMode) {
       setInitializing(false);
       return;
     }
@@ -139,13 +151,39 @@ export function App() {
     );
   }
 
+  const isQuoteOnlyUser =
+    Boolean(user) &&
+    !user?.isSuperAdmin &&
+    tenants.length > 0 &&
+    tenants.every((t: any) => t.memberRole === 'QUOTE_ONLY');
+
+  const resolvedQuotePortalSlug = quotePortalSlug || (view === 'dashboard' && isQuoteOnlyUser ? tenants[0]?.slug : null);
+
   return (
     <LanguageProvider>
       <ThemeProvider>
         <ConfirmDialogProvider>
           <NeoTooltipLayer />
           <AppErrorBoundary>
-          {initializing ? (
+          {resolvedQuotePortalSlug ? (
+            <QuotePortalPage
+              slug={resolvedQuotePortalSlug}
+              user={user}
+              onAuthSuccess={(authData) => {
+                setUser(authData.user);
+                setTenants(authData.tenants || []);
+              }}
+              onLogout={() => {
+                setUser(null);
+                setTenants([]);
+                setView('landing');
+              }}
+              onGoToDashboard={() => {
+                window.history.pushState({}, '', '/');
+                setView('dashboard');
+              }}
+            />
+          ) : initializing ? (
             <AppBootSkeleton />
           ) : view === 'dashboard' && user ? (
             <DashboardPage

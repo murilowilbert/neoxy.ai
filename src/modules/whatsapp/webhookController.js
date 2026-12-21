@@ -267,12 +267,55 @@ class WebhookController {
       const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
       const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
 
-      // Ignora mensagens enviadas pelo próprio bot, status e grupos (quando ignoreGroups ativo)
+      // Ignora status e grupos (quando ignoreGroups ativo)
       if (
-        fromMe ||
         remoteJid.includes('status@broadcast') ||
         (syncPrefs.ignoreGroups !== false && remoteJid.includes('@g.us'))
       ) {
+        return;
+      }
+
+      // Se a mensagem foi enviada pelo próprio aparelho/WhatsApp Web (fromMe),
+      // sincroniza na aba Conversas caso não tenha sido disparada pelo próprio NEO.
+      if (fromMe) {
+        if (key.id) {
+          const sentByNeo = await redis.get(`wa:outbound:${instance}:${key.id}`).catch(() => null);
+          if (sentByNeo) return;
+          const isFirst = await redis.acquireDedup(`wa:dedup:${instance}:${key.id}`, 300);
+          if (!isFirst) return;
+        }
+        const outIdentity = inspectCustomerIdentity(key, data);
+        let outPhone = outIdentity.phone;
+        if (outIdentity.isLid) {
+          outPhone = await this.resolveLidPhoneWithCache(instance, outIdentity, overrideCfg);
+        }
+        if (!outPhone) return;
+        const msgObj = messageData.message || {};
+        const outText = String(
+          msgObj.conversation ||
+            msgObj.extendedTextMessage?.text ||
+            msgObj.imageMessage?.caption ||
+            msgObj.videoMessage?.caption ||
+            msgObj.documentMessage?.caption ||
+            (msgObj.imageMessage
+              ? '[Imagem enviada pelo WhatsApp]'
+              : msgObj.videoMessage
+              ? '[Vídeo enviado pelo WhatsApp]'
+              : msgObj.audioMessage
+              ? '[Áudio enviado pelo WhatsApp]'
+              : msgObj.documentMessage
+              ? `[Documento: ${msgObj.documentMessage.fileName || 'arquivo'}]`
+              : '')
+        ).trim();
+        if (!outText) return;
+        const chatSessionService = require('../chat/chatSessionService');
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone: outPhone,
+          role: 'human_agent',
+          content: outText,
+          metadata: { waMessageKey: key, fromPhoneApp: true }
+        });
         return;
       }
 

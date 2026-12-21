@@ -246,6 +246,70 @@ class ChatSessionService {
     return `/api/tenants/${tenant.slug}/chat-media/${filename}`;
   }
 
+  async persistChatMedia(tenant, rawBase64, rawMimeType = 'application/octet-stream') {
+    if (!tenant?.id || !tenant?.slug || !rawBase64) return null;
+    const cleanB64 = String(rawBase64).replace(/^data:[^;]+;base64,/, '').trim();
+    const buffer = Buffer.from(cleanB64, 'base64');
+    if (!buffer.length || buffer.length > 15 * 1024 * 1024) {
+      throw new Error('Arquivo excede o limite de 15MB ou está vazio.');
+    }
+
+    const mime = String(rawMimeType || 'application/octet-stream')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
+    const extMap = {
+      'image/jpeg': { ext: 'jpg', mediaType: 'image' },
+      'image/jpg': { ext: 'jpg', mediaType: 'image' },
+      'image/png': { ext: 'png', mediaType: 'image' },
+      'image/webp': { ext: 'webp', mediaType: 'image' },
+      'image/gif': { ext: 'gif', mediaType: 'image' },
+      'video/mp4': { ext: 'mp4', mediaType: 'video' },
+      'video/webm': { ext: 'webm', mediaType: 'video' },
+      'video/quicktime': { ext: 'mov', mediaType: 'video' },
+      'audio/ogg': { ext: 'ogg', mediaType: 'audio' },
+      'audio/opus': { ext: 'ogg', mediaType: 'audio' },
+      'audio/mpeg': { ext: 'mp3', mediaType: 'audio' },
+      'audio/mp3': { ext: 'mp3', mediaType: 'audio' },
+      'audio/mp4': { ext: 'm4a', mediaType: 'audio' },
+      'audio/webm': { ext: 'webm', mediaType: 'audio' },
+      'audio/wav': { ext: 'wav', mediaType: 'audio' },
+      'application/pdf': { ext: 'pdf', mediaType: 'document' },
+      'text/plain': { ext: 'txt', mediaType: 'document' },
+      'text/csv': { ext: 'csv', mediaType: 'document' },
+      'application/msword': { ext: 'doc', mediaType: 'document' },
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx', mediaType: 'document' },
+      'application/vnd.ms-excel': { ext: 'xls', mediaType: 'document' },
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx', mediaType: 'document' }
+    };
+
+    const resolved = extMap[mime];
+    if (!resolved) {
+      throw new Error(`Tipo de arquivo não permitido: ${mime}`);
+    }
+
+    const prefix = resolved.mediaType === 'audio' ? 'chat-audio' : resolved.mediaType === 'document' ? 'chat-doc' : 'chat-media';
+    const filename = `${prefix}-${crypto.randomUUID()}.${resolved.ext}`;
+
+    await prisma.mediaAsset.create({
+      data: {
+        tenantId: tenant.id,
+        filename,
+        mimeType: mime,
+        sizeBytes: buffer.length,
+        data: buffer
+      }
+    });
+
+    return {
+      url: `/api/tenants/${tenant.slug}/chat-media/${filename}`,
+      mediaType: resolved.mediaType,
+      mimeType: mime,
+      filename
+    };
+  }
+
   async appendMessage({ tenantId, customerPhone, role, content, mediaType, mediaUrl, metadata }) {
     const metadataStr = metadata ? JSON.stringify(metadata) : null;
 
