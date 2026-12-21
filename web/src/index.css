@@ -302,6 +302,55 @@ html {
   background: transparent;
 }
 
+/* Scroll discreto para listas em bottom-sheets e formulários mobile (sem trilho cinza pesado) */
+.nx-sheet-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 19, 0.18) transparent;
+}
+
+:root.dark .nx-sheet-scroll {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.nx-sheet-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.nx-sheet-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nx-sheet-scroll::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 19, 0.18);
+  border: none;
+  border-radius: 9999px;
+}
+
+:root.dark .nx-sheet-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border: none;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .nx-sheet-scroll {
+    scrollbar-width: none;
+  }
+  .nx-sheet-scroll::-webkit-scrollbar {
+    width: 3px;
+    height: 3px;
+  }
+  .nx-sheet-scroll::-webkit-scrollbar-thumb {
+    background: rgba(17, 17, 19, 0.14);
+  }
+  :root.dark .nx-sheet-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+  }
+}
+
 /* Animacoes */
 @keyframes nxFadeUp {
   from { opacity: 0; transform: translateY(12px); }
@@ -978,7 +1027,7 @@ input[type='number'] {
 }
 
 .nx-field--stepper input {
-  padding-right: 36px;
+  padding-right: 40px;
 }
 
 .nx-inline-stepper-wrap {
@@ -993,26 +1042,35 @@ input[type='number'] {
 
 .nx-num-stepper {
   position: absolute;
-  right: 5px;
-  top: 5px;
-  bottom: 5px;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 24px;
+  height: 36px;
   display: flex;
   flex-direction: column;
-  border-radius: 6px;
+  border-radius: 7px;
   overflow: hidden;
-  border: 1px solid var(--nx-border);
-  background: var(--nx-bg);
+  border: 1px solid var(--nx-border-strong);
+  background: var(--nx-surface-alt);
+  z-index: 2;
 }
 
 .nx-field--stepper .nx-num-stepper {
-  top: 5px;
-  height: 36px;
-  bottom: auto;
+  top: 26px;
+  transform: translateY(-50%);
+}
+
+.nx-num-stepper--compact {
+  right: 6px;
+  width: 22px;
+  height: 28px;
+  border-radius: 6px;
 }
 
 .nx-num-stepper button {
   flex: 1;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1024,18 +1082,61 @@ input[type='number'] {
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.nx-num-stepper button:first-child {
-  border-bottom: 1px solid var(--nx-border);
+.nx-num-stepper button + button {
+  border-top: 1px solid var(--nx-border);
 }
 
 .nx-num-stepper button:hover {
   background: var(--nx-primary-soft);
-  color: var(--nx-primary);
+  color: var(--nx-text);
 }
 
 .nx-num-stepper button:active {
   background: var(--nx-primary);
   color: var(--nx-primary-fg);
+}
+
+/* Preview "ghost" para preenchimento sugerido por consulta de CNPJ */
+.nx-field--ghost input,
+.nx-field--ghost .nx-select-trigger {
+  border-style: dashed !important;
+  border-color: color-mix(in srgb, var(--nx-primary) 55%, var(--nx-border-strong)) !important;
+  background-color: color-mix(in srgb, var(--nx-primary-soft) 35%, var(--nx-surface)) !important;
+}
+
+.nx-field--ghost label {
+  top: 8px !important;
+  transform: translateY(0) !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: var(--nx-primary) !important;
+}
+
+.nx-modal-main .nx-field--ghost label {
+  top: 7px !important;
+  font-size: 10px !important;
+}
+
+.nx-ghost-value {
+  position: absolute;
+  left: 14px;
+  right: 42px;
+  top: 23px;
+  font-size: 13.5px;
+  color: var(--nx-text);
+  opacity: 0.42;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.nx-modal-main .nx-ghost-value {
+  left: 12px;
+  top: 20px;
+  font-size: 13px;
 }
 
 .nx-field textarea {
@@ -1561,7 +1662,14 @@ input[type='number'] {
 }
 
 .nx-modal-main .nx-field--stepper input {
-  padding-right: 34px;
+  padding-right: 38px;
+}
+
+.nx-modal-main .nx-field--stepper .nx-num-stepper {
+  top: 23px;
+  right: 7px;
+  height: 32px;
+  width: 24px;
 }
 
 .nx-modal-main .nx-field textarea {

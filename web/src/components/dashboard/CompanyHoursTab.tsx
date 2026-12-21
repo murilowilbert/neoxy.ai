@@ -14,7 +14,13 @@ import {
   Search,
   Star,
   CheckSquare,
-  Save
+  Save,
+  QrCode,
+  Upload,
+  Image as ImageIcon,
+  Phone,
+  Loader2,
+  X
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { safeExternalUrl } from '../../lib/safeUrl';
@@ -178,6 +184,16 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
   const [amenities, setAmenities] = useState<Record<string, boolean>>({});
   const [amenitiesNotes, setAmenitiesNotes] = useState('');
 
+  // Identidade de Orçamentos (Logo, Telefones e PIX EMV)
+  const [logoUrl, setLogoUrl] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [contactPhones, setContactPhones] = useState<string[]>([]);
+  const [newContactPhone, setNewContactPhone] = useState('');
+  const [pixKeyType, setPixKeyType] = useState<'CNPJ' | 'CPF' | 'PHONE' | 'EMAIL' | 'RANDOM'>('CNPJ');
+  const [pixKey, setPixKey] = useState('');
+  const [pixMerchantName, setPixMerchantName] = useState('');
+  const [pixMerchantCity, setPixMerchantCity] = useState('');
+
   // Horários e feriados
   const [schedule, setSchedule] = useState<Record<string, TimeSlot[]>>({});
   const [exceptions, setExceptions] = useState<ScheduleException[]>([]);
@@ -251,6 +267,19 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
 
     setAmenities(info.amenities && typeof info.amenities === 'object' ? { ...info.amenities } : {});
     setAmenitiesNotes(info.amenitiesNotes || '');
+
+    setLogoUrl(info.logoUrl || '');
+    setContactPhones(
+      Array.isArray(info.contactPhones)
+        ? info.contactPhones.map((p: any) => String(p || '').trim()).filter(Boolean)
+        : info.phone
+        ? [String(info.phone).trim()]
+        : []
+    );
+    setPixKeyType((info.pixKeyType as any) || 'CNPJ');
+    setPixKey(info.pixKey || '');
+    setPixMerchantName(info.pixMerchantName || tenant?.name || '');
+    setPixMerchantCity(info.pixMerchantCity || loadedLocations[0]?.city || '');
 
     const initialSchedule: Record<string, TimeSlot[]> = {};
     for (const d of WEEK_DAYS) {
@@ -492,6 +521,12 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
           locations: normalizedLocations,
           amenities,
           amenitiesNotes: amenitiesNotes.trim(),
+          logoUrl: logoUrl.trim() || null,
+          contactPhones: contactPhones.map((p) => p.trim()).filter(Boolean),
+          pixKeyType,
+          pixKey: pixKey.trim(),
+          pixMerchantName: pixMerchantName.trim() || tenant.name || '',
+          pixMerchantCity: pixMerchantCity.trim() || primaryLoc?.city || '',
           socialLinks: {
             instagram: instagram.trim(),
             facebook: facebook.trim(),
@@ -518,6 +553,38 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleLogoUpload(file: File) {
+    if (!tenant?.slug) return;
+    setUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiFetch(`/api/tenants/${tenant.slug}/media/upload`, {
+        method: 'POST',
+        body: fd
+      });
+      if (res?.url) {
+        setLogoUrl(res.url);
+        onNotify('Logo carregada! Clique em "Salvar Dados Comerciais" para aplicar nos orçamentos.');
+      }
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao enviar logo.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
+
+  function handleAddContactPhone() {
+    const clean = newContactPhone.trim();
+    if (!clean) return;
+    setContactPhones((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    setNewContactPhone('');
+  }
+
+  function handleRemoveContactPhone(phone: string) {
+    setContactPhones((prev) => prev.filter((p) => p !== phone));
   }
 
   const calendarCustomHolidays = useMemo(
@@ -603,7 +670,8 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                   Telefone comercial (vCard)
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   value={activeLocation.phone}
                   onChange={(e) => updateActiveLocation({ phone: e.target.value })}
                   placeholder="(51) 99999-9999"
@@ -654,6 +722,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={activeLocation.number}
                   onChange={(e) => updateActiveLocation({ number: e.target.value })}
                   placeholder="417"
@@ -1230,6 +1299,194 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                 );
               })
             )}
+          </div>
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* BLOCO EXTRA: IDENTIDADE DE ORÇAMENTOS & DADOS PIX */}
+      {/* ================================================================= */}
+      <div className="nx-spotlight-card p-5 sm:p-6 space-y-5" data-testid="dados-comerciais-pix-block">
+        <div className="flex items-center gap-3">
+          <div className="nx-icon-tile nx-icon-tile--sm">
+            <QrCode className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[var(--nx-text)]">
+              Identidade de Orçamentos &amp; Dados PIX
+            </h3>
+            <p className="text-[11px] text-[var(--nx-muted)]">
+              Usados no PDF de orçamentos (Vendas) e no QR Code PIX exibido na tela de pagamento.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Logo da Empresa */}
+          <div className="lg:col-span-4 space-y-2.5">
+            <label className="block text-[11px] font-semibold text-[var(--nx-text)]">
+              Logo nos orçamentos (PNG / JPG)
+            </label>
+            <div className="rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-bg)] p-4 flex flex-col items-center justify-center gap-3 min-h-[148px]">
+              {logoUrl ? (
+                <div className="relative flex flex-col items-center gap-2">
+                  <img
+                    src={logoUrl}
+                    alt="Logo da empresa"
+                    className="max-h-20 max-w-[180px] object-contain rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLogoUrl('')}
+                    className="inline-flex items-center gap-1 text-[11px] text-rose-500 hover:underline"
+                  >
+                    <X className="w-3 h-3" /> Remover logo
+                  </button>
+                </div>
+              ) : (
+                <div className="text-center text-[11px] text-[var(--nx-muted)] flex flex-col items-center gap-1.5">
+                  <ImageIcon className="w-7 h-7 text-[var(--nx-subtle)]" />
+                  <span>Nenhuma logo enviada</span>
+                </div>
+              )}
+
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-primary)] cursor-pointer transition-colors">
+                {uploadingLogo ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>{uploadingLogo ? 'Enviando...' : logoUrl ? 'Trocar logo' : 'Enviar logo'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleLogoUpload(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Dados PIX + Telefones de Contato */}
+          <div className="lg:col-span-8 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                  Tipo de chave PIX
+                </label>
+                <CustomSelect
+                  value={pixKeyType}
+                  onChange={(v) => setPixKeyType(v as any)}
+                  options={[
+                    { value: 'CNPJ', label: 'CNPJ' },
+                    { value: 'CPF', label: 'CPF' },
+                    { value: 'PHONE', label: 'Telefone' },
+                    { value: 'EMAIL', label: 'E-mail' },
+                    { value: 'RANDOM', label: 'Chave Aleatória' }
+                  ]}
+                />
+              </div>
+              <div className="sm:col-span-8">
+                <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                  Chave PIX oficial
+                </label>
+                <input
+                  type={pixKeyType === 'EMAIL' ? 'email' : pixKeyType === 'PHONE' ? 'tel' : 'text'}
+                  inputMode={
+                    pixKeyType === 'CNPJ' || pixKeyType === 'CPF'
+                      ? 'numeric'
+                      : pixKeyType === 'PHONE'
+                      ? 'tel'
+                      : pixKeyType === 'EMAIL'
+                      ? 'email'
+                      : 'text'
+                  }
+                  value={pixKey}
+                  onChange={(e) => setPixKey(e.target.value)}
+                  data-testid="company-pix-key-input"
+                  placeholder="Ex: 20.070.556/0001-61"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                  Nome do recebedor (PIX)
+                </label>
+                <input
+                  type="text"
+                  value={pixMerchantName}
+                  onChange={(e) => setPixMerchantName(e.target.value)}
+                  placeholder="Ex: DESENTUPIDORA GURI"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                  Cidade do recebedor (PIX)
+                </label>
+                <input
+                  type="text"
+                  value={pixMerchantCity}
+                  onChange={(e) => setPixMerchantCity(e.target.value)}
+                  placeholder="Ex: TAQUARA"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                Telefones exibidos no rodapé do orçamento
+              </label>
+              <div className="flex flex-wrap gap-2 mb-2">
+                {contactPhones.map((phone) => (
+                  <span
+                    key={phone}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-xs font-medium text-[var(--nx-text)]"
+                  >
+                    <Phone className="w-3 h-3 text-[var(--nx-muted)]" />
+                    {phone}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveContactPhone(phone)}
+                      className="text-[var(--nx-subtle)] hover:text-rose-500"
+                      aria-label={`Remover ${phone}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newContactPhone}
+                  onChange={(e) => setNewContactPhone(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddContactPhone();
+                    }
+                  }}
+                  placeholder="Ex: 51 99132-5265"
+                  className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddContactPhone}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)] hover:border-[var(--nx-primary)] transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Adicionar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

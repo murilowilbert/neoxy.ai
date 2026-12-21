@@ -271,11 +271,11 @@ class AIService {
       return null;
     };
 
-    // Extração estruturada de rascunho de agendamento do operador: [DRAFT_APPOINTMENT:{...}]
-    const draftAppointment = parseAppointmentTag(/\[DRAFT_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    // Extração estruturada de rascunho de agendamento do operador (tolerante a typos da IA, ex: DRAFT_APPOINTnement)
+    const draftAppointment = parseAppointmentTag(/\[DRAFT_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
 
-    // Extração estruturada de autoagendamento: [BOOK_APPOINTMENT:{...}]
-    const bookAppointmentRaw = parseAppointmentTag(/\[BOOK_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    // Extração estruturada de autoagendamento (tolerante a typos)
+    const bookAppointmentRaw = parseAppointmentTag(/\[BOOK_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const bookAppointment = bookAppointmentRaw && bookAppointmentRaw.date ? bookAppointmentRaw : null;
 
     // Ações adaptativas em compromissos existentes do cliente
@@ -289,7 +289,7 @@ class AIService {
         return null;
       }
     };
-    const cancelApptRaw = parseJsonTag(/\[CANCEL_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const cancelApptRaw = parseJsonTag(/\[CANCEL_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const cancelAppointment = cancelApptRaw
       ? {
           appointmentId: cancelApptRaw.appointmentId ? String(cancelApptRaw.appointmentId).trim() : '',
@@ -297,14 +297,14 @@ class AIService {
         }
       : null;
 
-    const confirmApptRaw = parseJsonTag(/\[CONFIRM_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const confirmApptRaw = parseJsonTag(/\[CONFIRM_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const confirmAppointment = confirmApptRaw
       ? {
           appointmentId: confirmApptRaw.appointmentId ? String(confirmApptRaw.appointmentId).trim() : ''
         }
       : null;
 
-    const rescheduleApptRaw = parseJsonTag(/\[RESCHEDULE_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const rescheduleApptRaw = parseJsonTag(/\[RESCHEDULE_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const rescheduleAppointment = rescheduleApptRaw
       ? {
           appointmentId: rescheduleApptRaw.appointmentId ? String(rescheduleApptRaw.appointmentId).trim() : '',
@@ -314,7 +314,7 @@ class AIService {
         }
       : null;
 
-    const editApptRaw = parseJsonTag(/\[EDIT_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const editApptRaw = parseJsonTag(/\[EDIT_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const editAppointment = editApptRaw
       ? {
           appointmentId: editApptRaw.appointmentId ? String(editApptRaw.appointmentId).trim() : '',
@@ -336,7 +336,7 @@ class AIService {
         }
       : null;
 
-    const staffCancelRaw = parseJsonTag(/\[STAFF_CANCEL_APPOINTMENT:(\{[\s\S]*?\})\]/i);
+    const staffCancelRaw = parseJsonTag(/\[STAFF_CANCEL_APPOINT[A-Z]*\s*:\s*(\{[\s\S]*?\})\s*\]/i);
     const staffCancelAppointment = staffCancelRaw
       ? {
           appointmentId: staffCancelRaw.appointmentId ? String(staffCancelRaw.appointmentId).trim() : '',
@@ -362,7 +362,7 @@ class AIService {
       if (term.length >= 2) missedDemands.push(term);
     }
 
-    // Limpa todas as tags internas do texto final a ser enviado para o cliente
+    // Limpa todas as tags internas do texto final (incluindo catch-all para typos de tags JSON como [DRAFT_APPOINTnement:{...}])
     let cleanText = rawText
       .replace(/\[NO_RESPONSE\]/gi, '')
       .replace(/\[HANDOFF\]/gi, '')
@@ -373,15 +373,16 @@ class AIService {
       .replace(/\[SENTIMENT:[^\]]+\]/gi, '')
       .replace(/\[REACT:[^\]]+\]/gi, '')
       .replace(/\[POLL:[^\]]+\]/gi, '')
-      .replace(/\[DOC_EXTRACT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[DRAFT_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[EDIT_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[STAFF_CANCEL_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[BOOK_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[CANCEL_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[CONFIRM_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
-      .replace(/\[RESCHEDULE_APPOINTMENT:\{[\s\S]*?\}\]/gi, '')
+      .replace(/\[DOC_EXTRACT\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[DRAFT_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[EDIT_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[STAFF_CANCEL_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[BOOK_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[CANCEL_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[CONFIRM_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[RESCHEDULE_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
+      .replace(/\[[A-Z][A-Z0-9_]{2,}[a-zA-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/g, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();

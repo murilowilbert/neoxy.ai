@@ -3,8 +3,21 @@ const prisma = require('../../database/prisma');
 const { logger } = require('../../config');
 const realtimeBus = require('../realtime/realtimeBus');
 
+function getBrazilianPhoneVariants(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return [String(rawPhone || '').trim()].filter(Boolean);
+  const set = new Set([String(rawPhone || '').trim(), digits]);
+  if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+    set.add(`${digits.slice(0, 4)}${digits.slice(5)}`);
+  } else if (digits.startsWith('55') && digits.length === 12) {
+    set.add(`${digits.slice(0, 4)}9${digits.slice(4)}`);
+  }
+  return Array.from(set).filter(Boolean);
+}
+
 class ChatSessionService {
   async getOrCreateSession(tenantId, customerPhone, customerName = null) {
+    const variants = getBrazilianPhoneVariants(customerPhone);
     let session = await prisma.chatSession.findUnique({
       where: {
         tenantId_customerPhone: {
@@ -13,6 +26,16 @@ class ChatSessionService {
         }
       }
     });
+
+    if (!session && variants.length > 1) {
+      session = await prisma.chatSession.findFirst({
+        where: {
+          tenantId,
+          customerPhone: { in: variants }
+        },
+        orderBy: { lastInteraction: 'desc' }
+      });
+    }
 
     if (!session) {
       session = await prisma.chatSession.create({
@@ -26,12 +49,7 @@ class ChatSessionService {
       });
     } else if (customerName && !session.customerName) {
       session = await prisma.chatSession.update({
-        where: {
-          tenantId_customerPhone: {
-            tenantId,
-            customerPhone
-          }
-        },
+        where: { id: session.id },
         data: { customerName }
       });
     }
@@ -47,19 +65,28 @@ class ChatSessionService {
         ? stateData
         : JSON.stringify(stateData);
 
-    return prisma.chatSession.upsert({
+    const variants = getBrazilianPhoneVariants(customerPhone);
+    const existing = await prisma.chatSession.findFirst({
       where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
+        tenantId,
+        customerPhone: { in: variants }
+      },
+      orderBy: { lastInteraction: 'desc' }
+    });
+
+    if (existing) {
+      return prisma.chatSession.update({
+        where: { id: existing.id },
+        data: {
+          state: String(state || 'IDLE'),
+          stateData: serialized,
+          lastInteraction: new Date()
         }
-      },
-      update: {
-        state: String(state || 'IDLE'),
-        stateData: serialized,
-        lastInteraction: new Date()
-      },
-      create: {
+      });
+    }
+
+    return prisma.chatSession.create({
+      data: {
         tenantId,
         customerPhone,
         state: String(state || 'IDLE'),
@@ -163,10 +190,11 @@ class ChatSessionService {
   }
 
   async getRecentHistory(tenantId, customerPhone, limit = 12) {
+    const variants = getBrazilianPhoneVariants(customerPhone);
     const messages = await prisma.chatMessage.findMany({
       where: {
         tenantId,
-        customerPhone
+        customerPhone: variants.length > 1 ? { in: variants } : customerPhone
       },
       orderBy: { createdAt: 'desc' },
       take: limit

@@ -886,7 +886,8 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="nx-field !mb-0">
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="tel"
                         placeholder=" "
                         value={form.phone}
                         onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}

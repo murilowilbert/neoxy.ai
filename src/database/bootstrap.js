@@ -209,6 +209,178 @@ async function ensureDatabaseReady() {
   } catch (err) {
     logger.warn({ err: err.message }, 'Aviso ao inicializar migração da agenda piloto');
   }
+
+  // Migração idempotente única do módulo Vendas (Orçamentos) + Equipamentos iniciais (Desentupidora Guri)
+  try {
+    const tenantService = require('../modules/tenants/tenantService');
+    const allTenants = await prisma.tenant.findMany();
+    for (const t of allTenants) {
+      let mods = [];
+      try {
+        mods = JSON.parse(t.enabledModules || '[]');
+      } catch {
+        mods = [];
+      }
+      let settings = {};
+      try {
+        settings = tenantService.sanitizeSettingsObject(JSON.parse(t.settings || '{}'));
+      } catch {
+        settings = {};
+      }
+
+      if (settings._salesModuleBootstrapped === true) {
+        continue;
+      }
+
+      if (!mods.includes('sales')) {
+        mods.push('sales');
+      }
+
+      if (t.slug === 'desentupidora-guri') {
+        const existingEquipCount = await prisma.equipment.count({ where: { tenantId: t.id } });
+        if (existingEquipCount === 0) {
+          await prisma.equipment.createMany({
+            data: [
+              { tenantId: t.id, name: 'Caminhão 1', category: 'Veículo', active: true },
+              { tenantId: t.id, name: 'Caminhão 2', category: 'Veículo', active: true },
+              { tenantId: t.id, name: 'Caminhão 3', category: 'Veículo', active: true },
+              { tenantId: t.id, name: 'Máquina desentupidora', category: 'Maquinário', active: true },
+              { tenantId: t.id, name: 'Gás', category: 'Equipamento', active: true }
+            ]
+          });
+        }
+
+        const currentStore = settings.storeInfo && typeof settings.storeInfo === 'object' ? settings.storeInfo : {};
+        settings.storeInfo = {
+          ...currentStore,
+          pixKeyType: currentStore.pixKeyType || 'CNPJ',
+          pixKey: currentStore.pixKey || '20.070.556/0001-61',
+          pixMerchantName: currentStore.pixMerchantName || 'DESENTUPIDORA GURI',
+          pixMerchantCity: currentStore.pixMerchantCity || 'IGREJINHA',
+          contactPhones:
+            Array.isArray(currentStore.contactPhones) && currentStore.contactPhones.length > 0
+              ? currentStore.contactPhones
+              : ['51 99132-5265', '51 98040-7391']
+        };
+      }
+
+      settings._salesModuleBootstrapped = true;
+
+      await prisma.tenant.update({
+        where: { id: t.id },
+        data: {
+          enabledModules: JSON.stringify(mods),
+          settings: JSON.stringify(settings)
+        }
+      });
+      tenantService.invalidateTenantCache(t.slug);
+      tenantService.invalidateTenantCache(t.id);
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, 'Aviso ao inicializar módulo Vendas e Equipamentos');
+  }
+
+  // Migração idempotente: 17 serviços oficiais do Orçamento.pdf + Logo da Desentupidora Guri
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const tenantService = require('../modules/tenants/tenantService');
+    const guri = await prisma.tenant.findUnique({ where: { slug: 'desentupidora-guri' } });
+    if (guri) {
+      let settings = {};
+      try {
+        settings = tenantService.sanitizeSettingsObject(JSON.parse(guri.settings || '{}'));
+      } catch {
+        settings = {};
+      }
+
+      if (settings._guriBudgetServicesAndLogoV2 !== true) {
+        const OFFICIAL_GURI_SERVICES = [
+          { name: 'Limpeza de fossa', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Limpeza de filtro', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Limpeza de sumidouro', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Limpeza de caixa de gordura', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Limpeza de caixa de passagem', category: 'Limpeza & Sucção', durationMinutes: 45 },
+          { name: 'Limpeza de caixa de inspeção', category: 'Limpeza & Sucção', durationMinutes: 45 },
+          { name: 'Limpeza de caixa pluvial', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Limpeza de caixa fluvial', category: 'Limpeza & Sucção', durationMinutes: 60 },
+          { name: 'Desentupimento de mictório', category: 'Desentupimento', durationMinutes: 45 },
+          { name: 'Hidrojateamento de canos', category: 'Hidrojateamento', durationMinutes: 90 },
+          { name: 'Hidrojateamento de superfície', category: 'Hidrojateamento', durationMinutes: 90 },
+          { name: 'Desentupimento de canos', category: 'Desentupimento', durationMinutes: 60 },
+          { name: 'Desentupimento de ralo', category: 'Desentupimento', durationMinutes: 45 },
+          { name: 'Desentupimento de vaso sanitário', category: 'Desentupimento', durationMinutes: 45 },
+          { name: 'Desentupimento de calha', category: 'Desentupimento', durationMinutes: 60 },
+          { name: 'Desentupimento de canos de fossa', category: 'Desentupimento', durationMinutes: 60 },
+          { name: 'Desentupimento em geral', category: 'Desentupimento', durationMinutes: 60 }
+        ];
+
+        const existingServices = await prisma.serviceItem.findMany({
+          where: { tenantId: guri.id },
+          select: { name: true }
+        });
+        const existingNames = new Set(existingServices.map((s) => String(s.name || '').trim().toLowerCase()));
+
+        const missing = OFFICIAL_GURI_SERVICES.filter((s) => !existingNames.has(s.name.toLowerCase()));
+        if (missing.length > 0) {
+          await prisma.serviceItem.createMany({
+            data: missing.map((s, idx) => ({
+              tenantId: guri.id,
+              sku: `GURI-ORC-${String(idx + 1).padStart(2, '0')}`,
+              name: s.name,
+              unit: 'serviço',
+              category: s.category,
+              durationMinutes: s.durationMinutes,
+              price: 0,
+              active: true
+            }))
+          });
+        }
+
+        // Garante logo oficial da Desentupidora Guri persistida em MediaAsset + uploads
+        const logoSourcePath = path.join(__dirname, '..', 'assets', 'tenants', 'desentupidora-guri', 'logo.png');
+        if (fs.existsSync(logoSourcePath)) {
+          const logoBuf = fs.readFileSync(logoSourcePath);
+          const logoFile = 'desentupidora-guri-logo.png';
+          const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+          try {
+            if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+            fs.writeFileSync(path.join(uploadsDir, logoFile), logoBuf);
+          } catch {
+            // fallback via MediaAsset
+          }
+          await prisma.mediaAsset.upsert({
+            where: { filename: logoFile },
+            update: { data: logoBuf, sizeBytes: logoBuf.length, mimeType: 'image/png' },
+            create: {
+              tenantId: guri.id,
+              filename: logoFile,
+              mimeType: 'image/png',
+              sizeBytes: logoBuf.length,
+              data: logoBuf
+            }
+          });
+          const currentStore = settings.storeInfo && typeof settings.storeInfo === 'object' ? settings.storeInfo : {};
+          if (!currentStore.logoUrl) {
+            settings.storeInfo = {
+              ...currentStore,
+              logoUrl: `/uploads/${logoFile}`
+            };
+          }
+        }
+
+        settings._guriBudgetServicesAndLogoV2 = true;
+        await prisma.tenant.update({
+          where: { id: guri.id },
+          data: { settings: JSON.stringify(settings) }
+        });
+        tenantService.invalidateTenantCache(guri.slug);
+        tenantService.invalidateTenantCache(guri.id);
+      }
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, 'Aviso ao sincronizar serviços oficiais e logo da Desentupidora Guri');
+  }
 }
 
 module.exports = { ensureDatabaseReady };

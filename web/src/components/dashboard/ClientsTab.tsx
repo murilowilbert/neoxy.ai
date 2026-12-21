@@ -43,6 +43,7 @@ import {
   WhatsAppContactsSidePanel,
   WhatsAppPickerButton
 } from '../WhatsAppContactPickerPopover';
+import { CnpjLookupField } from '../CnpjLookupField';
 
 export interface ClientItem {
   id: string;
@@ -1400,33 +1401,73 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </div>
 
                     <div className="flex flex-col justify-center gap-3.5 min-w-0">
-                      {/* Linha 1: CPF/CNPJ + Telefone WhatsApp */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div className="nx-field !mb-0 relative">
-                          <input
-                            type="text"
-                            placeholder=" "
-                            value={form.document}
-                            data-testid="client-document-input"
-                            onChange={(e) =>
-                              setForm((p) => ({ ...p, document: formatCpfCnpj(e.target.value) }))
-                            }
-                            style={{ paddingRight: docDigits.length > 0 ? '62px' : undefined }}
-                          />
-                          <label>CPF / CNPJ</label>
-                          {docDigits.length > 0 && (
-                            <span
-                              data-testid="client-doc-type-badge"
-                              className="absolute right-3 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)] pointer-events-none"
-                            >
-                              {isCompanyMode ? 'CNPJ' : 'CPF'}
-                            </span>
-                          )}
-                        </div>
+                      {/* Linha 1: CPF/CNPJ (com busca automática Receita) + Telefone WhatsApp */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+                        <CnpjLookupField
+                          value={form.document}
+                          onChange={(formatted) =>
+                            setForm((p) => ({ ...p, document: formatted }))
+                          }
+                          clients={clients.filter((c) => c.id !== editingClient?.id)}
+                          selectedClientId={editingClient?.id || null}
+                          testId="client-document-input"
+                          onApplyRegisteredClient={(existing) => {
+                            onNotify(
+                              `Já existe um cliente cadastrado com este documento: "${existing.tradeName}".`
+                            );
+                          }}
+                          onApplyCnpjData={(data, { preserveExisting }) => {
+                            setForm((p) => {
+                              const keep = preserveExisting || Boolean(editingClient?.id);
+                              return {
+                                ...p,
+                                document: data.document || p.document,
+                                tradeName:
+                                  keep && p.tradeName.trim()
+                                    ? p.tradeName
+                                    : data.tradeName || data.legalName || p.tradeName,
+                                legalName:
+                                  keep && p.legalName.trim()
+                                    ? p.legalName
+                                    : data.legalName || p.legalName,
+                                addressCep:
+                                  keep && p.addressCep.trim()
+                                    ? p.addressCep
+                                    : data.cep || p.addressCep,
+                                addressStreet:
+                                  keep && p.addressStreet.trim()
+                                    ? p.addressStreet
+                                    : data.street || p.addressStreet,
+                                addressNumber:
+                                  keep && p.addressNumber.trim()
+                                    ? p.addressNumber
+                                    : data.number || p.addressNumber,
+                                addressNeighborhood:
+                                  keep && p.addressNeighborhood.trim()
+                                    ? p.addressNeighborhood
+                                    : data.district || p.addressNeighborhood,
+                                addressCity:
+                                  keep && p.addressCity.trim()
+                                    ? p.addressCity
+                                    : data.city || p.addressCity,
+                                addressState:
+                                  keep && p.addressState.trim()
+                                    ? p.addressState
+                                    : data.state || p.addressState,
+                                phone:
+                                  keep && p.phone.trim() ? p.phone : data.phone || p.phone,
+                                email:
+                                  keep && p.email.trim() ? p.email : data.email || p.email
+                              };
+                            });
+                            onNotify('Dados do CNPJ aplicados no cadastro do cliente.');
+                          }}
+                        />
 
                         <div className="nx-field !mb-0 relative">
                           <input
-                            type="text"
+                            type="tel"
+                            inputMode="tel"
                             placeholder=" "
                             value={form.phone}
                             onChange={(e) => {
@@ -1650,6 +1691,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       <div className="nx-field !mb-0 sm:col-span-2">
                         <input
                           type="text"
+                          inputMode="numeric"
                           placeholder=" "
                           value={form.addressNumber}
                           data-testid="client-number-input"

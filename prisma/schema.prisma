@@ -66,6 +66,8 @@ model Tenant {
   linkHubPage      LinkHubPage?
   linkHubEvents    LinkHubEvent[]
   mediaAssets      MediaAsset[]
+  equipments       Equipment[]
+  salesQuotes      SalesQuote[]
 }
 
 model TenantWhatsAppSession {
@@ -215,6 +217,7 @@ model Appointment {
   address               String?       // Local/endereço do serviço (visitas externas, obras, atendimento domiciliar)
   customerName          String
   customerPhone         String
+  customerDocument      String?       // CPF / CNPJ opcional para vínculo e busca automática
   scheduledAt           DateTime
   status                String        @default("CONFIRMED") // "CONFIRMED" | "IN_PROGRESS" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED"
   confirmationStatus    String        @default("PENDING") // "PENDING" | "AWAITING_REPLY" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE"
@@ -500,4 +503,71 @@ model MediaAsset {
   createdAt DateTime @default(now())
 
   @@index([tenantId])
+}
+
+model Equipment {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String   // ex: "Caminhão 1", "Máquina desentupidora", "Gás"
+  category   String?  // ex: "Veículo", "Maquinário", "Insumo"
+  identifier String?  // ex: Placa, patrimônio ou código interno
+  notes      String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model SalesQuote {
+  id                String    @id @default(uuid())
+  tenantId          String
+  tenant            Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  codeNumber        Int       // Sequencial por tenant: 1, 2, 3...
+  code              String    // Formatado: "#0001", "#0002"...
+  status            String    @default("IN_PROGRESS") // "IN_PROGRESS" | "FINALIZED" | "DRAFT"
+  quoteDate         String    // YYYY-MM-DD (inicia na data atual BRT)
+
+  // Chip 1: Cliente
+  clientId          String?
+  customerName      String
+  customerDocument  String?   // CPF / CNPJ
+  customerPhone     String?
+  customerEmail     String?
+  addressCep        String?
+  addressCity       String?
+  addressState      String?
+  addressStreet     String?
+  addressNumber     String?
+  addressDistrict   String?
+
+  // Chip 2: Serviço
+  selectedServices  String?   // JSON array: [{ id?, name, price? }]
+  linearMeters      Float?    // Total de metros lineares
+  cubicMeters       Float?    // Total de metros cúbicos
+  selectedEquipment String?   // JSON array: [{ id?, name }]
+  notes             String?
+
+  // Chip 3: Pagamento
+  totalAmount       Float?
+  paymentMethod     String    @default("TO_DEFINE") // "TO_DEFINE" | "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD" | "BOLETO"
+  professionalId    String?
+  professionalName  String?
+  signatureUrl      String?   // URL em /uploads/... (MediaAsset) da assinatura PNG
+  referralSource    String?   // "Facebook" | "Instagram" | "Google" | "Cartão/Panfleto" | "Indicação"
+
+  // Chip 4: Anexos + Campos Personalizados (Admin) + Vínculo Cobrança
+  attachments       String?   // JSON array: [{ id, url, fileName, mimeType, mediaType, sizeBytes, caption }]
+  customFieldsData  String?   // JSON object: { [fieldId]: value }
+  billingDocumentId String?   // ID gerado em DocumentSubmission ao clicar "Gerar cobrança"
+  sentWhatsAppAt    DateTime?
+  sentEmailAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([tenantId, codeNumber])
+  @@index([tenantId, status])
+  @@index([tenantId, quoteDate])
+  @@index([tenantId, clientId])
 }

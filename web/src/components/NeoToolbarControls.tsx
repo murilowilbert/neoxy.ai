@@ -104,6 +104,7 @@ interface NeoSortButtonProps {
   resetKey?: string | number;
   testId?: string;
   buttonClassName?: string;
+  className?: string;
   dropdownWidth?: number;
   align?: 'left' | 'right';
 }
@@ -116,6 +117,7 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
   resetKey,
   testId,
   buttonClassName = 'nx-btn-sort h-10 pl-3 pr-2.5 text-xs inline-flex items-center gap-2 leading-none whitespace-nowrap shrink-0',
+  className = '',
   dropdownWidth = 220,
   align = 'left'
 }) => {
@@ -173,7 +175,7 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
           }
           setOpen((o) => !o);
         }}
-        className={`${buttonClassName} ${showOptionState ? 'nx-btn-sort--active' : ''}`}
+        className={`${buttonClassName} ${showOptionState ? 'nx-btn-sort--active' : ''}${className ? ` ${className}` : ''}`}
       >
         <TriggerIcon
           className={`w-4 h-4 shrink-0 ${showOptionState ? 'text-[var(--nx-primary)]' : ''}`}

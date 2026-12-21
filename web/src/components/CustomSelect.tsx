@@ -7,6 +7,8 @@ import { AutoScrollLabel } from './AutoScrollLabel';
 export interface SelectOption {
   value: string;
   label: string;
+  triggerLabel?: string;
+  icon?: React.ReactNode;
 }
 
 interface CustomSelectProps {
@@ -18,6 +20,9 @@ interface CustomSelectProps {
   variant?: 'field' | 'compact';
   className?: string;
   buttonClassName?: string;
+  showTriggerIcon?: boolean;
+  menuMinWidth?: number;
+  testId?: string;
 }
 
 /**
@@ -32,7 +37,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   placeholder = 'Selecionar...',
   variant = 'field',
   className = '',
-  buttonClassName = ''
+  buttonClassName = '',
+  showTriggerIcon = true,
+  menuMinWidth = 165,
+  testId
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
@@ -57,7 +65,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   }>({ left: 0, width: 180 });
 
   const selectedOption = options.find((o) => o.value === value);
-  const displayText = selectedOption?.label || placeholder;
+  const displayText = selectedOption?.triggerLabel || selectedOption?.label || placeholder;
 
   function updatePosition() {
     const el = triggerRef.current;
@@ -66,7 +74,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     const spaceBelow = window.innerHeight - rect.bottom;
     const estimatedHeight = Math.min(260, options.length * 38 + 14);
     const openUp = spaceBelow < estimatedHeight && rect.top > spaceBelow;
-    const width = Math.max(rect.width, 165);
+    const width = Math.max(rect.width, menuMinWidth);
     const maxLeft = window.innerWidth - width - 10;
     const left = Math.max(10, Math.min(rect.left, maxLeft));
 
@@ -201,7 +209,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                           : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-[var(--nx-border)]'
                       }`}
                     >
-                      <span className="truncate">{opt.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0 truncate">
+                        {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
                       {isSelected && <Check className="w-4 h-4 shrink-0" />}
                     </button>
                   </li>
@@ -221,7 +232,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
             left: `${menuPos.left}px`,
             width: `${menuPos.width}px`,
-            zIndex: 220
+            zIndex: 10020
           }}
         >
           {options.map((opt, idx) => {
@@ -244,7 +255,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       : ''
                   }`}
                 >
-                  <span className="truncate">{opt.label}</span>
+                  <span className="flex items-center gap-2 min-w-0 truncate">
+                    {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+                    <span className="truncate">{opt.label}</span>
+                  </span>
                   {isSelected && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-primary)] shrink-0" />
                   )}
@@ -263,6 +277,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         <button
           ref={triggerRef}
           type="button"
+          data-testid={testId}
           onClick={() => setOpen((o) => !o)}
           aria-haspopup="listbox"
           aria-expanded={open}
@@ -270,7 +285,12 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             open ? 'border-[var(--nx-primary)] ring-2 ring-[var(--nx-primary-ring)]' : ''
           } ${buttonClassName}`.trim()}
         >
-          <span className="truncate">{displayText}</span>
+          <span className="flex items-center gap-1.5 min-w-0 truncate">
+            {showTriggerIcon && selectedOption?.icon && (
+              <span className="shrink-0 flex items-center">{selectedOption.icon}</span>
+            )}
+            <span className="truncate">{displayText}</span>
+          </span>
           <ChevronDown
             className={`w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0 transition-transform duration-150 ${
               open ? 'rotate-180 text-[var(--nx-primary)]' : ''
@@ -287,13 +307,21 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       <button
         ref={triggerRef}
         type="button"
+        data-testid={testId}
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
         className={`nx-select-trigger ${open ? 'is-open' : ''} ${buttonClassName}`.trim()}
       >
-        <span className={`truncate ${selectedOption ? 'text-[var(--nx-text)]' : 'text-[var(--nx-subtle)]'}`}>
-          {displayText}
+        <span
+          className={`flex items-center gap-2 min-w-0 truncate ${
+            selectedOption ? 'text-[var(--nx-text)]' : 'text-[var(--nx-subtle)]'
+          }`}
+        >
+          {showTriggerIcon && selectedOption?.icon && (
+            <span className="shrink-0 flex items-center">{selectedOption.icon}</span>
+          )}
+          <span className="truncate">{displayText}</span>
         </span>
         <ChevronDown
           className={`w-4 h-4 text-[var(--nx-muted)] shrink-0 transition-transform duration-150 ${

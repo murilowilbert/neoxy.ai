@@ -53,7 +53,9 @@ import {
   MessageCircle,
   Building2,
   SlidersHorizontal,
-  Globe
+  Globe,
+  Store,
+  Wrench
 } from 'lucide-react';
 import { apiFetch, apiDownloadBlob, getToken, setToken } from '../lib/api';
 import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
@@ -83,9 +85,23 @@ import { DemandInsightsTab } from '../components/dashboard/DemandInsightsTab';
 import { AgendaViewTab, AgendaFeaturesConfig } from '../components/dashboard/AgendaViewTab';
 import { ClientsTab, ClientItem, ClientOpenRequest } from '../components/dashboard/ClientsTab';
 import { BillingTab } from '../components/dashboard/BillingTab';
+import { SalesTab } from '../components/dashboard/SalesTab';
+import { SalesFormConfigModal } from '../components/dashboard/sales/SalesFormConfigModal';
+import {
+  DEFAULT_SALES_QUOTE_CONFIG,
+  EquipmentItem,
+  SalesQuoteConfig,
+  SalesQuoteItem
+} from '../components/dashboard/sales/types';
+import { CnpjLookupField } from '../components/CnpjLookupField';
 import { WebLinksTab } from '../components/dashboard/WebLinksTab';
 import { FeatureMotionTooltip, FeatureDemoId } from '../components/FeatureMotionTooltip';
-import { NumberField, CompactNumberInput, parseDecimalNumber } from '../components/NumberField';
+import {
+  CompactNumberInput,
+  formatCurrencyFromNumberBrl,
+  NumberField,
+  parseDecimalNumber
+} from '../components/NumberField';
 import { DASHBOARD_SORT_OPTIONS, NeoSortButton } from '../components/NeoToolbarControls';
 import JellyRadio from '../components/reactbits/JellyRadio';
 import { CustomSelect } from '../components/CustomSelect';
@@ -209,6 +225,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [catalog, setCatalog] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [professionals, setProfessionals] = useState<any[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [salesQuotes, setSalesQuotes] = useState<SalesQuoteItem[]>([]);
+  const [salesConfig, setSalesConfig] = useState<SalesQuoteConfig>(DEFAULT_SALES_QUOTE_CONFIG);
+  const [teamSubTab, setTeamSubTab] = useState<'professionals' | 'equipment'>('professionals');
+  const [adminSalesConfigTenant, setAdminSalesConfigTenant] = useState<any | null>(null);
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [agendaFeatures, setAgendaFeatures] = useState<AgendaFeaturesConfig>({
@@ -309,6 +330,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     phone: ''
   });
 
+  // Modal de Equipamento (Equipe -> Equipamentos)
+  const [equipModalOpen, setEquipModalOpen] = useState(false);
+  const [editingEquip, setEditingEquip] = useState<EquipmentItem | null>(null);
+  const [equipForm, setEquipForm] = useState({
+    name: '',
+    category: '',
+    notes: ''
+  });
+
   // Modal de Agendamento / Ordem de Serviço (Criar / Editar + Porte + Profissional + Checklist + Gaveta Lateral)
   const [apptModalOpen, setApptModalOpen] = useState(false);
   const [editingAppt, setEditingAppt] = useState<any | null>(null);
@@ -317,6 +347,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     address: string;
     customerName: string;
     customerPhone: string;
+    customerDocument: string;
+    clientId: string;
     serviceId: string;
     professionalId: string;
     variantLabel: string;
@@ -332,6 +364,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     address: '',
     customerName: '',
     customerPhone: '',
+    customerDocument: '',
+    clientId: '',
     serviceId: '',
     professionalId: '',
     variantLabel: '',
@@ -373,7 +407,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   // Modal de Confirmação de Exclusão
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'service' | 'appointment' | 'professional' | 'catalog' | 'document';
+    type: 'service' | 'appointment' | 'professional' | 'equipment' | 'catalog' | 'document';
     item: any;
   } | null>(null);
 
@@ -652,16 +686,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         setCatalog([]);
       }
 
-      if (mods.includes('services')) {
-        const [sRes, pRes] = await Promise.all([
-          apiFetch(`/api/tenants/${slug}/services`),
-          apiFetch(`/api/tenants/${slug}/professionals`)
+      if (mods.includes('services') || mods.includes('sales')) {
+        const [sRes, pRes, eRes] = await Promise.all([
+          mods.includes('services')
+            ? apiFetch(`/api/tenants/${slug}/services`).catch(() => ({ services: [] }))
+            : Promise.resolve({ services: [] }),
+          apiFetch(`/api/tenants/${slug}/professionals`).catch(() => ({ professionals: [] })),
+          apiFetch(`/api/tenants/${slug}/equipment`).catch(() => ({ equipment: [] }))
         ]);
         setServices(sRes.services || []);
         setProfessionals(pRes.professionals || []);
+        setEquipment(eRes.equipment || []);
       } else {
         setServices([]);
         setProfessionals([]);
+        setEquipment([]);
+      }
+
+      if (mods.includes('sales')) {
+        const salesRes = await apiFetch(`/api/tenants/${slug}/sales`).catch(() => ({
+          quotes: [],
+          salesQuoteConfig: DEFAULT_SALES_QUOTE_CONFIG
+        }));
+        setSalesQuotes(salesRes.quotes || []);
+        setSalesConfig(
+          salesRes.salesQuoteConfig || salesRes.salesConfig || DEFAULT_SALES_QUOTE_CONFIG
+        );
+      } else {
+        setSalesQuotes([]);
+        setSalesConfig(DEFAULT_SALES_QUOTE_CONFIG);
       }
 
       if (mods.includes('appointments')) {
@@ -1013,6 +1066,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }
 
   // =========================================================================
+  // CRUD DE EQUIPAMENTOS (EQUIPE -> EQUIPAMENTOS, CONSUMIDO EM VENDAS)
+  // =========================================================================
+  function openCreateEquip() {
+    setEditingEquip(null);
+    setEquipForm({
+      name: '',
+      category: '',
+      notes: ''
+    });
+    setEquipModalOpen(true);
+  }
+
+  function openEditEquip(equip: EquipmentItem) {
+    setEditingEquip(equip);
+    setEquipForm({
+      name: equip.name || '',
+      category: equip.category || '',
+      notes: equip.notes || ''
+    });
+    setEquipModalOpen(true);
+  }
+
+  async function handleSaveEquipment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!equipForm.name.trim() || !selectedTenant?.slug) return;
+    try {
+      await apiFetch(`/api/tenants/${selectedTenant.slug}/equipment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          id: editingEquip?.id,
+          name: equipForm.name.trim(),
+          category: equipForm.category.trim() || null,
+          notes: equipForm.notes.trim() || null
+        })
+      });
+      setEquipModalOpen(false);
+      showToast(editingEquip ? 'Equipamento atualizado.' : 'Equipamento cadastrado com sucesso.');
+      loadTenantData(selectedTenant.slug);
+    } catch (err: any) {
+      showToast(err.message);
+    }
+  }
+
+  // =========================================================================
   // CRUD DE SERVIÇOS + VARIAÇÕES POR PORTE + CICLO DE RETORNO (FEATURES 2 & 4)
   // =========================================================================
   function openCreateService(prefillName?: string) {
@@ -1050,7 +1147,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       brand: srv.brand || '',
       category: srv.category || 'Serviços',
       durationMinutes: String(srv.durationMinutes || 45),
-      price: String(srv.price || ''),
+      price: formatCurrencyFromNumberBrl(srv.price, { allowZero: true }),
       returnCycleDays: srv.returnCycleDays ? String(srv.returnCycleDays) : '',
       imageUrl: srv.imageUrl || '',
       videoUrl: srv.videoUrl || '',
@@ -1139,6 +1236,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       address: '',
       customerName: options?.customerName || '',
       customerPhone: options?.customerPhone || '',
+      customerDocument: '',
+      clientId: '',
       serviceId: targetService?.id || '',
       professionalId: options?.professionalId || professionals[0]?.id || '',
       variantLabel: defaultVariant ? defaultVariant.label : '',
@@ -1176,6 +1275,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       address: appt.address || '',
       customerName: appt.customerName || '',
       customerPhone: appt.customerPhone || '',
+      customerDocument: appt.customerDocument || '',
+      clientId: '',
       serviceId: appt.serviceId || '',
       professionalId: appt.professionalId || '',
       variantLabel: appt.variantLabel || '',
@@ -1255,6 +1356,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           address: apptForm.address.trim() || null,
           customerName: apptForm.customerName.trim(),
           customerPhone: apptForm.customerPhone.trim(),
+          customerDocument: apptForm.customerDocument.trim() || null,
           serviceId: apptForm.serviceId || null,
           professionalId: apptForm.professionalId || null,
           variantLabel: apptForm.variantLabel || null,
@@ -1460,6 +1562,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       } else if (type === 'professional') {
         await apiFetch(`/api/tenants/${selectedTenant.slug}/professionals/${item.id}`, { method: 'DELETE' });
         showToast('Profissional removido da equipe.');
+      } else if (type === 'equipment') {
+        await apiFetch(`/api/tenants/${selectedTenant.slug}/equipment/${item.id}`, { method: 'DELETE' });
+        showToast('Equipamento removido.');
       } else if (type === 'appointment') {
         await apiFetch(`/api/tenants/${selectedTenant.slug}/appointments/${item.id}`, { method: 'DELETE' });
         showToast('Agendamento excluído.');
@@ -1514,7 +1619,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       unit: item.unit || 'un',
       brand: item.brand || '',
       category: item.category || 'Geral',
-      price: item.price !== undefined && item.price !== null ? String(item.price) : '',
+      price: formatCurrencyFromNumberBrl(item.price, { allowZero: true }),
       stockQty: item.stockQty !== undefined && item.stockQty !== null ? String(item.stockQty) : '',
       weightKg: item.weightKg !== undefined && item.weightKg !== null ? String(item.weightKg) : '',
       lengthCm: item.lengthCm !== undefined && item.lengthCm !== null ? String(item.lengthCm) : '',
@@ -3252,8 +3357,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
 
-            {/* Módulos Operacionais (Agenda e Cobranças) */}
+            {/* Módulos Operacionais (Vendas acima de Agenda e Cobranças) */}
             {[
+              {
+                key: 'sales',
+                label: 'Vendas',
+                icon: Store,
+                count: salesQuotes.length,
+                show: enabledModules.includes('sales')
+              },
               {
                 key: 'appointments',
                 label: 'Agenda',
@@ -4220,6 +4332,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
+        {/* ABA 1B: VENDAS & ORÇAMENTOS MODULARES */}
+        {activeTab === 'sales' && selectedTenant && (
+          <SalesTab
+            tenantSlug={selectedTenant.slug}
+            tenantName={selectedTenant.name || ''}
+            isSuperAdmin={user?.role === 'SUPER_ADMIN'}
+            quotes={salesQuotes}
+            salesConfig={salesConfig}
+            clients={clients}
+            whatsappContacts={contacts}
+            services={services}
+            professionals={professionals}
+            equipment={equipment}
+            onRefresh={() => loadTenantData(selectedTenant.slug)}
+            onRefreshBillings={() => loadTenantData(selectedTenant.slug)}
+            onConfigUpdated={async (nextCfg) => {
+              setSalesConfig(nextCfg);
+              await onRefreshSession();
+            }}
+            onNotify={(msg) => showToast(msg)}
+            onOpenClient={(req) => {
+              setClientOpenRequest({ ...req, nonce: Date.now() });
+              selectTab('clients');
+            }}
+          />
+        )}
+
         {/* ABA 2: AGENDA INTELIGENTE & CONFIRMAÇÃO VIA WHATSAPP */}
         {activeTab === 'appointments' && selectedTenant && (
           <AgendaViewTab
@@ -4673,109 +4812,213 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {/* ABA 4: EQUIPE, PROFISSIONAIS & RECURSOS */}
+        {/* ABA 4: EQUIPE (PROFISSIONAIS <-> EQUIPAMENTOS) */}
         {activeTab === 'professionals' && (
-          <div className="space-y-6 animate-fade-up">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold text-[var(--nx-text)]">
-                  Equipe, Profissionais & Recursos
-                </h2>
-              </div>
+          <div className="space-y-5 animate-fade-up" data-testid="team-tab">
+            <div className="nx-spotlight-card px-4 sm:px-5 py-3.5" data-testid="team-header-card">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto">
+                  <h2 className="text-lg font-bold text-[var(--nx-text)] shrink-0">Equipe</h2>
+                  <div data-testid="team-subtab-toggle" className="w-full sm:w-auto">
+                    <JellyRadio
+                      ariaLabel="Alternar entre Profissionais e Equipamentos"
+                      variant="segmented"
+                      layout="auto"
+                      size="sm"
+                      className="h-10 w-full sm:w-auto shrink-0"
+                      value={teamSubTab}
+                      onChange={(val) => setTeamSubTab(val as 'professionals' | 'equipment')}
+                      items={[
+                        {
+                          value: 'professionals',
+                          icon: <Users className="w-4 h-4 shrink-0" />,
+                          label: (
+                            <span className="inline-flex items-center gap-1.5 leading-none">
+                              <span>Profissionais</span>
+                              <span className="text-[10px] opacity-75 tabular-data">
+                                ({professionals.length})
+                              </span>
+                            </span>
+                          )
+                        },
+                        {
+                          value: 'equipment',
+                          icon: <Wrench className="w-4 h-4 shrink-0" />,
+                          label: (
+                            <span className="inline-flex items-center gap-1.5 leading-none">
+                              <span>Equipamentos</span>
+                              <span className="text-[10px] opacity-75 tabular-data">
+                                ({equipment.length})
+                              </span>
+                            </span>
+                          )
+                        }
+                      ]}
+                    />
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                onClick={openCreateProf}
-                className="nx-btn-primary h-11 sm:h-10 w-full sm:w-auto pl-3.5 pr-[18px] text-xs leading-none"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span className="leading-none">Novo Profissional / Recurso</span>
-              </button>
+                {teamSubTab === 'professionals' ? (
+                  <button
+                    type="button"
+                    onClick={openCreateProf}
+                    data-testid="btn-new-professional"
+                    className="nx-btn-primary h-10 w-full sm:w-auto justify-center pl-3.5 pr-[18px] text-xs leading-none shrink-0"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="leading-none">Novo Profissional</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openCreateEquip}
+                    data-testid="btn-new-equipment"
+                    className="nx-btn-primary h-10 w-full sm:w-auto justify-center pl-3.5 pr-[18px] text-xs leading-none shrink-0"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="leading-none">Novo Equipamento</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Resumo operacional da equipe (sem comissões) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 bg-[var(--nx-surface)] border border-[var(--nx-border)] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[var(--nx-border)]">
-              <div className="p-4">
-                <div className="text-xs text-[var(--nx-subtle)] mb-1">Profissionais / Equipes ativas</div>
-                <div className="text-2xl font-bold text-[var(--nx-text)] tabular-data">
-                  {professionals.length}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-[var(--nx-subtle)] mb-1">Atendimentos vinculados</div>
-                <div className="text-2xl font-bold text-[var(--nx-text)] tabular-data">
-                  {professionals.reduce((acc, p) => acc + Number(p.appointmentsCount || 0), 0)}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {professionals.map((prof) => (
-                <div
-                  key={prof.id}
-                  className="nx-card-interactive flex flex-col justify-between overflow-hidden animate-fade-up"
-                >
-                  <div className="p-5">
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold leading-none bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]">
-                        {prof.role}
-                      </span>
-                    </div>
-
-                    <h3 className="text-base font-bold text-[var(--nx-text)] mb-0.5">
-                      {prof.name}
-                    </h3>
-                    <p className="text-xs text-[var(--nx-muted)] mb-3">
-                      {prof.specialty || 'Atendimento geral'}
-                    </p>
-
-                    <div className="p-3 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[var(--nx-muted)]">Atendimentos atribuídos:</span>
-                        <strong className="text-[var(--nx-text)] tabular-data">
-                          {prof.appointmentsCount ?? 0}
-                        </strong>
-                      </div>
-                      {prof.phone && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-[var(--nx-muted)]">Contato:</span>
-                          <strong className="text-[var(--nx-text)] tabular-data">
-                            {prof.phone}
-                          </strong>
+            {teamSubTab === 'professionals' ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {professionals.map((prof) => (
+                    <div
+                      key={prof.id}
+                      className="nx-card-interactive flex flex-col justify-between overflow-hidden animate-fade-up"
+                    >
+                      <div className="p-5">
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                          <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold leading-none bg-[var(--nx-primary-soft)] text-[var(--nx-primary)]">
+                            {prof.role}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-semibold">
+                        <h3 className="text-base font-bold text-[var(--nx-text)] mb-0.5">
+                          {prof.name}
+                        </h3>
+                        <p className="text-xs text-[var(--nx-muted)] mb-3">
+                          {prof.specialty || 'Atendimento geral'}
+                        </p>
+
+                        <div className="p-3 rounded-lg bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[var(--nx-muted)]">Atendimentos atribuídos:</span>
+                            <strong className="text-[var(--nx-text)] tabular-data">
+                              {prof.appointmentsCount ?? 0}
+                            </strong>
+                          </div>
+                          {prof.phone && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-[var(--nx-muted)]">Contato:</span>
+                              <strong className="text-[var(--nx-text)] tabular-data">
+                                {prof.phone}
+                              </strong>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => openEditProf(prof)}
+                          className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCreateAppt({ professionalId: prof.id })}
+                          className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-volt-ink)] hover:bg-[var(--nx-volt-surface)] transition-colors"
+                        >
+                          <Calendar className="w-3.5 h-3.5 shrink-0" />
+                          <span>Agendar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'professional', item: prof })}
+                          className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Excluir</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                {equipment.length === 0 ? (
+                  <div className="bg-[var(--nx-surface)] border border-dashed border-[var(--nx-border-strong)] rounded-xl p-10 text-center space-y-3">
+                    <div className="mx-auto w-11 h-11 rounded-2xl bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)]">
+                      <Wrench className="w-5 h-5" />
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--nx-text)]">
+                      Nenhum equipamento cadastrado ainda
+                    </div>
+                    <p className="text-xs text-[var(--nx-muted)] max-w-md mx-auto">
+                      Cadastre caminhões, máquinas, veículos ou ferramentas para selecionar facilmente nos orçamentos de Vendas.
+                    </p>
                     <button
                       type="button"
-                      onClick={() => openEditProf(prof)}
-                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                      onClick={openCreateEquip}
+                      className="nx-btn-primary h-10 px-4 text-xs inline-flex items-center gap-1.5"
                     >
-                      <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Editar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openCreateAppt({ professionalId: prof.id })}
-                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-volt-ink)] hover:bg-[var(--nx-volt-surface)] transition-colors"
-                    >
-                      <Calendar className="w-3.5 h-3.5 shrink-0" />
-                      <span>Agendar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ type: 'professional', item: prof })}
-                      className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Excluir</span>
+                      <Plus className="w-4 h-4" /> Cadastrar primeiro equipamento
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4" data-testid="equipment-grid">
+                    {equipment.map((eq) => (
+                      <div
+                        key={eq.id}
+                        className="nx-card-interactive flex flex-col justify-between overflow-hidden animate-fade-up"
+                      >
+                        <div className="p-5">
+                          <div className="flex items-center justify-between gap-2 mb-3">
+                            <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-semibold leading-none bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] border border-[var(--nx-border)]">
+                              <Wrench className="w-3 h-3" />
+                              {eq.category || 'Equipamento'}
+                            </span>
+                          </div>
+                          <h3 className="text-base font-bold text-[var(--nx-text)] mb-1">
+                            {eq.name}
+                          </h3>
+                          <p className="text-xs text-[var(--nx-muted)]">
+                            {eq.notes || 'Disponível para seleção nos orçamentos de Vendas.'}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 divide-x divide-[var(--nx-border)] border-t border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => openEditEquip(eq)}
+                            className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ type: 'equipment', item: eq })}
+                            className="h-11 sm:h-10 flex items-center justify-center gap-1.5 text-[var(--nx-error)] hover:bg-[var(--nx-error-bg)] transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Excluir</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -5638,6 +5881,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       icon: Scissors
                     },
                     {
+                      key: 'sales',
+                      title: 'Vendas & Orçamentos Modulares',
+                      desc: 'Libera Vendas com orçamento configurável, assinatura na tela, QR Code PIX, PDF e envio WhatsApp/E-mail.',
+                      icon: Store
+                    },
+                    {
                       key: 'appointments',
                       title: 'Agenda, Rastreio OS (4 Etapas) & Retornos',
                       desc: 'Libera Agenda & Rastreio OS (checklist, voucher PDF, aviso WhatsApp) e Retornos.',
@@ -6265,9 +6514,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <th className="py-3 px-4">Perfil</th>
                     <th className="py-3 px-4">Catálogo (stock)</th>
                     <th className="py-3 px-4">Serviços (services)</th>
+                    <th className="py-3 px-4">Vendas (sales)</th>
                     <th className="py-3 px-4">Agenda (appointments)</th>
                     <th className="py-3 px-4">Contas (documents)</th>
                     <th className="py-3 px-4">Links (web_links)</th>
+                    <th className="py-3 px-4">Orçamento</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--nx-border)] text-xs">
@@ -6293,7 +6544,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[var(--nx-muted)]">{t.businessType}</td>
-                        {['stock', 'services', 'appointments', 'documents', 'web_links'].map((modKey) => {
+                        {['stock', 'services', 'sales', 'appointments', 'documents', 'web_links'].map((modKey) => {
                           const active = mods.includes(modKey);
                           return (
                             <td key={modKey} className="py-3 px-4">
@@ -6310,6 +6561,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             </td>
                           );
                         })}
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setAdminSalesConfigTenant(t)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] transition-colors whitespace-nowrap"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            Personalizar
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -6786,6 +7047,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         label="Duração base (min)"
                         value={srvForm.durationMinutes}
                         onChange={(val) => setSrvForm({ ...srvForm, durationMinutes: val })}
+                        allowDecimal={false}
                         step={5}
                         min={5}
                         required
@@ -6794,6 +7056,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         label="Valor base (R$)"
                         value={srvForm.price}
                         onChange={(val) => setSrvForm({ ...srvForm, price: val })}
+                        currency
                         step={5}
                         min={0}
                         required
@@ -6833,7 +7096,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           ...prev,
                           variants: [
                             ...prev.variants,
-                            { label: '', durationMinutes: 60, price: Number(prev.price || 0) }
+                            { label: '', durationMinutes: 60, price: parseDecimalNumber(prev.price) || 0 }
                           ]
                         }))
                       }
@@ -6861,6 +7124,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <CompactNumberInput
                             placeholder="Min"
                             ariaLabel="Duração da variação em minutos"
+                            allowDecimal={false}
                             step={5}
                             min={5}
                             value={v.durationMinutes}
@@ -6872,14 +7136,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             className="col-span-5 sm:col-span-2"
                           />
                           <CompactNumberInput
-                            placeholder="R$"
+                            placeholder="0,00"
                             ariaLabel="Valor da variação em reais"
+                            currency
                             step={5}
                             min={0}
-                            value={v.price}
+                            value={formatCurrencyFromNumberBrl(v.price)}
                             onChange={(val) => {
                               const next = [...srvForm.variants];
-                              next[idx] = { ...next[idx], price: Number(val) };
+                              next[idx] = { ...next[idx], price: parseDecimalNumber(val) || 0 };
                               setSrvForm({ ...srvForm, variants: next });
                             }}
                             className="col-span-5 sm:col-span-3"
@@ -7108,7 +7373,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <div className="nx-field !mb-0 relative">
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="tel"
                       placeholder=" "
                       value={apptForm.customerPhone}
                       onChange={(e) => setApptForm({ ...apptForm, customerPhone: e.target.value })}
@@ -7124,6 +7390,58 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Linha 1B: CPF / CNPJ com busca automática + confirmação (prioriza cliente cadastrado) */}
+                <div>
+                  <CnpjLookupField
+                    value={apptForm.customerDocument}
+                    onChange={(formatted) =>
+                      setApptForm((prev) => ({ ...prev, customerDocument: formatted }))
+                    }
+                    label="CPF / CNPJ (opcional — busca automática)"
+                    clients={clients}
+                    selectedClientId={apptForm.clientId || null}
+                    testId="appt-document-input"
+                    onApplyRegisteredClient={(client) => {
+                      setApptForm((prev) => ({
+                        ...prev,
+                        clientId: client.id,
+                        customerDocument: client.document || prev.customerDocument,
+                        customerName:
+                          client.tradeName ||
+                          client.legalName ||
+                          client.representativeName ||
+                          prev.customerName,
+                        customerPhone:
+                          client.linkedContactPhone || client.phone || prev.customerPhone,
+                        address: client.address || prev.address
+                      }));
+                      showToast(`Cliente cadastrado "${client.tradeName}" aplicado pelo CPF/CNPJ.`);
+                    }}
+                    onApplyCnpjData={(data, { preserveExisting }) => {
+                      setApptForm((prev) => {
+                        const keep = preserveExisting || Boolean(prev.clientId);
+                        return {
+                          ...prev,
+                          customerDocument: data.document || prev.customerDocument,
+                          customerName:
+                            keep && prev.customerName.trim()
+                              ? prev.customerName
+                              : data.tradeName || data.legalName || prev.customerName,
+                          customerPhone:
+                            keep && prev.customerPhone.trim()
+                              ? prev.customerPhone
+                              : data.phone || prev.customerPhone,
+                          address:
+                            keep && prev.address.trim()
+                              ? prev.address
+                              : data.fullAddress || prev.address
+                        };
+                      });
+                      showToast('Dados do CNPJ aplicados no agendamento.');
+                    }}
+                  />
                 </div>
 
                 {/* Linha 2: Local / Endereço + Equipe Responsável (altura exata 46px e alinhamento idêntico) */}
@@ -7208,6 +7526,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           label="Duração média (min)"
                           value={apptForm.agreedDuration}
                           onChange={(val) => setApptForm({ ...apptForm, agreedDuration: val })}
+                          allowDecimal={false}
                           step={5}
                           min={15}
                           className="!mb-0"
@@ -7421,6 +7740,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onSelect={(client) => {
                     setApptForm((prev) => ({
                       ...prev,
+                      clientId: client.id,
+                      customerDocument: client.document || prev.customerDocument,
                       customerName:
                         client.tradeName || client.legalName || client.representativeName || prev.customerName,
                       customerPhone: client.linkedContactPhone || client.phone || prev.customerPhone,
@@ -7522,7 +7843,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
               <div className="nx-field">
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   placeholder=" "
                   value={profForm.phone}
                   onChange={(e) => setProfForm({ ...profForm, phone: e.target.value })}
@@ -7545,6 +7867,111 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL 2C: CRIAR / EDITAR EQUIPAMENTO (EQUIPE -> EQUIPAMENTOS)       */}
+      {/* =================================================================== */}
+      {equipModalOpen && (
+        <div
+          className="nx-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEquipModalOpen(false);
+          }}
+        >
+          <div className="nx-modal-main p-6 max-w-md" role="dialog" aria-modal="true" data-testid="modal-equipment">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-bold text-[var(--nx-text)]">
+                {editingEquip ? 'Editar Equipamento' : 'Novo Equipamento'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEquipModalOpen(false)}
+                className="p-1.5 rounded-md text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEquipment} className="space-y-3.5">
+              <div className="nx-field !mb-0">
+                <input
+                  type="text"
+                  placeholder=" "
+                  required
+                  value={equipForm.name}
+                  data-testid="equipment-name-input"
+                  onChange={(e) => setEquipForm({ ...equipForm, name: e.target.value })}
+                />
+                <label>Nome do equipamento *</label>
+              </div>
+
+              <div className="nx-field !mb-0">
+                <input
+                  type="text"
+                  placeholder=" "
+                  value={equipForm.category}
+                  data-testid="equipment-category-input"
+                  onChange={(e) => setEquipForm({ ...equipForm, category: e.target.value })}
+                />
+                <label>Categoria (ex: Veículo, Máquina, Insumo)</label>
+              </div>
+
+              <div className="nx-field">
+                <input
+                  type="text"
+                  placeholder=" "
+                  value={equipForm.notes}
+                  data-testid="equipment-notes-input"
+                  onChange={(e) => setEquipForm({ ...equipForm, notes: e.target.value })}
+                />
+                <label>Observações (opcional)</label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEquipModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-[var(--nx-muted)] border border-[var(--nx-border-strong)] rounded-md"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  data-testid="equipment-save-btn"
+                  className="nx-btn-primary px-4 py-2 text-xs"
+                >
+                  {editingEquip ? 'Salvar alterações' : 'Cadastrar equipamento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL 2D: SUPER ADMIN PERSONALIZAR ORÇAMENTO POR EMPRESA            */}
+      {/* =================================================================== */}
+      {adminSalesConfigTenant && (
+        <SalesFormConfigModal
+          open={Boolean(adminSalesConfigTenant)}
+          tenantSlug={adminSalesConfigTenant.slug}
+          tenantName={adminSalesConfigTenant.name}
+          initialConfig={
+            getTenantSettingsObj(adminSalesConfigTenant).salesQuoteConfig ||
+            DEFAULT_SALES_QUOTE_CONFIG
+          }
+          onClose={() => setAdminSalesConfigTenant(null)}
+          onNotify={(msg) => showToast(msg)}
+          onSaved={async (nextCfg) => {
+            if (selectedTenant?.slug === adminSalesConfigTenant.slug) {
+              setSalesConfig(nextCfg);
+            }
+            await onRefreshSession();
+            showToast(`Formulário de orçamento de ${adminSalesConfigTenant.name} atualizado!`);
+          }}
+        />
       )}
 
       {/* =================================================================== */}
@@ -7894,6 +8321,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <div className="nx-field !mb-0">
                       <input
                         type="text"
+                        inputMode="numeric"
                         placeholder=" "
                         value={newCatalog.ean}
                         onChange={(e) => setNewCatalog({ ...newCatalog, ean: e.target.value })}
@@ -7946,6 +8374,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       label="Preço (R$) *"
                       value={newCatalog.price}
                       onChange={(val) => setNewCatalog({ ...newCatalog, price: val })}
+                      currency
                       step={0.5}
                       min={0}
                       required
@@ -7954,6 +8383,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       label="Estoque *"
                       value={newCatalog.stockQty}
                       onChange={(val) => setNewCatalog({ ...newCatalog, stockQty: val })}
+                      allowDecimal={false}
                       step={1}
                       min={0}
                       required

@@ -711,6 +711,14 @@ async function main() {
     rules: {
       deliveryPolicy: 'Atendimento emergencial em até 40 minutos com visita técnica e orçamento sem compromisso.',
       paymentMethods: 'PIX, Cartão de Crédito em até 6x, Débito e Boleto para condomínios/empresas.'
+    },
+    storeInfo: {
+      logoUrl: '/uploads/desentupidora-guri-logo.png',
+      pixKeyType: 'CNPJ',
+      pixKey: '20.070.556/0001-61',
+      pixMerchantName: 'DESENTUPIDORA GURI',
+      pixMerchantCity: 'IGREJINHA',
+      contactPhones: ['51 99132-5265', '51 98040-7391']
     }
   };
 
@@ -720,7 +728,7 @@ async function main() {
       name: 'Desentupidora Guri',
       segment: 'Desentupimento 24h, Hidrojateamento & Caça-Vazamentos',
       businessType: 'SERVICES',
-      enabledModules: JSON.stringify(['services', 'appointments', 'crm', 'web_links']),
+      enabledModules: JSON.stringify(['services', 'sales', 'appointments', 'documents', 'crm', 'web_links']),
       settings: JSON.stringify(guriSettings),
       active: true
     },
@@ -729,7 +737,7 @@ async function main() {
       name: 'Desentupidora Guri',
       segment: 'Desentupimento 24h, Hidrojateamento & Caça-Vazamentos',
       businessType: 'SERVICES',
-      enabledModules: JSON.stringify(['services', 'appointments', 'crm', 'web_links']),
+      enabledModules: JSON.stringify(['services', 'sales', 'appointments', 'documents', 'crm', 'web_links']),
       settings: JSON.stringify(guriSettings),
       active: true
     }
@@ -810,6 +818,28 @@ async function main() {
         { label: 'Rede Pluvial / Condomínio', durationMinutes: 120, price: 680 }
       ])
     }
+  });
+
+  await prisma.serviceItem.createMany({
+    data: [
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-01', name: 'Limpeza de fossa', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-02', name: 'Limpeza de filtro', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-03', name: 'Limpeza de sumidouro', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-04', name: 'Limpeza de caixa de gordura', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-05', name: 'Limpeza de caixa de passagem', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 45, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-06', name: 'Limpeza de caixa de inspeção', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 45, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-07', name: 'Limpeza de caixa pluvial', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-08', name: 'Limpeza de caixa fluvial', unit: 'serviço', category: 'Limpeza & Sucção', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-09', name: 'Desentupimento de mictório', unit: 'serviço', category: 'Desentupimento', durationMinutes: 45, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-10', name: 'Hidrojateamento de canos', unit: 'serviço', category: 'Hidrojateamento', durationMinutes: 90, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-11', name: 'Hidrojateamento de superfície', unit: 'serviço', category: 'Hidrojateamento', durationMinutes: 90, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-12', name: 'Desentupimento de canos', unit: 'serviço', category: 'Desentupimento', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-13', name: 'Desentupimento de ralo', unit: 'serviço', category: 'Desentupimento', durationMinutes: 45, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-14', name: 'Desentupimento de vaso sanitário', unit: 'serviço', category: 'Desentupimento', durationMinutes: 45, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-15', name: 'Desentupimento de calha', unit: 'serviço', category: 'Desentupimento', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-16', name: 'Desentupimento de canos de fossa', unit: 'serviço', category: 'Desentupimento', durationMinutes: 60, price: 0, active: true },
+      { tenantId: guriTenant.id, sku: 'GURI-ORC-17', name: 'Desentupimento em geral', unit: 'serviço', category: 'Desentupimento', durationMinutes: 60, price: 0, active: true }
+    ]
   });
 
   await prisma.appointment.create({

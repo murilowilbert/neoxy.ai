@@ -24,7 +24,8 @@ import {
   Building2,
   Lock,
   LogOut,
-  Globe
+  Globe,
+  Store
 } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
 import LanguageToggle from '../LanguageToggle';
@@ -81,6 +82,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
   const hasStock = enabledModules.includes('stock');
   const hasServices = enabledModules.includes('services');
+  const hasSales = enabledModules.includes('sales');
   const hasAppointments = enabledModules.includes('appointments');
   const hasDocuments = enabledModules.includes('documents');
   const hasWebLinks = enabledModules.includes('web_links');
@@ -208,6 +210,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
     { tab: 'clients', label: 'Clientes', icon: Building2 },
     ...(hasWebLinks ? [{ tab: 'web_links', label: 'Web · Links', icon: Globe }] : []),
     ...(hasStock || hasServices ? [{ tab: 'promotions', label: 'Promoções', icon: Tag }] : []),
+    ...(hasSales ? [{ tab: 'sales', label: 'Vendas', icon: Store }] : []),
     ...(hasAppointments ? [{ tab: 'appointments', label: 'Agenda', icon: Calendar }] : []),
     ...(hasDocuments ? [{ tab: 'documents', label: 'Cobranças', icon: CircleDollarSign }] : [])
   ];

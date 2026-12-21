@@ -18,6 +18,7 @@ import {
   CircleDollarSign,
   QrCode,
   Sliders,
+  Store,
   Layers,
   Building2,
   Lock,
@@ -91,6 +92,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
 
   const hasStock = enabledModules.includes('stock');
   const hasServices = enabledModules.includes('services');
+  const hasSales = enabledModules.includes('sales');
   const hasAppointments = enabledModules.includes('appointments');
   const hasDocuments = enabledModules.includes('documents');
 
@@ -231,6 +233,18 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
         tab: 'promotions',
         expandMenu: hasStock ? 'catalog' : 'services',
         icon: Tag
+      });
+    }
+
+    if (hasSales) {
+      list.push({
+        id: 'feat-sales',
+        title: 'Vendas & Orçamentos',
+        subtitle: 'Criar orçamentos com assinatura, QR Code PIX, PDF e envio por WhatsApp/E-mail',
+        group: 'Funções & Páginas',
+        keywords: 'vendas orcamentos proposta pdf assinatura pix rascunho cnpj',
+        tab: 'sales',
+        icon: Store
       });
     }
 

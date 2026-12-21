@@ -713,8 +713,8 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             <h2 className="text-lg font-bold text-[var(--nx-text)]">Agenda & Confirmações</h2>
           </div>
 
-          <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
-            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-60">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
+            <div className="relative w-full sm:flex-1 xl:flex-none xl:w-60">
               <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -726,19 +726,32 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               />
             </div>
 
-            <NeoSortButton
-              value={calendarScope}
-              onChange={(v) => setCalendarScope(v as 'day' | 'upcoming')}
-              options={AGENDA_SCOPE_OPTIONS}
-              defaultLabel="Filtrar"
-              testId="agenda-scope-filter"
-              dropdownWidth={236}
-            />
+            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+              <NeoSortButton
+                value={calendarScope}
+                onChange={(v) => setCalendarScope(v as 'day' | 'upcoming')}
+                options={AGENDA_SCOPE_OPTIONS}
+                defaultLabel="Filtrar"
+                testId="agenda-scope-filter"
+                dropdownWidth={236}
+                className="flex-1 sm:flex-none justify-center"
+              />
+
+              <button
+                type="button"
+                onClick={() => onCreateNew(selectedDayKey)}
+                className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap flex-1 sm:flex-none justify-center sm:order-last"
+                data-testid="agenda-new-btn"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="leading-none">Novo Serviço</span>
+              </button>
+            </div>
 
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
               variant="segmented"
-              className="h-10 shrink-0"
+              className="h-10 w-full sm:w-auto shrink-0"
               size="sm"
               value={viewMode}
               onChange={(v) => setViewMode(v as 'calendar' | 'table')}
@@ -755,16 +768,6 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 }
               ]}
             />
-
-            <button
-              type="button"
-              onClick={() => onCreateNew(selectedDayKey)}
-              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap shrink-0"
-              data-testid="agenda-new-btn"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span className="leading-none">Novo Serviço</span>
-            </button>
           </div>
         </div>
       </div>
@@ -774,11 +777,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         <div className="space-y-4">
           {/* Mobile (< md): Chips + Faixa horizontal de dias + Calendário expansível + Lista */}
           <div className="md:hidden space-y-3">
-            <div
-              data-testid="agenda-mobile-status-strip"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-            >
-              {renderStatusStrip('mob-cal')}
+            <div className="relative -mx-1" data-testid="agenda-mobile-status-strip">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-5 z-10 bg-gradient-to-r from-[var(--nx-bg)] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-bg)] to-transparent"
+              />
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-2 py-0.5">
+                {renderStatusStrip('mob-cal')}
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -1031,8 +1041,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               data-testid="agenda-status-strip"
               className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
             >
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {renderStatusStrip('cal')}
+              <div className="relative -mx-2 min-w-0 flex-1 max-w-full">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-2.5 z-10 bg-gradient-to-r from-[var(--nx-surface)] to-transparent"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-surface)] to-transparent"
+                />
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pl-2.5 pr-6 py-0.5">
+                  {renderStatusStrip('cal')}
+                </div>
               </div>
             </div>
 
@@ -1229,8 +1249,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         <>
           {/* Mobile cards */}
           <div className="md:hidden space-y-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {renderStatusStrip('mob-tbl')}
+            <div className="relative -mx-1" data-testid="agenda-mobile-table-status-strip">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-5 z-10 bg-gradient-to-r from-[var(--nx-bg)] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-bg)] to-transparent"
+              />
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-2 py-0.5">
+                {renderStatusStrip('mob-tbl')}
+              </div>
             </div>
             {calendarDisplayedAppointments.length === 0 ? (
               <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)] space-y-2.5">
@@ -1256,8 +1286,18 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               data-testid="agenda-table-status-strip"
               className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
             >
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {renderStatusStrip('tbl')}
+              <div className="relative -mx-2 min-w-0 flex-1 max-w-full">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-2.5 z-10 bg-gradient-to-r from-[var(--nx-surface)] to-transparent"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-surface)] to-transparent"
+                />
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pl-2.5 pr-6 py-0.5">
+                  {renderStatusStrip('tbl')}
+                </div>
               </div>
             </div>
             <div className="overflow-x-auto">

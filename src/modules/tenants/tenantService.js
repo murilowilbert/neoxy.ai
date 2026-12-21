@@ -7,10 +7,10 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 
 // Presets de módulos por tipo de negócio
 const BUSINESS_TYPE_PRESETS = {
-  RETAIL: ['stock', 'crm'],
-  SERVICES: ['services', 'appointments', 'crm'],
+  RETAIL: ['stock', 'sales', 'crm'],
+  SERVICES: ['services', 'sales', 'appointments', 'crm'],
   OFFICE: ['appointments', 'documents', 'crm'],
-  HYBRID: ['stock', 'services', 'appointments', 'documents', 'crm']
+  HYBRID: ['stock', 'services', 'sales', 'appointments', 'documents', 'crm']
 };
 
 // Capacidades modulares do WhatsApp & IA controladas pelo Super Admin por estabelecimento
@@ -331,6 +331,22 @@ async function updateTenantWhatsAppCapabilities(slug, payload = {}) {
   };
 }
 
+async function updateTenantSalesConfig(slug, payload = {}) {
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) {
+    throw new Error('Estabelecimento não encontrado.');
+  }
+  const salesService = require('../business/salesService');
+  const normalized = salesService.normalizeSalesQuoteConfig(payload);
+  const updated = await updateTenantSettings(slug, {
+    salesQuoteConfig: normalized
+  });
+  return {
+    tenant: updated,
+    salesQuoteConfig: normalized
+  };
+}
+
 async function listTenants() {
   const tenants = await prisma.tenant.findMany({
     include: {
@@ -381,6 +397,7 @@ module.exports = {
   upsertTenant,
   updateTenantSettings,
   updateTenantWhatsAppCapabilities,
+  updateTenantSalesConfig,
   listTenants,
   invalidateTenantCache
 };

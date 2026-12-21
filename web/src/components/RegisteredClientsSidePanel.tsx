@@ -37,6 +37,7 @@ interface RegisteredClientsSidePanelProps {
   selectedClientName?: string;
   onSelect: (client: ClientItem) => void;
   bare?: boolean;
+  hideMobileHandle?: boolean;
   testIdPrefix?: string;
 }
 
@@ -52,6 +53,7 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
   selectedClientName = '',
   onSelect,
   bare = false,
+  hideMobileHandle = false,
   testIdPrefix = 'billing'
 }) => {
   const [query, setQuery] = useState('');
@@ -59,8 +61,11 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
 
   useEffect(() => {
     if (isOpen) {
-      const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 140);
-      return () => clearTimeout(t);
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 140);
+        return () => clearTimeout(t);
+      }
+      return;
     }
     setQuery('');
   }, [isOpen]);
@@ -89,9 +94,11 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
 
   const panelBody = (
     <>
-      <div className="min-[901px]:hidden pt-3 pb-1 flex justify-center shrink-0">
-        <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
-      </div>
+      {!hideMobileHandle && (
+        <div className="min-[901px]:hidden pt-3 pb-1 flex justify-center shrink-0">
+          <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
+        </div>
+      )}
 
       <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--nx-border)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -139,7 +146,7 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nx-sheet-scroll divide-y divide-[var(--nx-border)] pb-[env(safe-area-inset-bottom)]">
         {filteredClients.length === 0 ? (
           <div className="py-10 px-4 text-center text-xs text-[var(--nx-subtle)]">
             {clients.length === 0

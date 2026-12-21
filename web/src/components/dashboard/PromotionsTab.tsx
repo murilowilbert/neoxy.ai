@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useConfirmDialog } from '../ConfirmDialogProvider';
-import { NumberField } from '../NumberField';
+import {
+  formatCurrencyFromNumberBrl,
+  NumberField,
+  parseDecimalNumber
+} from '../NumberField';
 import { CustomSelect } from '../CustomSelect';
 
 export interface PromotionItem {
@@ -144,7 +148,7 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
   }, [selectablePool, pickerSearch, pickerCategory, pickerKind]);
 
   function previewPromoPrice(basePrice: number) {
-    const val = Number(String(form.discountValue || 0).replace(',', '.'));
+    const val = parseDecimalNumber(form.discountValue || 0);
     if (!Number.isFinite(val) || val <= 0 || basePrice <= 0) return basePrice;
     if (form.discountType === 'FIXED_PRICE') {
       return val < basePrice ? val : basePrice;
@@ -185,7 +189,10 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
       description: promo.description || '',
       appliesTo: promo.appliesTo || 'PRODUCTS',
       discountType: promo.discountType,
-      discountValue: String(promo.discountValue),
+      discountValue:
+        promo.discountType === 'FIXED_PRICE'
+          ? formatCurrencyFromNumberBrl(promo.discountValue)
+          : String(promo.discountValue),
       scope: promo.scope,
       targetCategory: promo.targetCategory || categories[0] || '',
       targetItemIds: Array.isArray(promo.targetItemIds) ? promo.targetItemIds : [],
@@ -245,7 +252,7 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
           description: form.description,
           appliesTo: form.appliesTo,
           discountType: form.discountType,
-          discountValue: Number(String(form.discountValue).replace(',', '.')),
+          discountValue: parseDecimalNumber(form.discountValue),
           scope: form.scope,
           targetCategory: form.scope === 'CATEGORY' ? form.targetCategory : null,
           targetItemIds: form.scope === 'PRODUCTS' ? form.targetItemIds : [],
@@ -547,12 +554,25 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
                   <CustomSelect
                     label="Regra de preço"
                     value={form.discountType}
-                    onChange={(val) =>
-                      setForm((p) => ({
-                        ...p,
-                        discountType: val as 'PERCENT' | 'FIXED_PRICE'
-                      }))
-                    }
+                    onChange={(val) => {
+                      const nextType = val as 'PERCENT' | 'FIXED_PRICE';
+                      setForm((p) => {
+                        const parsed = parseDecimalNumber(p.discountValue);
+                        const nextDiscountValue =
+                          nextType === 'FIXED_PRICE'
+                            ? Number.isFinite(parsed) && parsed > 0
+                              ? formatCurrencyFromNumberBrl(parsed)
+                              : ''
+                            : Number.isFinite(parsed) && parsed > 0
+                            ? String(Math.min(95, Math.round(parsed)))
+                            : '';
+                        return {
+                          ...p,
+                          discountType: nextType,
+                          discountValue: nextDiscountValue
+                        };
+                      });
+                    }}
                     options={[
                       { value: 'PERCENT', label: 'Porcentagem (%)' },
                       { value: 'FIXED_PRICE', label: 'Preço Fixo (R$)' }
@@ -564,6 +584,8 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
                     label={form.discountType === 'PERCENT' ? 'Desconto (%)' : 'Preço promocional (R$)'}
                     value={form.discountValue}
                     onChange={(val) => setForm((p) => ({ ...p, discountValue: val }))}
+                    currency={form.discountType === 'FIXED_PRICE'}
+                    allowDecimal={form.discountType === 'FIXED_PRICE'}
                     step={form.discountType === 'PERCENT' ? 1 : 0.5}
                     min={0.01}
                     required

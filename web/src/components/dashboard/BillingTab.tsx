@@ -30,7 +30,11 @@ import { apiDownloadBlob, apiFetch } from '../../lib/api';
 import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
-import { NumberField, parseDecimalNumber } from '../NumberField';
+import {
+  formatCurrencyFromNumberBrl,
+  NumberField,
+  parseDecimalNumber
+} from '../NumberField';
 import {
   BILLING_SORT_OPTIONS,
   NeoMonthPickerButton,
@@ -44,6 +48,7 @@ import {
   WhatsAppPickerButton
 } from '../WhatsAppContactPickerPopover';
 import { RegisteredClientsSidePanel } from '../RegisteredClientsSidePanel';
+import { CnpjLookupField } from '../CnpjLookupField';
 
 export interface BillingItem {
   id: string;
@@ -610,10 +615,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       customerDocument: doc.customerDocument ? formatCpfCnpj(doc.customerDocument) : '',
       customerPhone: doc.customerPhone || '',
       customerEmail: doc.customerEmail || '',
-      amount:
-        doc.amount !== undefined && doc.amount !== null
-          ? Number(doc.amount).toFixed(2).replace('.', ',')
-          : '',
+      amount: formatCurrencyFromNumberBrl(doc.amount),
       dueDate: doc.dueDate || '',
       status: resolveBillingEffectiveStatus(doc, todayIso),
       paused: Boolean(doc.paused),
@@ -668,10 +670,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         setForm((prev) => {
           const isNf = res.docRole === 'NF';
           const isClientLocked = manualClientLockRef.current || Boolean(prev.clientId);
-          const formattedExtractedAmount =
-            ext.amount !== null && ext.amount !== undefined && Number.isFinite(Number(ext.amount))
-              ? Number(ext.amount).toFixed(2).replace('.', ',')
-              : '';
+          const formattedExtractedAmount = formatCurrencyFromNumberBrl(ext.amount);
           // Quando sobe NF + Boleto, o vencimento do Boleto deve prevalecer caso o usuário não tenha digitado manualmente
           const nextDueDate =
             ext.dueDate && (!prev.dueDate.trim() || (!isNf && !dueDateManualRef.current))
@@ -1092,98 +1091,115 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             <h2 className="text-lg font-bold text-[var(--nx-text)]">Cobranças</h2>
           </div>
 
-          {/* Barra Global Compacta (linha única no desktop, CTA primário ancorado à direita) */}
-          <div className="flex flex-wrap xl:flex-nowrap items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
-            <div className="relative basis-full sm:basis-auto sm:flex-1 xl:flex-none xl:w-56">
-              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                inputMode="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                data-testid="billing-search-input"
-                placeholder="Pesquisar cliente, valor, CNPJ..."
-                className="nx-search-input w-full"
+          {/* Barra Global Compacta (2 linhas simétricas no mobile, linha única no desktop) */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2 flex-1 xl:justify-end">
+            {/* Linha 1 mobile: Busca + Mês ocupando 100% */}
+            <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 xl:flex-initial">
+              <div className="relative flex-1 min-w-0 sm:min-w-[200px] xl:w-56">
+                <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  inputMode="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  data-testid="billing-search-input"
+                  placeholder="Pesquisar cliente, valor, CNPJ..."
+                  className="nx-search-input w-full"
+                />
+              </div>
+
+              <NeoMonthPickerButton
+                value={monthFilter}
+                onChange={setMonthFilter}
+                allLabel="Todos"
+                testId="billing-month-btn"
               />
             </div>
 
-            <NeoMonthPickerButton
-              value={monthFilter}
-              onChange={setMonthFilter}
-              allLabel="Todos"
-              testId="billing-month-btn"
-            />
+            {/* Linha 2 mobile: Filtrar + Exportar + Nova preenchendo toda a largura sem espaços vazios */}
+            <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+              <NeoSortButton
+                value={sortBy}
+                options={BILLING_SORT_OPTIONS}
+                onChange={(key) => setSortBy(key as SortOption)}
+                defaultLabel="Filtrar"
+                testId="billing-sort-btn"
+                className="w-full sm:w-auto justify-center"
+              />
 
-            <NeoSortButton
-              value={sortBy}
-              options={BILLING_SORT_OPTIONS}
-              onChange={(key) => setSortBy(key as SortOption)}
-              defaultLabel="Filtrar"
-              testId="billing-sort-btn"
-            />
+              {/* Exportar PDF */}
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleExportPdf}
+                data-testid="billing-export-btn"
+                className="h-10 px-3 sm:pl-3.5 sm:pr-[18px] w-full sm:w-auto rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <FileDown className="w-4 h-4 shrink-0" />
+                )}
+                <span className="leading-none">Exportar</span>
+              </button>
 
-            {/* Exportar PDF */}
-            <button
-              type="button"
-              disabled={exportingPdf}
-              onClick={handleExportPdf}
-              data-testid="billing-export-btn"
-              className="h-10 pl-3.5 pr-[18px] rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-xs font-semibold leading-none text-[var(--nx-text)] inline-flex items-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              {exportingPdf ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : (
-                <FileDown className="w-4 h-4 shrink-0" />
-              )}
-              <span className="leading-none">Exportar</span>
-            </button>
-
-            {/* CTA Primário (+) */}
-            <button
-              type="button"
-              onClick={openCreateModal}
-              data-testid="billing-add-btn"
-              title="Nova cobrança ou subir Nota Fiscal / Boleto"
-              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span className="leading-none">Nova</span>
-            </button>
+              {/* CTA Primário (+) */}
+              <button
+                type="button"
+                onClick={openCreateModal}
+                data-testid="billing-add-btn"
+                title="Nova cobrança ou subir Nota Fiscal / Boleto"
+                className="nx-btn-primary h-10 px-3 sm:pl-3.5 sm:pr-[18px] w-full sm:w-auto justify-center text-xs leading-none whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="leading-none">Nova</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       {/* CARDS MOBILE (< md) */}
       <div className="md:hidden space-y-3" data-testid="billing-mobile-list">
-        {/* Chips de Status Rápido acima dos cards (Mobile) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {statusFilterTabs.map((tab) => {
-            const active = statusTab === tab.key;
-            return (
-              <button
-                key={`mob-${tab.key}`}
-                type="button"
-                onClick={() => setStatusTab(tab.key)}
-                className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
-                  active
-                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
-                <span className="leading-none">{tab.label}</span>
-                <span
-                  className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
+        {/* Chips de Status Rápido acima dos cards (Mobile) com degradê suave nas laterais */}
+        <div className="relative -mx-1" data-testid="billing-mobile-status-strip">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 z-10 bg-gradient-to-r from-[var(--nx-bg)] to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-bg)] to-transparent"
+          />
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-2 py-0.5">
+            {statusFilterTabs.map((tab) => {
+              const active = statusTab === tab.key;
+              return (
+                <button
+                  key={`mob-${tab.key}`}
+                  type="button"
+                  onClick={() => setStatusTab(tab.key)}
+                  className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                     active
-                      ? 'bg-white/15 text-current dark:bg-black/15'
-                      : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                      : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
+                  <span className="leading-none">{tab.label}</span>
+                  <span
+                    className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
+                      active
+                        ? 'bg-white/15 text-current dark:bg-black/15'
+                        : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
         {filteredAndSorted.length === 0 ? (
           <div className="nx-spotlight-card p-8 text-center text-xs text-[var(--nx-subtle)]">
@@ -1334,35 +1350,45 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           data-testid="billing-table-status-strip"
           className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
         >
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {statusFilterTabs.map((tab) => {
-              const active = statusTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  data-testid={`billing-status-tab-${tab.key}`}
-                  onClick={() => setStatusTab(tab.key)}
-                  className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
-                    active
-                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
-                      : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
-                  <span>{tab.label}</span>
-                  <span
-                    className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
+          <div className="relative -mx-2 min-w-0 flex-1 max-w-full">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-2.5 z-10 bg-gradient-to-r from-[var(--nx-surface)] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-7 z-10 bg-gradient-to-l from-[var(--nx-surface)] to-transparent"
+            />
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pl-2.5 pr-6 py-0.5">
+              {statusFilterTabs.map((tab) => {
+                const active = statusTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    data-testid={`billing-status-tab-${tab.key}`}
+                    onClick={() => setStatusTab(tab.key)}
+                    className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                       active
-                        ? 'bg-white/15 text-current dark:bg-black/15'
-                        : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                        ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                        : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                     }`}
                   >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${tab.dot}`} />
+                    <span>{tab.label}</span>
+                    <span
+                      className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
+                        active
+                          ? 'bg-white/15 text-current dark:bg-black/15'
+                          : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <span className="text-[11px] font-medium text-[var(--nx-subtle)] tabular-data shrink-0">
             {filteredAndSorted.length}{' '}
@@ -2244,52 +2270,49 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       )}
                     </div>
 
-                    <div className="nx-field !mb-0">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder=" "
-                        autoComplete="off"
-                        value={form.customerDocument}
-                        data-testid="billing-document-input"
-                        onChange={(e) => {
-                          const formatted = formatCpfCnpj(e.target.value);
-                          const digits = normalizeDigits(formatted);
-                          const matched =
-                            digits.length === 11 || digits.length === 14
-                              ? clients.find((c) => normalizeDigits(c.document) === digits)
-                              : undefined;
-                          if (matched) {
-                            setForm((prev) => ({
-                              ...prev,
-                              customerDocument: formatted,
-                              clientId: matched.id,
-                              customerName:
-                                matched.tradeName || matched.legalName || prev.customerName,
-                              customerPhone:
-                                matched.linkedContactPhone ||
-                                matched.phone ||
-                                prev.customerPhone,
-                              customerEmail: matched.email || prev.customerEmail
-                            }));
-                            setSuggestedClientPrompt(null);
-                            if (form.clientId !== matched.id) {
-                              onNotify(`Cliente "${matched.tradeName}" preenchido pelo CPF/CNPJ.`);
-                            }
-                          } else {
-                            setForm((p) => ({ ...p, customerDocument: formatted }));
-                          }
-                        }}
-                      />
-                      <label>CPF / CNPJ</label>
-                    </div>
+                    <CnpjLookupField
+                      value={form.customerDocument}
+                      onChange={(formatted) => setForm((p) => ({ ...p, customerDocument: formatted }))}
+                      clients={clients}
+                      selectedClientId={form.clientId || null}
+                      testId="billing-document-input"
+                      onApplyRegisteredClient={(client) => {
+                        applyClientToForm(
+                          client,
+                          `Cliente cadastrado "${client.tradeName}" aplicado pelo CPF/CNPJ.`
+                        );
+                      }}
+                      onApplyCnpjData={(data, { preserveExisting }) => {
+                        setForm((prev) => {
+                          const keep = preserveExisting || Boolean(prev.clientId);
+                          return {
+                            ...prev,
+                            customerDocument: data.document || prev.customerDocument,
+                            customerName:
+                              keep && prev.customerName.trim()
+                                ? prev.customerName
+                                : data.tradeName || data.legalName || prev.customerName,
+                            customerPhone:
+                              keep && prev.customerPhone.trim()
+                                ? prev.customerPhone
+                                : data.phone || prev.customerPhone,
+                            customerEmail:
+                              keep && prev.customerEmail.trim()
+                                ? prev.customerEmail
+                                : data.email || prev.customerEmail
+                          };
+                        });
+                        onNotify('Dados do CNPJ aplicados na cobrança.');
+                      }}
+                    />
                   </div>
 
                   {/* Telefone WhatsApp (digitável + ícone seletor de contato) + E-mail (auto-preenchimento NEO) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="nx-field !mb-0 relative">
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="tel"
                         placeholder=" "
                         value={form.customerPhone}
                         data-testid="billing-phone-input"
@@ -2352,7 +2375,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                           setFieldErrors((p) => ({ ...p, amount: undefined }));
                         }
                       }}
-                      allowDecimal
+                      currency
                       step={1}
                       min={0}
                       error={fieldErrors.amount}

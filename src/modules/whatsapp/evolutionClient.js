@@ -320,7 +320,23 @@ class EvolutionClient {
    * de "digitando..." em TODOS os JIDs do destinatário (@lid iOS + @s.whatsapp.net canônico).
    * Envia payload limpo (sem `presence` na raiz de /message/sendText) para compatibilidade total com Evolution v2.3.7.
    */
+  /**
+   * Blindagem final anti-vazamento de tags internas de IA antes do envio real no WhatsApp.
+   */
+  sanitizeOutgoingText(rawText) {
+    return String(rawText || '')
+      .replace(/\[[A-Z][A-Z0-9_]{2,}[a-zA-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/g, '')
+      .replace(/\[(?:NO_RESPONSE|HANDOFF|SEND_LOCATION|SEND_VCARD|SEND_REVIEW|SEND_BILLING_FILES)\]/gi, '')
+      .replace(/\[(?:SENTIMENT|REACT|POLL|MISSED_DEMAND):[^\]]+\]/gi, '')
+      .replace(/\{\{COD:[^\}]+\}\}/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   async sendTextMessage(instanceName, number, text, quotedMessageKey = null, overrideCfg = null, options = {}) {
+    const safeText = this.sanitizeOutgoingText(text);
+    if (!safeText) return null;
+
     const httpClient = this.getHttpClient(overrideCfg);
     const quotedJid = String(quotedMessageKey?.remoteJid || '').trim();
     const quotedAltJid = String(quotedMessageKey?.remoteJidAlt || '').trim();
@@ -347,7 +363,7 @@ class EvolutionClient {
 
     const basePayload = {
       number: target,
-      text
+      text: safeText
     };
     const payload = { ...basePayload };
     const sanitizedQuoted = this.buildSanitizedQuotedKey(quotedMessageKey, target);

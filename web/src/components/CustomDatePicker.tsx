@@ -295,7 +295,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         onClick={() => setOpen((o) => !o)}
         className={
           variant === 'embedded'
-            ? 'relative w-full h-full flex items-end justify-between pl-3 pr-14 pb-[5px] pt-[18px] text-[13px] bg-transparent border-0 outline-none text-left'
+            ? 'relative w-full h-full flex items-end justify-between pl-[14px] pr-14 pb-[7px] pt-[20px] text-[13.5px] md:pl-[12px] md:pb-[5px] md:pt-[18px] md:text-[13px] bg-transparent border-0 outline-none text-left'
             : `w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-all bg-[var(--nx-surface)] text-left ${
                 open
                   ? 'border-[var(--nx-primary)] ring-2 ring-[var(--nx-primary)]/15'

@@ -149,7 +149,8 @@ const SKIP_XSS_FIELDS = new Set([
   'token',
   'media',
   'audio',
-  'document'
+  'document',
+  'signatureDataUrl'
 ]);
 
 const XSS_PATTERNS = [
@@ -401,6 +402,82 @@ function validateMediaUpload(buffer, declaredMime = '') {
   };
 }
 
+/**
+ * Valida anexos do módulo Vendas / Orçamentos (fotos + PDF + Office + TXT) com verificação de Magic Bytes.
+ * Bloqueia estritamente SVG, HTML, scripts e executáveis (OWASP Stored XSS / Unrestricted Upload).
+ */
+function validateQuoteAttachmentUpload(buffer, declaredMime = '', originalFileName = '') {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) {
+    throw new Error('Arquivo vazio ou corrompido.');
+  }
+  const normDeclared = String(declaredMime || '').toLowerCase().split(';')[0].trim();
+  const extFromName = String(originalFileName || '').toLowerCase().split('.').pop() || '';
+
+  const blockedMimes = new Set([
+    'image/svg+xml',
+    'text/html',
+    'application/xhtml+xml',
+    'application/javascript',
+    'text/javascript',
+    'application/x-msdownload',
+    'application/x-sh'
+  ]);
+  if (blockedMimes.has(normDeclared) || ['svg', 'html', 'htm', 'js', 'mjs', 'exe', 'bat', 'cmd', 'sh', 'php'].includes(extFromName)) {
+    throw new Error('Tipo de arquivo bloqueado por segurança. Envie fotos (JPG, PNG, WebP) ou documentos (PDF, DOCX, XLSX, TXT).');
+  }
+
+  // 1. Imagens (JPG, PNG, WebP)
+  const imgMime = detectMagicMime(buffer);
+  if (imgMime && imgMime.startsWith('image/')) {
+    const spec = ALLOWED_MEDIA_MIMES[imgMime];
+    return { mime: imgMime, ext: spec.ext, mediaType: 'image' };
+  }
+
+  // 2. PDF (%PDF)
+  if (buffer.slice(0, 4).toString('ascii') === '%PDF') {
+    return { mime: 'application/pdf', ext: '.pdf', mediaType: 'document' };
+  }
+
+  // 3. Office OpenXML (DOCX / XLSX -> assinatura ZIP PK\x03\x04)
+  if (buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05)) {
+    if (extFromName === 'xlsx' || normDeclared.includes('spreadsheetml')) {
+      return {
+        mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ext: '.xlsx',
+        mediaType: 'document'
+      };
+    }
+    if (extFromName === 'docx' || normDeclared.includes('wordprocessingml')) {
+      return {
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ext: '.docx',
+        mediaType: 'document'
+      };
+    }
+  }
+
+  // 4. Office legado OLE2 (.doc / .xls -> D0 CF 11 E0)
+  if (buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0) {
+    if (extFromName === 'xls' || normDeclared === 'application/vnd.ms-excel') {
+      return { mime: 'application/vnd.ms-excel', ext: '.xls', mediaType: 'document' };
+    }
+    if (extFromName === 'doc' || normDeclared === 'application/msword') {
+      return { mime: 'application/msword', ext: '.doc', mediaType: 'document' };
+    }
+  }
+
+  // 5. Texto simples (.txt) sem tags HTML/script
+  if (normDeclared === 'text/plain' || extFromName === 'txt') {
+    const snippet = buffer.slice(0, 4096).toString('utf8');
+    if (containsXssPayload(snippet) || /<\s*html\b/i.test(snippet)) {
+      throw new Error('Conteúdo HTML/script não é permitido em anexos de texto.');
+    }
+    return { mime: 'text/plain', ext: '.txt', mediaType: 'document' };
+  }
+
+  throw new Error('Formato de anexo não suportado. Envie imagens (JPG, PNG, WebP) ou documentos (PDF, DOC, DOCX, XLS, XLSX, TXT).');
+}
+
 // =========================================================================
 // 7. COMPARAÇÃO EM TEMPO CONSTANTE (ANTI-TIMING ATTACK)
 // =========================================================================
@@ -635,5 +712,6 @@ module.exports = {
   validateSafeExternalUrl,
   assertSafePublicUrl,
   validateMediaUpload,
+  validateQuoteAttachmentUpload,
   timingSafeEqualStr
 };

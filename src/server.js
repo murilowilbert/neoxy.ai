@@ -16,6 +16,8 @@ const {
 } = require('./modules/auth/authMiddleware');
 const businessModuleService = require('./modules/business/businessModuleService');
 const billingService = require('./modules/business/billingService');
+const salesService = require('./modules/business/salesService');
+const lookupService = require('./modules/business/lookupService');
 const crmExtensionsService = require('./modules/business/crmExtensionsService');
 const agendaService = require('./modules/business/agendaService');
 const linkHubService = require('./modules/business/linkHubService');
@@ -33,6 +35,7 @@ const {
   protectErrorResponses,
   globalErrorHandler,
   validateMediaUpload,
+  validateQuoteAttachmentUpload,
   timingSafeEqualStr
 } = require('./middleware/security');
 
@@ -252,7 +255,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, requireTenantAccess, async (
       delete safeSettings.whatsappCapabilities;
       delete safeSettings.adminCapabilities;
       delete safeSettings.agendaFeatures;
+      delete safeSettings.salesQuoteConfig;
       delete safeSettings._pilotSeeded;
+      delete safeSettings._salesModuleBootstrapped;
     }
 
     const updated = await tenantService.updateTenantSettings(
@@ -294,6 +299,45 @@ app.patch('/api/admin/tenants/:slug/whatsapp-capabilities', requireAuth, require
       whatsappCapabilities: result.whatsappCapabilities,
       tenant: result.tenant
     });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Personalização Modular do Formulário de Orçamento / Vendas por Empresa (Super Admin)
+app.patch('/api/admin/tenants/:slug/sales-config', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const result = await tenantService.updateTenantSalesConfig(req.params.slug, req.body || {});
+    res.json({
+      success: true,
+      salesQuoteConfig: result.salesQuoteConfig,
+      tenant: result.tenant
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Consultas Públicas Seguras (Anti-SSRF allowlisted): CNPJ e CEP
+const lookupLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 40,
+  message: 'Muitas consultas de CNPJ/CEP em sequência. Aguarde alguns segundos.'
+});
+
+app.get('/api/lookup/cnpj/:cnpj', requireAuth, lookupLimiter, async (req, res) => {
+  try {
+    const data = await lookupService.lookupCnpj(req.params.cnpj);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/lookup/cep/:cep', requireAuth, lookupLimiter, async (req, res) => {
+  try {
+    const data = await lookupService.lookupCep(req.params.cep);
+    res.json({ success: true, data });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -1153,6 +1197,200 @@ app.post('/api/tenants/:slug/professionals', requireAuth, requireTenantAccess, r
 app.delete('/api/tenants/:slug/professionals/:professionalId', requireAuth, requireTenantAccess, requireModule('services'), async (req, res) => {
   try {
     await businessModuleService.deleteProfessional(req.tenant.id, req.params.professionalId);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// B3. Equipamentos (Equipe -> Equipamentos)
+app.get('/api/tenants/:slug/equipment', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const equipment = await businessModuleService.listEquipment(req.tenant.id);
+    res.json({ success: true, equipment });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/equipment', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    const equipment = await businessModuleService.createOrUpdateEquipment(req.tenant.id, req.body || {});
+    res.json({ success: true, equipment });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/equipment/:equipmentId', requireAuth, requireTenantAccess, async (req, res) => {
+  try {
+    await businessModuleService.deleteEquipment(req.tenant.id, req.params.equipmentId);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// B4. Módulo Vendas / Orçamentos (sales)
+app.get('/api/tenants/:slug/sales', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const data = await salesService.listSalesQuotes(req.tenant.id);
+    const salesQuoteConfig = salesService.getSalesQuoteConfig(req.tenant);
+    res.json({ success: true, ...data, salesQuoteConfig });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const quote = await salesService.createOrUpdateSalesQuote(req.tenant.id, req.tenant, req.body || {});
+    res.json({ success: true, quote });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/export-pdf', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const { ids = null, monthLabel = 'Todos', statusLabel = 'Todos' } = req.body || {};
+    const { quotes } = await salesService.listSalesQuotes(req.tenant.id);
+    const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
+    const filtered = idSet ? quotes.filter((q) => idSet.has(q.id)) : quotes;
+    const buffer = await salesService.generateSalesSummaryReportPdf({
+      tenant: req.tenant,
+      quotes: filtered,
+      monthLabel,
+      statusLabel
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    setDownloadDisposition(res, `Relatorio_Vendas_${req.tenant.slug}.pdf`);
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/pix-qrcode', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const result = await salesService.generateTenantPixQr(req.tenant, req.body || {});
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/attachments/upload', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const { fileBase64 = '', mimeType = '', fileName = 'anexo' } = req.body || {};
+    if (!fileBase64) {
+      return res.status(400).json({ success: false, error: 'Nenhum arquivo enviado.' });
+    }
+    const match = String(fileBase64).match(/^data:([^;]+);base64,(.+)$/);
+    const resolvedMime = (match ? match[1] : mimeType).toLowerCase();
+    const rawB64 = match ? match[2] : String(fileBase64);
+    const buffer = Buffer.from(rawB64, 'base64');
+
+    const maxBytes = 10 * 1024 * 1024;
+    if (buffer.length > maxBytes) {
+      return res.status(400).json({ success: false, error: 'Anexo excede o limite máximo de 10 MB.' });
+    }
+
+    const validated = validateQuoteAttachmentUpload(buffer, resolvedMime, fileName);
+    const safeFileName = `${req.tenant.slug}-qatt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${validated.ext}`;
+
+    await prismaClient.mediaAsset.create({
+      data: {
+        tenantId: req.tenant.id,
+        filename: safeFileName,
+        mimeType: validated.mime,
+        sizeBytes: buffer.length,
+        data: buffer
+      }
+    });
+
+    try {
+      fs.writeFileSync(path.join(uploadsDir, safeFileName), buffer);
+    } catch {
+      // persistido no banco MediaAsset
+    }
+
+    res.json({
+      success: true,
+      attachment: {
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        url: `/uploads/${safeFileName}`,
+        fileName: String(fileName || safeFileName).slice(0, 140),
+        mimeType: validated.mime,
+        mediaType: validated.mediaType,
+        sizeBytes: buffer.length,
+        caption: ''
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/sales/:quoteId/status', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const quote = await salesService.updateSalesQuoteStatus(req.tenant.id, req.params.quoteId, req.body?.status);
+    res.json({ success: true, quote });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/:quoteId/duplicate', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const quote = await salesService.duplicateSalesQuote(req.tenant.id, req.tenant, req.params.quoteId);
+    res.json({ success: true, quote });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/sales/:quoteId/pdf', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const { buffer, fileName } = await salesService.buildQuotePdfBuffer(req.tenant, req.params.quoteId);
+    res.setHeader('Content-Type', 'application/pdf');
+    setDownloadDisposition(res, fileName);
+    res.send(buffer);
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/:quoteId/send-whatsapp', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const result = await salesService.sendSalesQuoteViaWhatsApp(req.tenant, req.params.quoteId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/:quoteId/send-email', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const result = await salesService.sendSalesQuoteViaEmail(req.tenant, req.params.quoteId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/sales/:quoteId/generate-billing', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const result = await salesService.convertQuoteToBilling(req.tenant.id, req.params.quoteId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/sales/:quoteId', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    await salesService.deleteSalesQuote(req.tenant.id, req.params.quoteId);
     res.json({ success: true });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });

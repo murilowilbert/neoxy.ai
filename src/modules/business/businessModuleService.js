@@ -576,6 +576,66 @@ async function deleteProfessional(tenantId, professionalId) {
 }
 
 /**
+ * Equipment CRUD (Equipe -> Equipamentos)
+ */
+async function listEquipment(tenantId) {
+  return prisma.equipment.findMany({
+    where: { tenantId },
+    orderBy: { name: 'asc' }
+  });
+}
+
+async function createOrUpdateEquipment(tenantId, data) {
+  const name = String(data.name || '').trim();
+  if (!name) {
+    throw new Error('Informe o nome do equipamento.');
+  }
+  const payload = {
+    name,
+    category: data.category ? String(data.category).trim() : null,
+    identifier: data.identifier ? String(data.identifier).trim() : null,
+    notes: data.notes ? String(data.notes).trim() : null,
+    active: typeof data.active === 'boolean' ? data.active : true
+  };
+
+  if (data.id) {
+    const owned = await prisma.equipment.findFirst({
+      where: { id: String(data.id), tenantId },
+      select: { id: true }
+    });
+    if (!owned) {
+      throw new Error('Equipamento não encontrado ou sem permissão para este estabelecimento.');
+    }
+    const updated = await prisma.equipment.update({
+      where: { id: owned.id },
+      data: payload
+    });
+    realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'equipment' });
+    return updated;
+  }
+
+  const created = await prisma.equipment.create({
+    data: {
+      tenantId,
+      ...payload
+    }
+  });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'equipment' });
+  return created;
+}
+
+async function deleteEquipment(tenantId, equipmentId) {
+  const res = await prisma.equipment.deleteMany({
+    where: { id: String(equipmentId), tenantId }
+  });
+  if (!res || res.count === 0) {
+    throw new Error('Equipamento não encontrado para esta empresa.');
+  }
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'equipment' });
+  return res;
+}
+
+/**
  * Clients / CRM Cadastro de Clientes (CPF/CNPJ, Razão Social, Nome Fantasia, Representante, Endereço, Telefone, E-mail, Foto)
  */
 async function listClients(tenantId, search = '') {
@@ -902,6 +962,7 @@ async function createOrUpdateAppointment(tenantId, data) {
   const payload = {
     customerName: String(data.customerName || '').trim() || 'Cliente',
     customerPhone: String(data.customerPhone || '').trim(),
+    customerDocument: data.customerDocument !== undefined ? (String(data.customerDocument || '').trim() || null) : undefined,
     title: data.title !== undefined ? (String(data.title || '').trim() || null) : undefined,
     address: data.address !== undefined ? (String(data.address || '').trim() || null) : undefined,
     serviceId: data.serviceId || null,
@@ -1176,6 +1237,9 @@ module.exports = {
   listProfessionals,
   createOrUpdateProfessional,
   deleteProfessional,
+  listEquipment,
+  createOrUpdateEquipment,
+  deleteEquipment,
   listClients,
   createOrUpdateClient,
   deleteClient,

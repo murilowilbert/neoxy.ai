@@ -91,7 +91,7 @@ export const WhatsAppPickerButton: React.FC<WhatsAppPickerButtonProps> = ({ acti
     aria-label="Selecionar contato do WhatsApp"
     aria-expanded={active}
     title="Selecionar contato do WhatsApp"
-    className={`w-[32px] h-[32px] sm:w-[30px] sm:h-[30px] rounded-lg sm:rounded-md flex items-center justify-center transition-all border shrink-0 active:scale-95 ${
+    className={`w-[32px] h-[32px] md:w-[30px] md:h-[30px] rounded-lg md:rounded-md flex items-center justify-center transition-all border shrink-0 active:scale-95 ${
       active
         ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
         : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-500 hover:text-white hover:border-emerald-500'
@@ -109,6 +109,7 @@ interface WhatsAppContactsSidePanelProps {
   onSelect: (contact: WhatsAppContactItem) => void;
   standalone?: boolean;
   bare?: boolean;
+  hideMobileHandle?: boolean;
 }
 
 /**
@@ -124,15 +125,19 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
   selectedPhone = '',
   onSelect,
   standalone = false,
-  bare = false
+  bare = false,
+  hideMobileHandle = false
 }) => {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
-      const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 140);
-      return () => clearTimeout(t);
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 140);
+        return () => clearTimeout(t);
+      }
+      return;
     }
     setQuery('');
   }, [isOpen]);
@@ -163,9 +168,11 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
   const panelBody = (
     <>
       {/* Pílula visual de Bottom Sheet no mobile */}
-      <div className={`${standalone ? 'sm:hidden' : 'min-[901px]:hidden'} pt-3 pb-1 flex justify-center shrink-0`}>
-        <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
-      </div>
+      {!hideMobileHandle && (
+        <div className={`${standalone ? 'sm:hidden' : 'min-[901px]:hidden'} pt-3 pb-1 flex justify-center shrink-0`}>
+          <div className="w-10 h-1.5 rounded-full bg-[var(--nx-border-strong)]" />
+        </div>
+      )}
 
       <div className="px-5 py-3.5 sm:py-4 border-b border-[var(--nx-border)] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
@@ -214,7 +221,7 @@ export const WhatsAppContactsSidePanel: React.FC<WhatsAppContactsSidePanelProps>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nx-sheet-scroll divide-y divide-[var(--nx-border)] pb-[env(safe-area-inset-bottom)]">
         {visibleContacts.length === 0 ? (
           <div className="p-6 text-center text-xs text-[var(--nx-subtle)]">
             {contacts.length === 0

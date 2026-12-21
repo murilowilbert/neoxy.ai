@@ -15,6 +15,43 @@ export function parseDecimalNumber(raw: string | number | null | undefined): num
   return Number(normalized);
 }
 
+/**
+ * Formata digitação de trás para frente em moeda BRL (estilo máquina de cartão / app bancário):
+ * "1" -> "0,01", "12" -> "0,12", "120000" -> "1.200,00".
+ * Quando vazio ou zerado, retorna "" para manter o floating label no estado inicial.
+ */
+export function formatCurrencyMaskBrl(raw: string): string {
+  const rawDigits = String(raw ?? '')
+    .replace(/\D/g, '')
+    .replace(/^0+/, '');
+  if (!rawDigits) return '';
+  const digits = rawDigits.slice(0, 11);
+  const cents = Number(digits);
+  if (!Number.isFinite(cents) || cents === 0) return '';
+  return (cents / 100).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
+/**
+ * Formata um número vindo do banco/API (ex.: 1200 ou 150.5) para o formato da máscara BRL ("1.200,00").
+ */
+export function formatCurrencyFromNumberBrl(
+  val?: number | string | null,
+  options?: { allowZero?: boolean }
+): string {
+  if (val === undefined || val === null || val === '') return '';
+  const num = typeof val === 'number' ? val : parseDecimalNumber(val);
+  if (!Number.isFinite(num)) return '';
+  if (num < 0) return '';
+  if (num === 0) return options?.allowZero ? '0,00' : '';
+  return num.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
 interface NumberFieldProps {
   label: string;
   value: string | number;
@@ -24,6 +61,7 @@ interface NumberFieldProps {
   max?: number;
   required?: boolean;
   allowDecimal?: boolean;
+  currency?: boolean;
   error?: string;
   shake?: boolean;
   testId?: string;
@@ -31,7 +69,8 @@ interface NumberFieldProps {
 }
 
 /**
- * Campo numérico com setas customizadas elegantes e suporte nativo a vírgula decimal (pt-BR).
+ * Campo numérico com setas customizadas elegantes e suporte nativo a vírgula decimal (pt-BR)
+ * e digitação monetária de trás para frente (,00) quando `currency` está ativo.
  */
 export const NumberField: React.FC<NumberFieldProps> = ({
   label,
@@ -42,6 +81,7 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   max,
   required = false,
   allowDecimal = true,
+  currency = false,
   error,
   shake = false,
   testId,
@@ -55,6 +95,11 @@ export const NumberField: React.FC<NumberFieldProps> = ({
     let next = current + direction * step;
     if (min !== undefined && next < min) next = min;
     if (max !== undefined && next > max) next = max;
+
+    if (currency) {
+      onChange(formatCurrencyFromNumberBrl(next, { allowZero: required && min === 0 }));
+      return;
+    }
 
     const strVal = String(value ?? '');
     const currentDecimals = strVal.includes(',')
@@ -74,6 +119,10 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   }
 
   function handleInputChange(raw: string) {
+    if (currency) {
+      onChange(formatCurrencyMaskBrl(raw));
+      return;
+    }
     if (!allowDecimal) {
       const sanitized =
         min !== undefined && min >= 0 ? raw.replace(/\D/g, '') : raw.replace(/[^\d-]/g, '');
@@ -95,7 +144,9 @@ export const NumberField: React.FC<NumberFieldProps> = ({
     >
       <input
         type="text"
-        inputMode={allowDecimal ? 'decimal' : 'numeric'}
+        inputMode={currency ? 'numeric' : allowDecimal ? 'decimal' : 'numeric'}
+        pattern={!currency && !allowDecimal ? '[0-9]*' : undefined}
+        autoComplete={currency ? 'off' : undefined}
         placeholder=" "
         value={value}
         onChange={(e) => handleInputChange(e.target.value)}
@@ -142,6 +193,8 @@ interface CompactNumberInputProps {
   step?: number;
   min?: number;
   max?: number;
+  allowDecimal?: boolean;
+  currency?: boolean;
   ariaLabel?: string;
   className?: string;
   inputClassName?: string;
@@ -157,6 +210,8 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
   step = 1,
   min = 0,
   max,
+  allowDecimal = true,
+  currency = false,
   ariaLabel = 'Valor numérico',
   className = '',
   inputClassName = ''
@@ -164,30 +219,46 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
   const decimals = String(step).includes('.') ? String(step).split('.')[1].length : 0;
 
   function adjust(direction: 1 | -1) {
-    const parsed = Number(String(value ?? '').replace(',', '.'));
+    const parsed = parseDecimalNumber(value);
     const current = Number.isFinite(parsed) ? parsed : 0;
     let next = current + direction * step;
     if (min !== undefined && next < min) next = min;
     if (max !== undefined && next > max) next = max;
+    if (currency) {
+      onChange(formatCurrencyFromNumberBrl(next));
+      return;
+    }
     const formatted =
       decimals > 0 ? Number(next.toFixed(decimals)).toString() : String(Math.round(next));
     onChange(formatted);
   }
 
+  function handleChange(raw: string) {
+    if (currency) {
+      onChange(formatCurrencyMaskBrl(raw));
+      return;
+    }
+    if (!allowDecimal) {
+      onChange(min !== undefined && min >= 0 ? raw.replace(/\D/g, '') : raw.replace(/[^\d-]/g, ''));
+      return;
+    }
+    onChange(min !== undefined && min >= 0 ? raw.replace(/[^\d.,]/g, '') : raw.replace(/[^\d.,-]/g, ''));
+  }
+
   return (
     <div className={`nx-inline-stepper-wrap ${className}`.trim()}>
       <input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
+        type="text"
+        inputMode={currency ? 'numeric' : allowDecimal ? 'decimal' : 'numeric'}
+        pattern={!currency && !allowDecimal ? '[0-9]*' : undefined}
+        autoComplete={currency ? 'off' : undefined}
         placeholder={placeholder}
         aria-label={ariaLabel}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => handleChange(e.target.value)}
         className={`w-full h-10 px-2.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] tabular-data focus:outline-none focus:border-[var(--nx-primary)] ${inputClassName}`.trim()}
       />
-      <div className="nx-num-stepper">
+      <div className="nx-num-stepper nx-num-stepper--compact">
         <button
           type="button"
           tabIndex={-1}
@@ -195,7 +266,7 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
           aria-label={`Aumentar ${ariaLabel}`}
           title="Aumentar"
         >
-          <ChevronUp className="w-3 h-3" />
+          <ChevronUp className="w-2.5 h-2.5" />
         </button>
         <button
           type="button"
@@ -204,7 +275,7 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
           aria-label={`Diminuir ${ariaLabel}`}
           title="Diminuir"
         >
-          <ChevronDown className="w-3 h-3" />
+          <ChevronDown className="w-2.5 h-2.5" />
         </button>
       </div>
     </div>
