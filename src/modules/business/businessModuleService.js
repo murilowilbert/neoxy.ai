@@ -6,10 +6,30 @@ const billingService = require('./billingService');
 const realtimeBus = require('../realtime/realtimeBus');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const whatsappSyncService = require('../whatsapp/whatsappSyncService');
+const chatSessionService = require('../chat/chatSessionService');
 const { assertSafePublicUrl, validateSafeExternalUrl } = require('../../middleware/security');
 
 const AVATAR_MISS_TTL_MS = 15 * 60 * 1000;
 const avatarMissCache = new Map();
+const EVO_MSG_SYNC_TTL_MS = 10 * 1000;
+const evoMsgSyncCache = new Map();
+
+function normalizeMsgCompareText(txt) {
+  return String(txt || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function getBrCanonicalGroupKey(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return String(rawPhone || '').trim();
+  const norm = digits.startsWith('55') && digits.length >= 12 ? digits.slice(2) : digits;
+  if (norm.length >= 10) {
+    return `br:${norm.slice(0, 2)}:${norm.slice(-8)}`;
+  }
+  return digits;
+}
 
 function isWhatsAppAvatarUrlExpired(url) {
   const raw = String(url || '').trim();
@@ -1068,9 +1088,102 @@ async function deleteDocument(tenantId, documentId) {
 
 /**
  * Live Inbox & Human Handoff Control
+ * Unifica variantes 12/13 dígitos BR, busca as 80 mensagens MAIS RECENTES
+ * e sincroniza sob demanda (com cooldown leve) mensagens recentes da Evolution API
+ * (incluindo contatos @lid) para que mensagens de clientes nunca desapareçam.
  */
-async function listChatSessionsWithLastMessage(tenantId) {
-  const [sessions, contacts, clients, tenant, waSessions] = await Promise.all([
+async function syncMissingEvolutionMessages({
+  tenant,
+  instanceName,
+  overrideCfg,
+  canonicalPhone,
+  phoneVariants,
+  existingMessages
+}) {
+  if (!tenant?.id || !instanceName || !canonicalPhone) return false;
+  const remoteMsgs = await evolutionClient
+    .fetchRecentMessagesForContact(instanceName, canonicalPhone, overrideCfg, 25)
+    .catch(() => []);
+  if (!Array.isArray(remoteMsgs) || remoteMsgs.length === 0) return false;
+
+  const knownWaIds = new Set();
+  const existingSignatures = [];
+  for (const m of existingMessages || []) {
+    const meta = parseJsonSafe(m.metadata, {});
+    if (meta?.waMessageKey?.id) knownWaIds.add(String(meta.waMessageKey.id));
+    existingSignatures.push({
+      isFromMe: m.role !== 'user',
+      text: normalizeMsgCompareText(m.content),
+      ts: new Date(m.createdAt).getTime()
+    });
+  }
+
+  let insertedAny = false;
+  for (const rm of remoteMsgs) {
+    if (!rm?.waId || knownWaIds.has(rm.waId)) continue;
+    const normText = normalizeMsgCompareText(rm.text);
+    const isDuplicateContent = existingSignatures.some(
+      (sig) =>
+        sig.isFromMe === Boolean(rm.fromMe) &&
+        Math.abs(sig.ts - rm.timestampMs) <= 120 * 1000 &&
+        (sig.text === normText || (normText && sig.text.endsWith(normText)) || (sig.text && normText.endsWith(sig.text)))
+    );
+    if (isDuplicateContent) {
+      knownWaIds.add(rm.waId);
+      continue;
+    }
+
+    // Classifica origem: cliente (`user`) vs saída (`human_agent` se assinado `*Nome:*` ou manual)
+    let role = 'user';
+    if (rm.fromMe) {
+      const hasHumanSig = /^\*[^*\n]{1,32}:\*\s*\n/.test(rm.text || '');
+      role = hasHumanSig ? 'human_agent' : 'model';
+    }
+
+    let persistedUrl = null;
+    if (rm.mediaType && rm.messageKey?.id && ['audio', 'image', 'document'].includes(rm.mediaType)) {
+      const fetched = await evolutionClient.getMediaBase64(instanceName, rm.messageKey, overrideCfg).catch(() => null);
+      if (fetched?.base64) {
+        const saved = await chatSessionService
+          .persistChatMedia(tenant, fetched.base64, fetched.mimeType || rm.mimeType || 'application/octet-stream')
+          .catch(() => null);
+        if (saved?.url) persistedUrl = saved.url;
+      }
+    }
+
+    await chatSessionService
+      .appendMessage({
+        tenantId: tenant.id,
+        customerPhone: canonicalPhone,
+        role,
+        content: rm.text,
+        mediaType: rm.mediaType || null,
+        mediaUrl: persistedUrl,
+        createdAt: new Date(rm.timestampMs),
+        silent: true,
+        metadata: {
+          waMessageKey: rm.messageKey || { id: rm.waId, fromMe: Boolean(rm.fromMe), remoteJid: rm.remoteJid },
+          fileName: rm.fileName || null,
+          mimeType: rm.mimeType || null,
+          syncedFromEvolution: true
+        }
+      })
+      .catch(() => {});
+
+    knownWaIds.add(rm.waId);
+    existingSignatures.push({
+      isFromMe: Boolean(rm.fromMe),
+      text: normText,
+      ts: rm.timestampMs
+    });
+    insertedAny = true;
+  }
+
+  return insertedAny;
+}
+
+async function listChatSessionsWithLastMessage(tenantId, options = {}) {
+  const [rawSessions, contacts, clients, tenant, waSessions] = await Promise.all([
     prisma.chatSession.findMany({
       where: { tenantId },
       orderBy: { lastInteraction: 'desc' }
@@ -1089,6 +1202,36 @@ async function listChatSessionsWithLastMessage(tenantId) {
       orderBy: { updatedAt: 'desc' }
     })
   ]);
+
+  // Agrupa e unifica sessões duplicadas do mesmo contato (12 vs 13 dígitos BR)
+  const groupedMap = new Map();
+  const nowDate = new Date();
+  for (const s of rawSessions) {
+    const groupKey = getBrCanonicalGroupKey(s.customerPhone);
+    const existing = groupedMap.get(groupKey);
+    const sPausedActive = Boolean(s.pausedUntil && new Date(s.pausedUntil) > nowDate);
+    if (!existing) {
+      groupedMap.set(groupKey, {
+        primary: s,
+        phones: new Set([s.customerPhone, ...chatSessionService.getBrazilianPhoneVariants(s.customerPhone)]),
+        activePausedUntil: sPausedActive ? s.pausedUntil : null,
+        mergedStateData: s.stateData
+      });
+    } else {
+      existing.phones.add(s.customerPhone);
+      for (const v of chatSessionService.getBrazilianPhoneVariants(s.customerPhone)) {
+        existing.phones.add(v);
+      }
+      if (sPausedActive && (!existing.activePausedUntil || new Date(s.pausedUntil) > new Date(existing.activePausedUntil))) {
+        existing.activePausedUntil = s.pausedUntil;
+        existing.mergedStateData = s.stateData || existing.mergedStateData;
+      }
+      if (!existing.primary.customerName && s.customerName) {
+        existing.primary = { ...existing.primary, customerName: s.customerName };
+      }
+    }
+  }
+  const mergedSessions = Array.from(groupedMap.values());
 
   const contactByKey = new Map();
   for (const c of contacts) {
@@ -1117,15 +1260,72 @@ async function listChatSessionsWithLastMessage(tenantId) {
   const overrideCfg = tenant ? whatsappSyncService.getOverrideCfg(tenant) : null;
   const nowTs = Date.now();
   let liveLookupsBudget = 15;
+  const focusGroupKey = options?.focusPhone ? getBrCanonicalGroupKey(options.focusPhone) : null;
+  const forceSync = Boolean(options?.forceSync);
+  let evoSyncBudget = instanceName ? (focusGroupKey ? 1 : 4) : 0;
 
   const enriched = await Promise.all(
-    sessions.map(async (s) => {
-      const messages = await prisma.chatMessage.findMany({
-        where: { tenantId, customerPhone: s.customerPhone },
-        orderBy: { createdAt: 'asc' },
-        take: 40
+    mergedSessions.map(async (entry, idx) => {
+      const s = entry.primary;
+      const phoneVariants = Array.from(entry.phones).filter(Boolean);
+      const groupKey = getBrCanonicalGroupKey(s.customerPhone);
+
+      let rawMessages = await prisma.chatMessage.findMany({
+        where: {
+          tenantId,
+          customerPhone: phoneVariants.length > 1 ? { in: phoneVariants } : s.customerPhone
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 80
       });
-      const parsedState = parseJsonSafe(s.stateData, {});
+
+      // Sincronização leve com Evolution API (garante mensagens recebidas de @lid/WhatsApp mesmo em dev local ou pós-restart)
+      const isSyncCandidate =
+        instanceName &&
+        ((focusGroupKey && focusGroupKey === groupKey) || (!focusGroupKey && idx < 4));
+      if (isSyncCandidate && evoSyncBudget > 0) {
+        const syncKey = `${tenantId}:${groupKey}`;
+        const lastSyncAt = evoMsgSyncCache.get(syncKey) || 0;
+        const cooldown = focusGroupKey ? 5000 : EVO_MSG_SYNC_TTL_MS;
+        if (forceSync || nowTs - lastSyncAt >= cooldown) {
+          evoSyncBudget -= 1;
+          evoMsgSyncCache.set(syncKey, nowTs);
+          const inserted = await syncMissingEvolutionMessages({
+            tenant,
+            instanceName,
+            overrideCfg,
+            canonicalPhone: s.customerPhone,
+            phoneVariants,
+            existingMessages: rawMessages
+          });
+          if (inserted) {
+            rawMessages = await prisma.chatMessage.findMany({
+              where: {
+                tenantId,
+                customerPhone: phoneVariants.length > 1 ? { in: phoneVariants } : s.customerPhone
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 80
+            });
+          }
+        }
+      }
+
+      const messages = rawMessages.reverse();
+
+      // Auto-cura visual/DB para pausas do dia anterior que já expiraram (retornou para IA Ativa)
+      const effectivePausedUntil = entry.activePausedUntil;
+      const effectiveState = effectivePausedUntil ? 'HUMAN_HANDOFF' : s.state === 'HUMAN_HANDOFF' ? 'IDLE' : s.state;
+      if (!effectivePausedUntil && (s.state === 'HUMAN_HANDOFF' || s.pausedUntil)) {
+        prisma.chatSession
+          .updateMany({
+            where: { tenantId, customerPhone: { in: phoneVariants } },
+            data: { state: 'IDLE', pausedUntil: null }
+          })
+          .catch(() => {});
+      }
+
+      const parsedState = parseJsonSafe(entry.mergedStateData || s.stateData, {});
       const cleanPhone = String(s.customerPhone || '').replace(/[^0-9]/g, '');
       const matchKeys = phoneMatchKeys(cleanPhone);
 
@@ -1184,8 +1384,17 @@ async function listChatSessionsWithLastMessage(tenantId) {
         }
       }
 
+      const latestMsgDate = messages.length > 0 ? messages[messages.length - 1].createdAt : s.lastInteraction;
+
       return {
         ...s,
+        state: effectiveState,
+        pausedUntil: effectivePausedUntil,
+        lastInteraction:
+          latestMsgDate && new Date(latestMsgDate) > new Date(s.lastInteraction || 0)
+            ? latestMsgDate
+            : s.lastInteraction,
+        handoffReason: effectivePausedUntil ? parsedState?.handoffReason || 'human_handoff' : null,
         contactId: contact?.id || null,
         customerName:
           contact?.name || contact?.pushName || linkedClient?.tradeName || s.customerName || null,
@@ -1200,32 +1409,26 @@ async function listChatSessionsWithLastMessage(tenantId) {
     })
   );
 
+  // Ordena pelas interações mais recentes após merge/sync
+  enriched.sort((a, b) => new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime());
+
   return enriched;
 }
 
 async function toggleHumanHandoff(tenantId, customerPhone, pauseForHuman = true) {
-  const pausedUntil = pauseForHuman ? new Date(Date.now() + 4 * 60 * 60 * 1000) : null;
-  const state = pauseForHuman ? 'HUMAN_HANDOFF' : 'IDLE';
+  if (pauseForHuman) {
+    const messageQueueService = require('../queue/messageQueueService');
+    messageQueueService.cancelPendingForCustomer(tenantId, customerPhone);
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } }).catch(() => null);
+    const parsedSettings = parseJsonSafe(tenant?.settings, {});
+    const timezone = parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+    return chatSessionService.pauseSessionUntilEndOfDay(tenantId, customerPhone, {
+      reason: 'manual_takeover',
+      timezone
+    });
+  }
 
-  return prisma.chatSession.upsert({
-    where: {
-      tenantId_customerPhone: {
-        tenantId,
-        customerPhone
-      }
-    },
-    update: {
-      state,
-      pausedUntil,
-      lastInteraction: new Date()
-    },
-    create: {
-      tenantId,
-      customerPhone,
-      state,
-      pausedUntil
-    }
-  });
+  return chatSessionService.resumeSession(tenantId, customerPhone);
 }
 
 module.exports = {

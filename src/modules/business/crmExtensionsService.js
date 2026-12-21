@@ -1429,10 +1429,69 @@ async function getDemandInsights(tenantId, { scope = 'products', days = '30', q 
   };
 }
 
+/**
+ * Monta contexto enxuto do cliente cadastrado no CRM (Client / WhatsAppContact)
+ * para que a IA reconheça clientes recorrentes, nome e endereço salvo automaticamente.
+ */
+async function buildCustomerProfileContext(tenantId, customerPhone) {
+  if (!tenantId || !customerPhone) return '';
+  const variants = phoneVariantsBr(customerPhone);
+  if (variants.length === 0) return '';
+
+  const [clients, contact] = await Promise.all([
+    prisma.client.findMany({
+      where: {
+        tenantId,
+        OR: [{ linkedContactPhone: { in: variants } }, { phone: { in: variants } }]
+      },
+      select: {
+        id: true,
+        tradeName: true,
+        legalName: true,
+        representativeName: true,
+        address: true,
+        email: true,
+        notes: true
+      },
+      take: 1
+    }),
+    prisma.whatsAppContact.findFirst({
+      where: { tenantId, phone: { in: variants } },
+      select: { name: true, pushName: true, tags: true, notes: true }
+    })
+  ]);
+
+  const client = clients[0] || null;
+  if (!client && !contact?.name && !contact?.notes) return '';
+
+  const lines = [];
+  const displayName = client?.tradeName || client?.legalName || contact?.name || contact?.pushName || '';
+  if (displayName) lines.push(`- Nome cadastrado: ${displayName}`);
+  if (client?.representativeName) lines.push(`- Responsável / Contato: ${client.representativeName}`);
+  if (client?.address) lines.push(`- Endereço salvo no cadastro: ${client.address}`);
+  if (client?.email) lines.push(`- E-mail salvo: ${client.email}`);
+  const parsedTags = parseJsonSafe(contact?.tags, []);
+  if (Array.isArray(parsedTags) && parsedTags.length > 0) {
+    lines.push(`- Etiquetas: ${parsedTags.join(', ')}`);
+  }
+  const combinedNotes = [client?.notes, contact?.notes].filter(Boolean).join(' | ').trim();
+  if (combinedNotes) {
+    lines.push(`- Observações internas: ${combinedNotes.slice(0, 220)}`);
+  }
+
+  if (lines.length === 0) return '';
+  return [
+    '=== PERFIL DO CLIENTE RECONHECIDO NO CADASTRO ===',
+    ...lines,
+    'Use essas informações com naturalidade (ex: cumprimente pelo nome e confirme se o atendimento será no endereço já salvo, sem nunca mencionar "cadastro" ou "banco de dados").'
+  ].join('\n');
+}
+
 module.exports = {
   getTenantAnalytics,
   getDemandInsights,
   phoneVariantsBr,
+  buildCustomerProfileContext,
   listContacts,
   upsertContact,
   toggleContactAiBlock,

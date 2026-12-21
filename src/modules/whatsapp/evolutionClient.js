@@ -338,7 +338,7 @@ class EvolutionClient {
     if (!id || !instanceName) return;
     try {
       const redis = require('../../database/redis');
-      void redis.set(`wa:outbound:${instanceName}:${id}`, '1', 'EX', 120).catch(() => {});
+      void redis.set(`wa:outbound:${instanceName}:${id}`, '1', 'EX', 600).catch(() => {});
     } catch {
       // ignore
     }
@@ -398,6 +398,7 @@ class EvolutionClient {
       if (payload.quoted) {
         try {
           const retryRes = await httpClient.post(`/message/sendText/${instanceName}`, basePayload, { timeout: 20000 });
+          this.rememberOutboundKey(instanceName, retryRes.data);
           return retryRes.data;
         } catch (retryErr) {
           logger.warn(
@@ -675,6 +676,7 @@ class EvolutionClient {
         selectableCount,
         values: values.slice(0, 12)
       });
+      this.rememberOutboundKey(instanceName, response.data);
       return response.data;
     } catch (err) {
       logger.warn({ err: err.message, instanceName, number }, 'Falha ao enviar enquete via Evolution API');
@@ -699,6 +701,7 @@ class EvolutionClient {
         latitude: Number(latitude),
         longitude: Number(longitude)
       });
+      this.rememberOutboundKey(instanceName, response.data);
       return response.data;
     } catch (err) {
       logger.warn({ err: err.message, instanceName, number }, 'Falha ao enviar localização via Evolution API');
@@ -726,6 +729,7 @@ class EvolutionClient {
           }
         ]
       });
+      this.rememberOutboundKey(instanceName, response.data);
       return response.data;
     } catch (err) {
       logger.warn({ err: err.message, instanceName, number }, 'Falha ao enviar vCard via Evolution API');
@@ -823,6 +827,7 @@ class EvolutionClient {
           const withoutQuoted = { ...payload };
           delete withoutQuoted.quoted;
           const retryRes = await httpClient.post(`/message/sendMedia/${instanceName}`, withoutQuoted, reqConfig);
+          this.rememberOutboundKey(instanceName, retryRes.data);
           return retryRes.data;
         }
         throw sendErr;
@@ -1103,6 +1108,117 @@ class EvolutionClient {
       return response.data?.profilePictureUrl || response.data?.picture || null;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Busca mensagens recentes diretamente da Evolution API para um contato,
+   * consultando tanto `remoteJid` (@s.whatsapp.net em variantes 12/13 dígitos) quanto `remoteJidAlt` (mensagens @lid).
+   */
+  async fetchRecentMessagesForContact(instanceName, customerPhone, overrideCfg = null, limit = 25) {
+    if (!instanceName || !customerPhone) return [];
+    const variants = this.getBrazilianPhoneVariants(customerPhone);
+    if (variants.length === 0) return [];
+
+    try {
+      const httpClient = this.getHttpClient(overrideCfg);
+      const queries = [];
+      for (const digits of variants) {
+        const jid = `${digits}@s.whatsapp.net`;
+        queries.push(
+          httpClient
+            .post(`/chat/findMessages/${instanceName}`, { where: { key: { remoteJid: jid } }, limit }, { timeout: 3500 })
+            .catch(() => null),
+          httpClient
+            .post(`/chat/findMessages/${instanceName}`, { where: { key: { remoteJidAlt: jid } }, limit }, { timeout: 3500 })
+            .catch(() => null)
+        );
+      }
+
+      const responses = await Promise.all(queries);
+      const byId = new Map();
+
+      for (const res of responses) {
+        const recs =
+          res?.data?.messages?.records ||
+          (Array.isArray(res?.data?.messages) ? res.data.messages : []) ||
+          (Array.isArray(res?.data) ? res.data : []);
+        for (const rec of recs) {
+          const waId = String(rec?.key?.id || '').trim();
+          if (!waId || byId.has(waId)) continue;
+          const msgObj = rec?.message || {};
+          // Ignora mensagens de protocolo/reação sem conteúdo conversacional
+          if (
+            msgObj.protocolMessage ||
+            msgObj.reactionMessage ||
+            msgObj.senderKeyDistributionMessage && Object.keys(msgObj).length === 1
+          ) {
+            continue;
+          }
+
+          let mediaType = null;
+          let fileName = null;
+          let text = String(
+            msgObj.conversation ||
+              msgObj.extendedTextMessage?.text ||
+              msgObj.imageMessage?.caption ||
+              msgObj.videoMessage?.caption ||
+              msgObj.documentMessage?.caption ||
+              ''
+          ).trim();
+
+          if (msgObj.imageMessage) {
+            mediaType = 'image';
+            if (!text) text = '[Foto enviada]';
+          } else if (msgObj.videoMessage) {
+            mediaType = 'video';
+            if (!text) text = '[Vídeo enviado]';
+          } else if (msgObj.audioMessage) {
+            mediaType = 'audio';
+            if (!text) text = '[Áudio enviado]';
+          } else if (msgObj.documentMessage) {
+            mediaType = 'document';
+            fileName = msgObj.documentMessage.fileName || 'documento.pdf';
+            if (!text) text = `[Documento enviado: ${fileName}]`;
+          } else if (msgObj.contactMessage) {
+            const cName = msgObj.contactMessage.displayName || 'Contato';
+            if (!text) text = `[Contato] ${cName}`;
+          } else if (msgObj.locationMessage) {
+            if (!text) text = `[Localização] ${msgObj.locationMessage.name || ''}`.trim();
+          }
+
+          if (!text && !mediaType) continue;
+
+          const rawTs = Number(rec?.messageTimestamp || 0);
+          const timestampMs = rawTs > 1e12 ? rawTs : rawTs > 0 ? rawTs * 1000 : Date.now();
+
+          byId.set(waId, {
+            waId,
+            fromMe: Boolean(rec?.key?.fromMe),
+            remoteJid: String(rec?.key?.remoteJid || ''),
+            remoteJidAlt: String(rec?.key?.remoteJidAlt || ''),
+            pushName: rec?.pushName || null,
+            timestampMs,
+            text,
+            mediaType,
+            fileName,
+            messageKey: rec.key,
+            mimeType:
+              msgObj.imageMessage?.mimetype ||
+              msgObj.videoMessage?.mimetype ||
+              msgObj.audioMessage?.mimetype ||
+              msgObj.documentMessage?.mimetype ||
+              null
+          });
+        }
+      }
+
+      return Array.from(byId.values())
+        .sort((a, b) => a.timestampMs - b.timestampMs)
+        .slice(-limit);
+    } catch (err) {
+      logger.debug({ err: err?.message, instanceName, customerPhone }, 'Falha ao buscar mensagens recentes da Evolution API');
+      return [];
     }
   }
 

@@ -23,6 +23,21 @@ function cleanSearchQuery(query) {
   return tokens.join(' ');
 }
 
+function isBroadCatalogOverviewQuery(query) {
+  const norm = String(query || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!norm) return false;
+  return (
+    /\b(quais|que|todos|lista|listar|tabela|catalogo|cardapio|menu|opcoes)\b[\s\S]{0,28}\b(servicos?|produtos?|itens|precos?|valores|atendimentos?|promocoes?|ofertas?)\b/.test(norm) ||
+    /\b(o que|oque)\s+(?:voces|vcs|a empresa|a loja)\s+(?:fazem|faz|oferecem|oferece|vendem|vende|atendem|atende|tem)\b/.test(norm) ||
+    /\b(quais|tem)\s+(?:promocoes?|ofertas?|descontos?)\b/.test(norm) ||
+    /^(catalogo|cardapio|menu|servicos|produtos|tabela de precos|precos|promocoes)\??$/.test(norm)
+  );
+}
+
 class StockService {
   getAdapter(tenant) {
     const type = tenant.parsedSettings?.catalogSource?.type || 'database';
@@ -36,6 +51,14 @@ class StockService {
     try {
       const adapter = this.getAdapter(tenant);
       const cleanedQuery = cleanSearchQuery(query);
+
+      // 0. Pergunta ampla sobre serviços/catálogo/cardápio/promoções -> entrega visão real do cadastro
+      if (isBroadCatalogOverviewQuery(query) && typeof adapter.listOverview === 'function') {
+        const overview = await adapter.listOverview(tenant, 20);
+        if (overview && overview.length > 0) {
+          return overview;
+        }
+      }
 
       // 1. Busca com query limpa
       let results = [];

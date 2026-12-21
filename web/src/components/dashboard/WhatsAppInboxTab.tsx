@@ -49,7 +49,7 @@ export interface WhatsAppInboxTabProps {
   onToggleHandoff: (phone: string, pauseForHuman: boolean) => void;
   onSendLocation: (phone: string) => void;
   onSendReview: (phone: string) => void;
-  onRefreshInbox?: () => Promise<void> | void;
+  onRefreshInbox?: (focusPhone?: string) => Promise<void> | void;
   onNotify?: (msg: string) => void;
   userName?: string;
   professionals?: Array<{ id: string; name: string; active?: boolean }>;
@@ -985,6 +985,20 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
     }
   }, [activeSession?.customerPhone, activeSession?.msgs?.length]);
 
+  // Sincronização contínua da conversa ativa (mantém mensagens recebidas do WhatsApp sempre ao vivo)
+  useEffect(() => {
+    if (!tenantSlug || !onRefreshInbox) return;
+    if (selectedPhone) {
+      void onRefreshInbox(selectedPhone);
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void onRefreshInbox(selectedPhone || undefined);
+      }
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [tenantSlug, selectedPhone]);
+
   // Close popovers on outside click or scroll
   useEffect(() => {
     const close = () => {
@@ -1551,6 +1565,13 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         {formatPhoneDisplay(activeSession.customerPhone)}
                       </span>
                       <span
+                        title={
+                          activeSession.isAiDisabled
+                            ? 'IA desativada permanentemente para este contato'
+                            : activeSession.isPaused
+                            ? 'IA pausada hoje (atendimento humano ativo) · Retorna automaticamente amanhã'
+                            : 'IA atendendo esta conversa automaticamente'
+                        }
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           activeSession.isAiDisabled
                             ? 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300'
@@ -1562,7 +1583,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         {activeSession.isAiDisabled
                           ? 'IA Desativada'
                           : activeSession.isPaused
-                          ? 'Atendimento Humano'
+                          ? 'Pausado hoje'
                           : 'IA Ativa'}
                       </span>
                     </div>

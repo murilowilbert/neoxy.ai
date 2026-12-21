@@ -749,7 +749,10 @@ app.get('/api/tenants/:slug/metrics', requireAuth, requireTenantAccess, async (r
 
 app.get('/api/tenants/:slug/inbox', requireAuth, requireTenantAccess, async (req, res) => {
   try {
-    const sessions = await businessModuleService.listChatSessionsWithLastMessage(req.tenant.id);
+    const sessions = await businessModuleService.listChatSessionsWithLastMessage(req.tenant.id, {
+      focusPhone: req.query.phone ? String(req.query.phone) : null,
+      forceSync: req.query.sync === '1' || req.query.sync === 'true'
+    });
     res.json({ success: true, sessions });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -788,10 +791,14 @@ app.post('/api/tenants/:slug/inbox/reply', requireAuth, requireTenantAccess, asy
       firstName && !rawText.startsWith(`*${firstName}:*`) ? `${prefix}${rawText}` : rawText;
 
     const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    const overrideCfg = whatsappSyncService.getOverrideCfg(req.tenant);
+    const timezone = req.tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
     let waRes = null;
     if (instanceName) {
-      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, finalText);
+      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, finalText, null, overrideCfg);
     }
+
+    messageQueueService.cancelPendingForCustomer(req.tenant.id, customerPhone);
 
     const msg = await chatSessionService.appendMessage({
       tenantId: req.tenant.id,
@@ -805,7 +812,15 @@ app.post('/api/tenants/:slug/inbox/reply', requireAuth, requireTenantAccess, asy
       }
     });
 
-    res.json({ success: true, message: msg });
+    const pausedSession = await chatSessionService
+      .pauseSessionUntilEndOfDay(req.tenant.id, customerPhone, {
+        reason: 'human_inbox_reply',
+        attendantName: cleanAttendant || null,
+        timezone
+      })
+      .catch(() => null);
+
+    res.json({ success: true, message: msg, pausedUntil: pausedSession?.pausedUntil || null });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -834,11 +849,13 @@ app.post('/api/tenants/:slug/inbox/send-media', requireAuth, requireTenantAccess
     const cleanB64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '').trim();
     const dataUri = `data:${persisted.mimeType};base64,${cleanB64}`;
     const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    const overrideCfg = whatsappSyncService.getOverrideCfg(req.tenant);
+    const timezone = req.tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
     let waRes = null;
 
     if (instanceName) {
       if (persisted.mediaType === 'audio' && typeof evolutionClient.sendAudioMessage === 'function') {
-        waRes = await evolutionClient.sendAudioMessage(instanceName, customerPhone, dataUri);
+        waRes = await evolutionClient.sendAudioMessage(instanceName, customerPhone, dataUri, overrideCfg);
       } else {
         waRes = await evolutionClient.sendMediaMessage(
           instanceName,
@@ -846,11 +863,13 @@ app.post('/api/tenants/:slug/inbox/send-media', requireAuth, requireTenantAccess
           dataUri,
           finalCaption,
           persisted.mediaType,
-          null,
+          overrideCfg,
           { isBase64: true, mimetype: persisted.mimeType, fileName: fileName || persisted.filename }
         );
       }
     }
+
+    messageQueueService.cancelPendingForCustomer(req.tenant.id, customerPhone);
 
     const storedContent = finalCaption || `[${fileName || persisted.mediaType}]`;
     const msg = await chatSessionService.appendMessage({
@@ -869,7 +888,15 @@ app.post('/api/tenants/:slug/inbox/send-media', requireAuth, requireTenantAccess
       }
     });
 
-    res.json({ success: true, message: msg });
+    const pausedSession = await chatSessionService
+      .pauseSessionUntilEndOfDay(req.tenant.id, customerPhone, {
+        reason: 'human_inbox_reply',
+        attendantName: cleanAttendant || null,
+        timezone
+      })
+      .catch(() => null);
+
+    res.json({ success: true, message: msg, pausedUntil: pausedSession?.pausedUntil || null });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -1003,14 +1030,23 @@ app.post('/api/tenants/:slug/inbox/send-contact', requireAuth, requireTenantAcce
     const chatSessionService = require('./modules/chat/chatSessionService');
     const evolutionClient = require('./modules/whatsapp/evolutionClient');
     const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    const overrideCfg = whatsappSyncService.getOverrideCfg(req.tenant);
+    const timezone = req.tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
     let waRes = null;
     if (instanceName) {
-      waRes = await evolutionClient.sendContactCard(instanceName, customerPhone, {
-        fullName: String(contactName).trim(),
-        phoneNumber: String(contactPhone).trim(),
-        organization: organization ? String(organization).trim() : req.tenant.name
-      });
+      waRes = await evolutionClient.sendContactCard(
+        instanceName,
+        customerPhone,
+        {
+          fullName: String(contactName).trim(),
+          phoneNumber: String(contactPhone).trim(),
+          organization: organization ? String(organization).trim() : req.tenant.name
+        },
+        overrideCfg
+      );
     }
+
+    messageQueueService.cancelPendingForCustomer(req.tenant.id, customerPhone);
 
     const cleanAttendant = String(attendantName || '').trim();
     const firstName = cleanAttendant ? cleanAttendant.split(/\s+/)[0] : '';
@@ -1031,7 +1067,15 @@ app.post('/api/tenants/:slug/inbox/send-contact', requireAuth, requireTenantAcce
       }
     });
 
-    res.json({ success: true, message: msg });
+    const pausedSession = await chatSessionService
+      .pauseSessionUntilEndOfDay(req.tenant.id, customerPhone, {
+        reason: 'human_inbox_reply',
+        attendantName: cleanAttendant || null,
+        timezone
+      })
+      .catch(() => null);
+
+    res.json({ success: true, message: msg, pausedUntil: pausedSession?.pausedUntil || null });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -1071,10 +1115,14 @@ app.post('/api/tenants/:slug/inbox/send-pix', requireAuth, requireTenantAccess, 
         : `${prefix}Segue nossa *Chave PIX*:\n\n${pixData.pixKey}`;
 
     const instanceName = req.tenant.whatsappAccounts?.[0]?.instanceName;
+    const overrideCfg = whatsappSyncService.getOverrideCfg(req.tenant);
+    const timezone = tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
     let waRes = null;
     if (instanceName) {
-      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, textMsg);
+      waRes = await evolutionClient.sendTextMessage(instanceName, customerPhone, textMsg, null, overrideCfg);
     }
+
+    messageQueueService.cancelPendingForCustomer(req.tenant.id, customerPhone);
 
     const msg = await chatSessionService.appendMessage({
       tenantId: req.tenant.id,
@@ -1092,7 +1140,15 @@ app.post('/api/tenants/:slug/inbox/send-pix', requireAuth, requireTenantAccess, 
       }
     });
 
-    res.json({ success: true, message: msg, pix: pixData });
+    const pausedSession = await chatSessionService
+      .pauseSessionUntilEndOfDay(req.tenant.id, customerPhone, {
+        reason: 'human_inbox_reply',
+        attendantName: cleanAttendant || null,
+        timezone
+      })
+      .catch(() => null);
+
+    res.json({ success: true, message: msg, pix: pixData, pausedUntil: pausedSession?.pausedUntil || null });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }

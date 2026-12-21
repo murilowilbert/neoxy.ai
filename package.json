@@ -12,6 +12,7 @@
     "prisma:seed": "node prisma/seed.js",
     "test:chat": "node scripts/simulate_chat.js",
     "test:humanizer": "node scripts/test_humanizer.js",
+    "test:ai": "node scripts/test_ai_intelligence.js",
     "test:agenda": "node scripts/test_agenda_module.js",
     "test:billing": "node scripts/test_billing_module.js",
     "test:sales": "node scripts/test_sales_module.js",

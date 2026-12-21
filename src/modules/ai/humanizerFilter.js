@@ -13,11 +13,14 @@ const ROBOTIC_OPENERS = [
   /^(?:excelente pergunta!?|[óo]tima pergunta!?|que [óo]tima pergunta!?)\s+/i,
   /^(?:fico (?:muito )?feliz em (?:poder )?(?:te )?ajudar[!.,]*)\s+/i,
   /^(?:[ée] um (?:grande )?prazer (?:poder )?(?:te )?atend[êe]-?l[oa][!.,]*)\s+/i,
-  /^(?:claro,?\s*com certeza[!.,]*)\s+/i
+  /^(?:ser[áa] um (?:grande )?prazer (?:poder )?(?:te )?ajudar[!.,]*)\s+/i,
+  /^(?:com todo prazer[!.,]*)\s+/i,
+  /^(?:claro,?\s*com certeza[!.,]*)\s+/i,
+  /^(?:entendo perfeitamente(?: a sua necessidade)?[!.,]*)\s+/i
 ];
 
 const ROBOTIC_CLOSERS = [
-  /\n*\s*(?:qualquer (?:outra )?d[úu]vida,?\s*)?(?:estou|estamos|fico)\s+[àa]\s+disposi[çc][ãa]o(?:\s+para\s+qualquer\s+esclarecimento)?[!.]*$/i,
+  /\n*\s*(?:qualquer (?:outra )?d[úu]vida,?\s*)?(?:estou|estamos|fico)\s+[àa]\s+disposi[çc][ãa]o(?:\s+para\s+(?:qualquer\s+esclarecimento|o\s+que\s+precisar))?[!.]*$/i,
   /\n*\s*espero\s+ter\s+ajudado[!.]*$/i,
   /\n*\s*conte\s+sempre\s+conosco[!.]*$/i,
   /\n*\s*fico\s+no\s+aguardo\s+do\s+seu\s+retorno\s+para\s+prosseguirmos[!.]*$/i
@@ -47,6 +50,10 @@ function humanizeWhatsAppReply(rawText) {
   if (!rawText || typeof rawText !== 'string') return '';
 
   let text = rawText.trim();
+  if (!text) return '';
+
+  // 0. Remove eventual assinatura de atendente/IA ecoada acidentalmente do histórico (*Nome:* ou IA:)
+  text = text.replace(/^(?:\*?[A-ZÀ-Ý][A-Za-zÀ-ÿ]{1,24}:\*?\s*\r?\n+|IA:\s*)/, '').trim();
   if (!text) return '';
 
   // 1. Converte negrito Markdown padrão (**texto**) para negrito nativo do WhatsApp (*texto*)

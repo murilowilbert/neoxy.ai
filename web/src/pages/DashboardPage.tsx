@@ -823,10 +823,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       : [];
 
   // Atualizações silenciosas em tempo real (sem mostrar loading nem exigir F5)
-  async function refreshInboxSilent(slug: string) {
+  async function refreshInboxSilent(slug: string, focusPhone?: string) {
     try {
+      const qs = focusPhone ? `?phone=${encodeURIComponent(focusPhone)}` : '';
       const [inboxRes, mRes, anRes, rdRes] = await Promise.all([
-        apiFetch(`/api/tenants/${slug}/inbox`),
+        apiFetch(`/api/tenants/${slug}/inbox${qs}`),
         apiFetch(`/api/tenants/${slug}/metrics`).catch(() => null),
         apiFetch(`/api/tenants/${slug}/analytics`).catch(() => null),
         apiFetch(`/api/tenants/${slug}/radar`).catch(() => null)
@@ -1729,10 +1730,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       });
       showToast(
         pauseForHuman
-          ? `Conversa com ${customerPhone} assumida por atendente humano.`
+          ? `Conversa com ${customerPhone} pausada hoje para atendimento humano (a IA retorna amanhã).`
           : `Atendimento automático reativado para ${customerPhone}.`
       );
-      loadTenantData(selectedTenant.slug);
+      refreshInboxSilent(selectedTenant.slug, customerPhone);
     } catch (err: any) {
       showToast(err.message);
     }
@@ -5702,7 +5703,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onToggleHandoff={handleToggleHandoff}
             onSendLocation={handleSendInboxLocation}
             onSendReview={handleSendInboxReview}
-            onRefreshInbox={() => selectedTenant && loadTenantData(selectedTenant.slug)}
+            onRefreshInbox={(focusPhone) => selectedTenant && refreshInboxSilent(selectedTenant.slug, focusPhone)}
             onNotify={showToast}
             userName={user?.name}
             professionals={professionals}

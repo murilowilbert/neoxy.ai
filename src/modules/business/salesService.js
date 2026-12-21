@@ -773,6 +773,189 @@ async function generateTenantPixQr(tenant, { amount = null, code = '' } = {}) {
   };
 }
 
+function phoneVariantsBr(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return [];
+  const set = new Set([digits]);
+  const addLocal = (local) => {
+    if (local.length === 10) {
+      const with9 = `${local.slice(0, 2)}9${local.slice(2)}`;
+      set.add(local);
+      set.add(`55${local}`);
+      set.add(with9);
+      set.add(`55${with9}`);
+    } else if (local.length === 11 && local[2] === '9') {
+      const no9 = `${local.slice(0, 2)}${local.slice(3)}`;
+      set.add(local);
+      set.add(`55${local}`);
+      set.add(no9);
+      set.add(`55${no9}`);
+    } else {
+      set.add(local);
+      set.add(`55${local}`);
+    }
+  };
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    addLocal(digits.slice(2));
+  } else if (digits.length === 10 || digits.length === 11) {
+    addLocal(digits);
+  }
+  return Array.from(set);
+}
+
+const QUOTE_STATUS_LABELS = {
+  IN_PROGRESS: 'Em andamento',
+  FINALIZED: 'Finalizado',
+  DRAFT: 'Rascunho'
+};
+
+const PAYMENT_METHOD_LABELS = {
+  TO_DEFINE: 'A definir',
+  CASH: 'Dinheiro',
+  PIX: 'PIX',
+  CREDIT_CARD: 'Cartão de Crédito',
+  DEBIT_CARD: 'Cartão de Débito',
+  BOLETO: 'Boleto'
+};
+
+async function findCustomerOwnedQuotes(tenantId, customerPhone, { limit = 5 } = {}) {
+  const variants = phoneVariantsBr(customerPhone);
+  if (!tenantId || variants.length === 0) return [];
+
+  const matchedClients = await prisma.client.findMany({
+    where: {
+      tenantId,
+      OR: [{ linkedContactPhone: { in: variants } }, { phone: { in: variants } }]
+    },
+    select: { id: true }
+  });
+  const clientIds = matchedClients.map((c) => c.id);
+
+  const rawQuotes = await prisma.salesQuote.findMany({
+    where: {
+      tenantId,
+      status: { not: 'DRAFT' },
+      OR: [
+        { customerPhone: { in: variants } },
+        ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : [])
+      ]
+    },
+    orderBy: [{ quoteDate: 'desc' }, { createdAt: 'desc' }],
+    take: limit
+  });
+
+  return rawQuotes.map(formatQuoteRecord);
+}
+
+/**
+ * Monta resumo enxuto dos orçamentos/vendas reais deste cliente para o contexto da IA.
+ */
+async function buildCustomerQuotesContext(tenant, customerPhone) {
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('sales')) return '';
+
+  const quotes = await findCustomerOwnedQuotes(tenant.id, customerPhone, { limit: 4 });
+  if (quotes.length === 0) return '';
+
+  const lines = quotes.map((q) => {
+    const services = Array.isArray(q.selectedServices) && q.selectedServices.length > 0
+      ? q.selectedServices.map((s) => s.name || s).filter(Boolean).join(', ')
+      : 'Serviços';
+    const amountStr =
+      Number.isFinite(Number(q.totalAmount)) && Number(q.totalAmount) > 0
+        ? Number(q.totalAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+        : 'valor a confirmar';
+    const statusLabel = QUOTE_STATUS_LABELS[q.status] || q.status;
+    const payLabel = PAYMENT_METHOD_LABELS[q.paymentMethod] || q.paymentMethod || 'A definir';
+    const [y, m, d] = String(q.quoteDate || '').split('-');
+    const brDate = d && m && y ? `${d}/${m}/${y}` : q.quoteDate;
+    return `- [ID: ${q.id}] Orçamento #${q.code} | Data: ${brDate} | Status: ${statusLabel} | Valor: ${amountStr} | Pagamento: ${payLabel} | Itens: ${services}`;
+  });
+
+  return [
+    '=== ORÇAMENTOS / VENDAS REAIS DESTE CLIENTE ===',
+    ...lines,
+    'Se o cliente perguntar sobre status, valor ou itens de um orçamento acima, responda diretamente com os dados exatos.',
+    'Se o cliente pedir para receber ou reenviar o PDF de um orçamento acima, confirme o envio com simpatia e adicione no final a tag oculta: [SEND_QUOTE_PDF:{"quoteId":"ID_EXATO"}]'
+  ].join('\n');
+}
+
+/**
+ * Envia o PDF de um orçamento pertencente EXCLUSIVAMENTE a este cliente e tenant (Multi-Tenant + Anti-IDOR).
+ */
+async function sendOwnedSalesQuotePdfForCustomer(
+  tenant,
+  customerPhone,
+  { quoteId = '', code = '', instanceName = null, overrideCfg = null } = {}
+) {
+  const owned = await findCustomerOwnedQuotes(tenant.id, customerPhone, { limit: 10 });
+  if (owned.length === 0) {
+    return { sent: false, reason: 'not_found' };
+  }
+
+  const cleanCode = String(code || '').replace(/^#/, '').trim().toUpperCase();
+  let target = null;
+  if (quoteId) {
+    target = owned.find((q) => q.id === String(quoteId).trim()) || null;
+  }
+  if (!target && cleanCode) {
+    target = owned.find((q) => String(q.code || '').replace(/^#/, '').toUpperCase() === cleanCode) || null;
+  }
+  if (!target && owned.length === 1) {
+    target = owned[0];
+  }
+  if (!target) {
+    return { sent: false, reason: 'ambiguous_or_unauthorized' };
+  }
+
+  const { quote, buffer, fileName } = await buildQuotePdfBuffer(tenant, target.id);
+  const amountStr =
+    Number.isFinite(Number(quote.totalAmount)) && Number(quote.totalAmount) > 0
+      ? Number(quote.totalAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+      : '';
+  const caption = amountStr
+    ? `Segue o PDF do orçamento *#${quote.code}* (${amountStr}) ☝️`
+    : `Segue o PDF do orçamento *#${quote.code}* ☝️`;
+
+  if (instanceName) {
+    const targetPhone = normalizePhoneDigits(customerPhone);
+    const dataUri = `data:application/pdf;base64,${buffer.toString('base64')}`;
+    await evolutionClient.sendMediaMessage(instanceName, targetPhone, dataUri, caption, 'document', overrideCfg, {
+      isBase64: true,
+      mimetype: 'application/pdf',
+      fileName
+    });
+
+    await prisma.salesQuote.update({
+      where: { id: quote.id },
+      data: { sentWhatsAppAt: new Date() }
+    });
+    await prisma.chatMessage
+      .create({
+        data: {
+          tenantId: tenant.id,
+          customerPhone: targetPhone,
+          role: 'model',
+          content: `📎 Orçamento enviado: ${fileName}`,
+          mediaType: 'document',
+          metadata: JSON.stringify({ quoteId: quote.id, quoteCode: quote.code, fileName })
+        }
+      })
+      .catch(() => {});
+    realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'sales' });
+    realtimeBus.emitTenantEvent(tenant.id, 'inbox_updated', { customerPhone: targetPhone });
+  }
+
+  return {
+    sent: Boolean(instanceName),
+    prepared: true,
+    quoteId: quote.id,
+    quoteCode: quote.code,
+    fileName,
+    pdfBytes: buffer.length
+  };
+}
+
 module.exports = {
   DEFAULT_SALES_QUOTE_CONFIG,
   normalizeSalesQuoteConfig,
@@ -788,5 +971,7 @@ module.exports = {
   convertQuoteToBilling,
   sendSalesQuoteViaWhatsApp,
   sendSalesQuoteViaEmail,
-  generateTenantPixQr
+  generateTenantPixQr,
+  buildCustomerQuotesContext,
+  sendOwnedSalesQuotePdfForCustomer
 };

@@ -10,6 +10,7 @@ const antiBanService = require('../whatsapp/antiBanService');
 const crmExtensions = require('../business/crmExtensionsService');
 const agendaService = require('../business/agendaService');
 const billingService = require('../business/billingService');
+const salesService = require('../business/salesService');
 
 class MessageQueueService {
   constructor() {
@@ -99,6 +100,36 @@ class MessageQueueService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Cancela imediatamente qualquer buffer de debounce ou indicador "digitando..." pendente
+   * para um cliente (ex: quando um atendente humano assume ou responde antes dos 4.5s).
+   */
+  cancelPendingForCustomer(tenantId, customerPhone) {
+    if (!tenantId || !customerPhone) return false;
+    const variants = chatSessionService.getBrazilianPhoneVariants(customerPhone);
+    let cancelled = false;
+    for (const v of variants) {
+      const queueKey = `${tenantId}:${v}`;
+      const pending = this.buffer.get(queueKey);
+      if (pending) {
+        if (pending.timer) {
+          clearTimeout(pending.timer);
+          pending.timer = null;
+        }
+        if (pending.typingSession) {
+          pending.typingSession.stop();
+          pending.typingSession = null;
+        }
+        this.buffer.delete(queueKey);
+        cancelled = true;
+      }
+    }
+    if (cancelled) {
+      logger.info({ tenantId, customerPhone }, 'Buffer de debounce da IA cancelado após intervenção humana.');
+    }
+    return cancelled;
   }
 
   /**
@@ -360,7 +391,8 @@ class MessageQueueService {
     instanceName = null,
     lastMessageKey = null,
     messageSnippet = '',
-    allowStaffOverride = false
+    allowStaffOverride = false,
+    savedMediaUrl = null
   }) {
     const features = this.getBotFeatures(tenant);
     const storeInfo = tenant?.parsedSettings?.storeInfo || {};
@@ -378,7 +410,8 @@ class MessageQueueService {
       appointmentConfirmed: null,
       appointmentRescheduled: null,
       staffAppointmentCancelled: null,
-      billingFilesSent: []
+      billingFilesSent: [],
+      quotePdfSent: null
     };
 
     // 1. Demandas perdidas (oportunidades vinculadas à conversa)
@@ -394,25 +427,18 @@ class MessageQueueService {
       }
     }
 
-    // 2. Documento / Comprovante PIX / Boleto extraído -> cria registro automático em DocumentSubmission
+    // 2. Documento / Comprovante PIX / Boleto extraído -> concilia cobrança aberta ou cria DocumentSubmission
     if (aiResult.docExtract && features.pdfReadingEnabled) {
       try {
-        const savedDoc = await prisma.documentSubmission.create({
-          data: {
-            tenantId: tenant.id,
-            customerPhone,
-            customerName: customerName || customerPhone,
-            docType: aiResult.docExtract.docType || 'COMPROVANTE',
-            title: aiResult.docExtract.title || 'Documento recebido via WhatsApp',
-            amount: aiResult.docExtract.amount,
-            dueDate: aiResult.docExtract.dueDate,
-            status: 'PENDING',
-            aiSummary: aiResult.docExtract.summary || aiResult.text.slice(0, 300)
-          }
+        const savedDoc = await billingService.reconcileCustomerPaymentReceipt(tenant.id, customerPhone, {
+          docExtract: aiResult.docExtract,
+          customerName: customerName || customerPhone,
+          mediaUrl: savedMediaUrl,
+          fallbackSummary: aiResult.text.slice(0, 300)
         });
         sideEffects.documentSaved = savedDoc;
       } catch (err) {
-        logger.warn({ err: err.message, tenantId: tenant.id }, 'Erro ao salvar DocumentSubmission extraído pela IA');
+        logger.warn({ err: err.message, tenantId: tenant.id }, 'Erro ao conciliar/salvar DocumentSubmission extraído pela IA');
       }
     }
 
@@ -589,6 +615,21 @@ class MessageQueueService {
       sideEffects.billingFilesSent = sentRes.sentFiles || [];
     }
 
+    // 8.8 Envio de PDF de orçamento (Vendas) pertencente ao cliente quando a IA emitir [SEND_QUOTE_PDF:{...}]
+    if (aiResult.sendQuotePdf) {
+      sideEffects.quotePdfSent = await salesService
+        .sendOwnedSalesQuotePdfForCustomer(tenant, customerPhone, {
+          quoteId: aiResult.sendQuotePdf.quoteId,
+          code: aiResult.sendQuotePdf.code,
+          instanceName,
+          overrideCfg
+        })
+        .catch((err) => {
+          logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao enviar PDF de orçamento via IA');
+          return { sent: false, reason: 'error' };
+        });
+    }
+
     return sideEffects;
   }
 
@@ -656,10 +697,22 @@ class MessageQueueService {
         ? 'image'
         : null;
 
-    const savedAudioUrl =
-      audioItems.length > 0
-        ? await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null)
-        : null;
+    // Persiste áudio, imagem ou PDF recebido pelo cliente para visualização/download na aba Conversas
+    let savedMediaUrl = null;
+    if (audioItems.length > 0) {
+      savedMediaUrl = await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null);
+    } else if (documentItems.length > 0 && documentItems[0]?.inlineData?.data) {
+      const persistedDoc = await chatSessionService
+        .persistChatMedia(tenant, documentItems[0].inlineData.data, documentItems[0].inlineData.mimeType || 'application/pdf')
+        .catch(() => null);
+      savedMediaUrl = persistedDoc?.url || null;
+    } else if (mediaItems.length > 0 && mediaItems[0]?.inlineData?.data) {
+      const persistedImg = await chatSessionService
+        .persistChatMedia(tenant, mediaItems[0].inlineData.data, mediaItems[0].inlineData.mimeType || 'image/jpeg')
+        .catch(() => null);
+      savedMediaUrl = persistedImg?.url || null;
+    }
+    const savedAudioUrl = savedMediaUrl;
 
     try {
       // 0. Registra/atualiza contato automaticamente no CRM (com pushName do WhatsApp)
@@ -824,12 +877,19 @@ class MessageQueueService {
         return { text: '', isNoResponse: true, blockedByContactFilter: true };
       }
 
-      // 1. Checa se o atendimento está em pausa/handoff humano
+      // 1. Checa se o atendimento está em pausa/handoff humano hoje (expira automaticamente no dia seguinte)
       const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+      const hadExpiredHandoff = Boolean(
+        (session.state === 'HUMAN_HANDOFF' || session.pausedUntil) &&
+          (!session.pausedUntil || new Date(session.pausedUntil) <= new Date())
+      );
       const isPaused = await chatSessionService.isSessionPaused(session);
 
       if (isPaused) {
-        logger.info({ tenantId: tenant.id, customerPhone }, 'Sessão em pausa por atendente humano. Mensagem arquivada sem resposta do bot.');
+        logger.info(
+          { tenantId: tenant.id, customerPhone, pausedUntil: session.pausedUntil },
+          'Sessão em pausa hoje por atendente humano. Mensagem arquivada sem resposta do bot.'
+        );
         await chatSessionService.appendMessage({
           tenantId: tenant.id,
           customerPhone,
@@ -952,8 +1012,11 @@ class MessageQueueService {
             });
           }
           if (autoReply.triggerHandoff) {
-            const handoffHours = tenant.parsedSettings?.features?.automaticHandoffHours || 6;
-            await chatSessionService.pauseSession(tenant.id, customerPhone, handoffHours);
+            const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+            await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+              reason: 'quick_reply_handoff',
+              timezone
+            });
           }
           await chatSessionService.appendMessage({
             tenantId: tenant.id,
@@ -982,14 +1045,18 @@ class MessageQueueService {
       const [
         activePromotions,
         availabilityContext,
+        customerProfileContext,
         customerAppointmentsContext,
         customerBillingContext,
+        customerQuotesContext,
         staffAgendaContext
       ] = await Promise.all([
         crmExtensions.getActivePromotions(tenant.id).catch(() => []),
         agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
+        crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone).catch(() => ''),
         agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
         billingService.buildCustomerBillingContext(tenant, customerPhone, session.customerName || pushName || '').catch(() => ''),
+        salesService.buildCustomerQuotesContext(tenant, customerPhone).catch(() => ''),
         isAgendaStaff ? agendaService.buildStaffAgendaContext(tenant).catch(() => '') : Promise.resolve('')
       ]);
 
@@ -1032,16 +1099,32 @@ class MessageQueueService {
         documentParts: activeDocs,
         activePromotions,
         availabilityContext,
+        customerProfileContext,
         customerAppointmentsContext,
         customerBillingContext,
+        customerQuotesContext,
         staffAgendaContext,
-        isAgendaStaff
+        isAgendaStaff,
+        resumedFromPreviousDayHandoff: hadExpiredHandoff
       });
 
       // 6. Verifica silêncio inteligente
       if (aiResult.isNoResponse) {
         logger.info({ tenantId: tenant.id, customerPhone }, 'Tag [NO_RESPONSE] detectada. Silêncio inteligente aplicado.');
         return aiResult;
+      }
+
+      // 6.1 Guarda anti-corrida: se um atendente humano assumiu/respondeu enquanto a IA gerava a resposta,
+      // aborta imediatamente sem enviar mensagem sobreposta ao humano.
+      if (!isAgendaStaff) {
+        const freshSession = await chatSessionService.getOrCreateSession(tenant.id, customerPhone).catch(() => null);
+        if (freshSession && (await chatSessionService.isSessionPaused(freshSession))) {
+          logger.info(
+            { tenantId: tenant.id, customerPhone },
+            'Intervenção humana detectada durante geração da IA — resposta automática abortada com segurança.'
+          );
+          return { ...aiResult, text: '', isNoResponse: true, abortedByHumanTakeover: true };
+        }
       }
 
       // 6.4 Edição de agendamento existente por Operador Autorizado (texto ou áudio -> confirmação em 2 etapas)
@@ -1152,7 +1235,8 @@ class MessageQueueService {
         instanceName,
         lastMessageKey,
         messageSnippet: mediaSummaryLabel,
-        allowStaffOverride: isAgendaStaff
+        allowStaffOverride: isAgendaStaff,
+        savedMediaUrl
       });
 
       // Para operador autorizado que acabou de salvar na agenda, nunca pausa em handoff
@@ -1160,13 +1244,17 @@ class MessageQueueService {
         aiResult.isHandoff = false;
       }
 
-      // 8. Se houver Handoff (ou Alerta Vermelho de Sentimento), marca a pausa na sessão
+      // 8. Se houver Handoff (ou Alerta Vermelho de Sentimento), pausa a IA pelo restante do dia atual
+      // (retornando automaticamente no dia seguinte se o cliente enviar nova mensagem)
       if (aiResult.isHandoff) {
-        const handoffHours = tenant.parsedSettings?.features?.automaticHandoffHours || 6;
-        await chatSessionService.pauseSession(tenant.id, customerPhone, handoffHours);
+        const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+        const paused = await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+          reason: aiResult.sentiment === 'FRUSTRATED' ? 'sentiment_frustrated' : 'ai_handoff',
+          timezone
+        });
         logger.info(
-          { tenantId: tenant.id, customerPhone, handoffHours, sentiment: aiResult.sentiment },
-          'Handoff acionado. Sessão pausada para atendente humano.'
+          { tenantId: tenant.id, customerPhone, pausedUntil: paused?.pausedUntil, sentiment: aiResult.sentiment },
+          'Handoff acionado. Sessão pausada até o fim do dia para atendente humano (volta amanhã).'
         );
       }
 
@@ -1225,14 +1313,19 @@ class MessageQueueService {
         if (prod.imageUrl) {
           media.push({ code, mediaType: 'image', url: prod.imageUrl, caption: prod.name });
         }
-        if (prod.videoUrl && prod.videoBotEnabled) {
+        if (prod.videoUrl) {
           media.push({ code, mediaType: 'video', url: prod.videoUrl, caption: prod.name });
         }
         continue;
       }
       const srv = services.find((s) => s.sku === code || s.id.slice(0, 8) === code);
-      if (srv && srv.imageUrl) {
-        media.push({ code, mediaType: 'image', url: srv.imageUrl, caption: srv.name });
+      if (srv) {
+        if (srv.imageUrl) {
+          media.push({ code, mediaType: 'image', url: srv.imageUrl, caption: srv.name });
+        }
+        if (srv.videoUrl) {
+          media.push({ code, mediaType: 'video', url: srv.videoUrl, caption: srv.name });
+        }
       }
     }
     return media;
@@ -1302,10 +1395,22 @@ class MessageQueueService {
         ? 'image'
         : null;
 
-    const savedAudioUrl =
-      audioItems.length > 0
-        ? await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null)
-        : null;
+    // Persiste áudio, imagem ou PDF recebido pelo cliente para visualização/download na aba Conversas
+    let savedMediaUrl = null;
+    if (audioItems.length > 0) {
+      savedMediaUrl = await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null);
+    } else if (documentItems.length > 0 && documentItems[0]?.inlineData?.data) {
+      const persistedDoc = await chatSessionService
+        .persistChatMedia(tenant, documentItems[0].inlineData.data, documentItems[0].inlineData.mimeType || 'application/pdf')
+        .catch(() => null);
+      savedMediaUrl = persistedDoc?.url || null;
+    } else if (mediaItems.length > 0 && mediaItems[0]?.inlineData?.data) {
+      const persistedImg = await chatSessionService
+        .persistChatMedia(tenant, mediaItems[0].inlineData.data, mediaItems[0].inlineData.mimeType || 'image/jpeg')
+        .catch(() => null);
+      savedMediaUrl = persistedImg?.url || null;
+    }
+    const savedAudioUrl = savedMediaUrl;
 
     await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
 
@@ -1515,6 +1620,10 @@ class MessageQueueService {
 
     // Verifica se a sessão está em pausa para atendimento humano
     const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+    const hadExpiredHandoff = Boolean(
+      (session.state === 'HUMAN_HANDOFF' || session.pausedUntil) &&
+        (!session.pausedUntil || new Date(session.pausedUntil) <= new Date())
+    );
     const isPaused = await chatSessionService.isSessionPaused(session);
     if (isPaused) {
       await chatSessionService.appendMessage({
@@ -1620,8 +1729,11 @@ class MessageQueueService {
           metadata: { quickReplyShortcut: autoReply.quickReply.shortcut, isHandoff: autoReply.triggerHandoff }
         });
         if (autoReply.triggerHandoff) {
-          const handoffHours = tenant.parsedSettings?.features?.automaticHandoffHours || 6;
-          await chatSessionService.pauseSession(tenant.id, customerPhone, handoffHours);
+          const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+          await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+            reason: 'quick_reply_handoff',
+            timezone
+          });
         }
         return {
           text: autoReply.renderedText,
@@ -1652,14 +1764,18 @@ class MessageQueueService {
     const [
       activePromotions,
       availabilityContext,
+      customerProfileContext,
       customerAppointmentsContext,
       customerBillingContext,
+      customerQuotesContext,
       staffAgendaContext
     ] = await Promise.all([
       crmExtensions.getActivePromotions(tenant.id).catch(() => []),
       agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
+      crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone).catch(() => ''),
       agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
       billingService.buildCustomerBillingContext(tenant, customerPhone, session?.customerName || '').catch(() => ''),
+      salesService.buildCustomerQuotesContext(tenant, customerPhone).catch(() => ''),
       isAgendaStaff ? agendaService.buildStaffAgendaContext(tenant).catch(() => '') : Promise.resolve('')
     ]);
 
@@ -1683,10 +1799,13 @@ class MessageQueueService {
       documentParts: documentItems,
       activePromotions,
       availabilityContext,
+      customerProfileContext,
       customerAppointmentsContext,
       customerBillingContext,
+      customerQuotesContext,
       staffAgendaContext,
-      isAgendaStaff
+      isAgendaStaff,
+      resumedFromPreviousDayHandoff: hadExpiredHandoff
     });
 
     if (isAgendaStaff && aiResult.editAppointment) {
@@ -1746,12 +1865,13 @@ class MessageQueueService {
     const sideEffects = await this.executeAiSideEffects({
       tenant,
       customerPhone,
-      customerName: customerPhone,
+      customerName: session.customerName || customerPhone,
       aiResult,
       instanceName: null,
       lastMessageKey: null,
       messageSnippet: userLabel,
-      allowStaffOverride: isAgendaStaff
+      allowStaffOverride: isAgendaStaff,
+      savedMediaUrl
     });
 
     if (isAgendaStaff && sideEffects.appointmentBooked?.created) {
@@ -1779,8 +1899,11 @@ class MessageQueueService {
     }
 
     if (aiResult.isHandoff) {
-      const handoffHours = tenant.parsedSettings?.features?.automaticHandoffHours || 6;
-      await chatSessionService.pauseSession(tenant.id, customerPhone, handoffHours);
+      const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+      await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+        reason: aiResult.sentiment === 'FRUSTRATED' ? 'sentiment_frustrated' : 'ai_handoff',
+        timezone
+      });
     }
 
     return {

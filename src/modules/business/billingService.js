@@ -1581,7 +1581,7 @@ async function tryHandleCustomerBillingInquiry({
       enabledModules = [];
     }
   }
-  if (!enabledModules.includes('documents')) {
+  if (!enabledModules.includes('documents') && !enabledModules.includes('billing')) {
     return { handled: false };
   }
 
@@ -2005,6 +2005,119 @@ async function sendOpenBillingAttachmentsForCustomer(
   return { sentFiles };
 }
 
+/**
+ * Concilia automaticamente comprovante PIX/boleto enviado pelo cliente no WhatsApp:
+ * - Se existir cobrança recente em aberto para este cliente (por valor aproximado ou cobrança única),
+ *   atualiza o status para PAYMENT_REPORTED e gera alerta no Sino.
+ * - Caso contrário, cria um novo registro DocumentSubmission com o resumo e anexo.
+ */
+async function reconcileCustomerPaymentReceipt(
+  tenantId,
+  customerPhone,
+  { docExtract, customerName = '', mediaUrl = null, fallbackSummary = '' } = {}
+) {
+  if (!tenantId || !docExtract) return null;
+
+  const docType = String(docExtract.docType || 'COMPROVANTE').toUpperCase();
+  const isPaymentReceipt = ['PIX', 'COMPROVANTE', 'RECIBO'].includes(docType);
+  const extractedAmount =
+    docExtract.amount !== undefined && docExtract.amount !== null && Number.isFinite(Number(docExtract.amount))
+      ? Number(docExtract.amount)
+      : null;
+  const summaryText = String(docExtract.summary || fallbackSummary || '').trim().slice(0, 300);
+
+  if (isPaymentReceipt) {
+    const lookup = await findRecentOpenBillingsForCustomer(tenantId, {
+      customerPhone,
+      pushName: customerName
+    }).catch(() => ({ identified: false, openBillings: [] }));
+
+    if (lookup.identified && Array.isArray(lookup.openBillings) && lookup.openBillings.length > 0) {
+      let target = null;
+      if (extractedAmount !== null && extractedAmount > 0) {
+        target =
+          lookup.openBillings.find(
+            (b) => b.amount !== null && b.amount !== undefined && Math.abs(Number(b.amount) - extractedAmount) <= 1.5
+          ) || null;
+      }
+      if (!target && lookup.openBillings.length === 1) {
+        target = lookup.openBillings[0];
+      }
+
+      if (target) {
+        const noteAppend = `[WhatsApp] Comprovante ${docType} recebido${
+          extractedAmount !== null ? ` (${formatMoneyBr(extractedAmount)})` : ''
+        }${summaryText ? `: ${summaryText}` : ''}`;
+        const updatedNotes = [target.notes, noteAppend].filter(Boolean).join('\n').slice(0, 1200);
+        const updated = await prisma.documentSubmission.update({
+          where: { id: target.id },
+          data: {
+            status: 'PAYMENT_REPORTED',
+            aiSummary: summaryText || target.aiSummary || noteAppend,
+            notes: updatedNotes,
+            ...(mediaUrl && !target.fileUrl ? { fileUrl: mediaUrl } : {})
+          }
+        });
+
+        await prisma.systemNotification
+          .create({
+            data: {
+              title: `💸 Comprovante recebido: ${updated.customerName || customerName || customerPhone}`,
+              message: `${updated.customerName || customerName || customerPhone} enviou comprovante para "${updated.title}"${
+                extractedAmount !== null ? ` (${formatMoneyBr(extractedAmount)})` : ''
+              }. Confira em Cobranças para dar baixa.`,
+              category: 'ALERT',
+              targetTenantId: tenantId,
+              adminOnly: false,
+              linkTab: 'documents',
+              active: true
+            }
+          })
+          .catch(() => {});
+
+        realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'billing', id: updated.id });
+        return { ...updated, reconciledExistingBilling: true };
+      }
+    }
+  }
+
+  const savedDoc = await prisma.documentSubmission.create({
+    data: {
+      tenantId,
+      customerPhone,
+      customerName: customerName || customerPhone,
+      docType,
+      title: docExtract.title || 'Documento recebido via WhatsApp',
+      amount: extractedAmount,
+      dueDate: docExtract.dueDate || null,
+      fileUrl: mediaUrl || null,
+      status: isPaymentReceipt ? 'PAYMENT_REPORTED' : 'PENDING',
+      aiSummary: summaryText
+    }
+  });
+
+  if (isPaymentReceipt) {
+    await prisma.systemNotification
+      .create({
+        data: {
+          title: `📎 Comprovante recebido: ${savedDoc.customerName}`,
+          message: `${savedDoc.customerName} enviou ${savedDoc.title}${
+            extractedAmount !== null ? ` (${formatMoneyBr(extractedAmount)})` : ''
+          } via WhatsApp.`,
+          category: 'INFO',
+          targetTenantId: tenantId,
+          adminOnly: false,
+          linkTab: 'documents',
+          active: true
+        }
+      })
+      .catch(() => {});
+  }
+
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'billing', id: savedDoc.id });
+  return { ...savedDoc, reconciledExistingBilling: false };
+}
+
 module.exports = {
   getBrtNowParts,
   computeEffectiveStatus,
@@ -2030,5 +2143,6 @@ module.exports = {
   findRecentOpenBillingsForCustomer,
   buildCustomerBillingContext,
   sendOpenBillingAttachmentsForCustomer,
-  tryHandleCustomerBillingInquiry
+  tryHandleCustomerBillingInquiry,
+  reconcileCustomerPaymentReceipt
 };

@@ -15,33 +15,114 @@ function getBrazilianPhoneVariants(rawPhone) {
   return Array.from(set).filter(Boolean);
 }
 
+/**
+ * Retorna a chave de data local (YYYY-MM-DD) em um fuso horário IANA (padrão America/Sao_Paulo).
+ */
+function getCalendarDayKey(date = new Date(), timezone = 'America/Sao_Paulo') {
+  const tz = timezone || 'America/Sao_Paulo';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date instanceof Date ? date : new Date(date));
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date instanceof Date ? date : new Date(date));
+  }
+}
+
+/**
+ * Calcula o instante UTC exato correspondente a 23:59:59.999 do dia calendário atual
+ * no fuso do estabelecimento (padrão America/Sao_Paulo), garantindo pausa somente no dia atual
+ * e retorno automático à 00:00 do dia seguinte.
+ */
+function getEndOfDayInTimezone(timezone = 'America/Sao_Paulo', baseDate = new Date()) {
+  const tz = timezone || 'America/Sao_Paulo';
+  const ref = baseDate instanceof Date ? baseDate : new Date(baseDate);
+  const dayKey = getCalendarDayKey(ref, tz);
+  const [y, m, d] = dayKey.split('-').map(Number);
+
+  // Calcula o offset real do fuso no dia de referência usando Intl (tolerante a qualquer fuso)
+  try {
+    const probeUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(probeUtc);
+    const map = {};
+    for (const p of parts) map[p.type] = Number(p.value);
+    const localAsUtcMs = Date.UTC(map.year, map.month - 1, map.day, map.hour === 24 ? 0 : map.hour, map.minute, map.second);
+    const offsetMs = localAsUtcMs - probeUtc.getTime();
+    const targetLocalAsUtcMs = Date.UTC(y, m - 1, d, 23, 59, 59, 999);
+    return new Date(targetLocalAsUtcMs - offsetMs);
+  } catch {
+    // Fallback seguro BRT (-03:00)
+    return new Date(`${dayKey}T23:59:59.999-03:00`);
+  }
+}
+
 class ChatSessionService {
-  async getOrCreateSession(tenantId, customerPhone, customerName = null) {
-    const variants = getBrazilianPhoneVariants(customerPhone);
-    let session = await prisma.chatSession.findUnique({
+  getBrazilianPhoneVariants(rawPhone) {
+    return getBrazilianPhoneVariants(rawPhone);
+  }
+
+  getCalendarDayKey(date = new Date(), timezone = 'America/Sao_Paulo') {
+    return getCalendarDayKey(date, timezone);
+  }
+
+  getEndOfDayInTimezone(timezone = 'America/Sao_Paulo', baseDate = new Date()) {
+    return getEndOfDayInTimezone(timezone, baseDate);
+  }
+
+  /**
+   * Resolve o telefone canônico já existente para o contato (unificando variantes 12/13 dígitos BR)
+   * evitando que a mesma conversa seja dividida em duas sessões separadas.
+   */
+  async resolveCanonicalPhone(tenantId, customerPhone) {
+    const clean = String(customerPhone || '').replace(/\D/g, '') || String(customerPhone || '').trim();
+    const variants = getBrazilianPhoneVariants(clean);
+    if (variants.length === 0) return clean;
+
+    const existing = await prisma.chatSession.findFirst({
       where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
-        }
-      }
+        tenantId,
+        customerPhone: variants.length > 1 ? { in: variants } : variants[0]
+      },
+      orderBy: { lastInteraction: 'desc' },
+      select: { customerPhone: true }
     });
 
-    if (!session && variants.length > 1) {
-      session = await prisma.chatSession.findFirst({
-        where: {
-          tenantId,
-          customerPhone: { in: variants }
-        },
-        orderBy: { lastInteraction: 'desc' }
-      });
-    }
+    return existing?.customerPhone || clean;
+  }
+
+  async getOrCreateSession(tenantId, customerPhone, customerName = null) {
+    const clean = String(customerPhone || '').replace(/\D/g, '') || String(customerPhone || '').trim();
+    const variants = getBrazilianPhoneVariants(clean);
+    let session = await prisma.chatSession.findFirst({
+      where: {
+        tenantId,
+        customerPhone: variants.length > 1 ? { in: variants } : clean
+      },
+      orderBy: { lastInteraction: 'desc' }
+    });
 
     if (!session) {
       session = await prisma.chatSession.create({
         data: {
           tenantId,
-          customerPhone,
+          customerPhone: clean,
           customerName: customerName || null,
           state: 'IDLE',
           lastInteraction: new Date()
@@ -65,7 +146,8 @@ class ChatSessionService {
         ? stateData
         : JSON.stringify(stateData);
 
-    const variants = getBrazilianPhoneVariants(customerPhone);
+    const clean = String(customerPhone || '').replace(/\D/g, '') || String(customerPhone || '').trim();
+    const variants = getBrazilianPhoneVariants(clean);
     const existing = await prisma.chatSession.findFirst({
       where: {
         tenantId,
@@ -88,7 +170,7 @@ class ChatSessionService {
     return prisma.chatSession.create({
       data: {
         tenantId,
-        customerPhone,
+        customerPhone: clean,
         state: String(state || 'IDLE'),
         stateData: serialized,
         lastInteraction: new Date()
@@ -96,57 +178,175 @@ class ChatSessionService {
     });
   }
 
+  /**
+   * Verifica se a sessão está pausada para atendimento humano.
+   * Quando a pausa do dia anterior expira (virou o dia), reativa a sessão automaticamente para IDLE.
+   */
   async isSessionPaused(session) {
-    if (!session || !session.pausedUntil) return false;
-    return new Date(session.pausedUntil) > new Date();
+    if (!session) return false;
+    const now = new Date();
+    if (session.pausedUntil && new Date(session.pausedUntil) > now) {
+      return true;
+    }
+
+    // Também checa se existe uma sessão irmã (variante 12/13 dígitos) ativamente pausada hoje
+    if (session.tenantId && session.customerPhone) {
+      const variants = getBrazilianPhoneVariants(session.customerPhone);
+      if (variants.length > 1) {
+        const pausedSibling = await prisma.chatSession.findFirst({
+          where: {
+            tenantId: session.tenantId,
+            customerPhone: { in: variants },
+            pausedUntil: { gt: now }
+          }
+        });
+        if (pausedSibling) return true;
+      }
+    }
+
+    // Pausa expirou (virou o dia!): limpa estado HUMAN_HANDOFF automaticamente para retomar a IA
+    if (session.id && (session.state === 'HUMAN_HANDOFF' || session.pausedUntil)) {
+      let nextStateData = session.stateData || null;
+      try {
+        const parsed = session.stateData ? JSON.parse(session.stateData) : {};
+        parsed.autoResumedAt = now.toISOString();
+        parsed.resumedFromPreviousDayHandoff = true;
+        nextStateData = JSON.stringify(parsed);
+      } catch {
+        // preserva stateData se não for JSON
+      }
+      await prisma.chatSession
+        .update({
+          where: { id: session.id },
+          data: {
+            state: 'IDLE',
+            pausedUntil: null,
+            stateData: nextStateData
+          }
+        })
+        .catch(() => {});
+      if (session.tenantId) {
+        realtimeBus.emitTenantEvent(session.tenantId, 'inbox_updated', {
+          customerPhone: session.customerPhone,
+          autoResumed: true
+        });
+      }
+    }
+
+    return false;
   }
 
-  async pauseSession(tenantId, customerPhone, durationHours = 6) {
-    const pausedUntil = new Date(Date.now() + durationHours * 60 * 60 * 1000);
+  /**
+   * Pausa a IA somente até o fim do dia atual (23:59:59 no fuso do estabelecimento).
+   * No dia seguinte (00:00), o bot volta a atender automaticamente se o cliente mandar nova mensagem.
+   */
+  async pauseSessionUntilEndOfDay(
+    tenantId,
+    customerPhone,
+    { reason = 'human_handoff', attendantName = null, timezone = 'America/Sao_Paulo' } = {}
+  ) {
+    const now = new Date();
+    const pausedUntil = getEndOfDayInTimezone(timezone, now);
+    const session = await this.getOrCreateSession(tenantId, customerPhone);
+    const variants = getBrazilianPhoneVariants(session.customerPhone);
+
+    let parsed = {};
+    if (session.stateData) {
+      try {
+        parsed = JSON.parse(session.stateData);
+      } catch {
+        parsed = {};
+      }
+    }
+    parsed.handoffReason = reason;
+    parsed.handoffAt = now.toISOString();
+    parsed.handoffDay = getCalendarDayKey(now, timezone);
+    parsed.pausedUntilIso = pausedUntil.toISOString();
+    parsed.resumedFromPreviousDayHandoff = false;
+    if (attendantName) parsed.attendantName = attendantName;
+    const serialized = JSON.stringify(parsed);
+
     const updated = await prisma.chatSession.update({
-      where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
-        }
-      },
+      where: { id: session.id },
       data: {
         state: 'HUMAN_HANDOFF',
         pausedUntil,
-        lastInteraction: new Date()
+        stateData: serialized,
+        lastInteraction: now
       }
     });
-    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone });
+
+    // Sincroniza eventuais sessões irmãs (variante 12/13 dígitos) para evitar vazamento de resposta da IA
+    if (variants.length > 1) {
+      await prisma.chatSession
+        .updateMany({
+          where: {
+            tenantId,
+            customerPhone: { in: variants },
+            id: { not: session.id }
+          },
+          data: {
+            state: 'HUMAN_HANDOFF',
+            pausedUntil,
+            stateData: serialized
+          }
+        })
+        .catch(() => {});
+    }
+
+    logger.info(
+      { tenantId, customerPhone: session.customerPhone, reason, pausedUntil: pausedUntil.toISOString() },
+      'IA pausada até o fim do dia (atendimento humano ativo; retorno automático amanhã).'
+    );
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', {
+      customerPhone: session.customerPhone,
+      pausedUntil: pausedUntil.toISOString(),
+      reason
+    });
     return updated;
   }
 
-  async resumeSession(tenantId, customerPhone) {
-    const existing = await prisma.chatSession.findUnique({
-      where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
+  async pauseSession(tenantId, customerPhone, durationHours = null, options = {}) {
+    if (options?.forceHours && Number.isFinite(Number(durationHours)) && Number(durationHours) > 0) {
+      const session = await this.getOrCreateSession(tenantId, customerPhone);
+      const pausedUntil = new Date(Date.now() + Number(durationHours) * 60 * 60 * 1000);
+      const updated = await prisma.chatSession.update({
+        where: { id: session.id },
+        data: {
+          state: 'HUMAN_HANDOFF',
+          pausedUntil,
+          lastInteraction: new Date()
         }
-      }
+      });
+      realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone: session.customerPhone });
+      return updated;
+    }
+
+    return this.pauseSessionUntilEndOfDay(tenantId, customerPhone, {
+      reason: options?.reason || 'ai_handoff',
+      attendantName: options?.attendantName || null,
+      timezone: options?.timezone || 'America/Sao_Paulo'
     });
+  }
+
+  async resumeSession(tenantId, customerPhone) {
+    const session = await this.getOrCreateSession(tenantId, customerPhone);
+    const variants = getBrazilianPhoneVariants(session.customerPhone);
     let nextStateData = null;
-    if (existing?.stateData) {
+    if (session?.stateData) {
       try {
-        const parsed = JSON.parse(existing.stateData);
+        const parsed = JSON.parse(session.stateData);
         parsed.sentiment = 'NEUTRAL';
         parsed.alertResolvedAt = new Date().toISOString();
+        parsed.resumedAt = new Date().toISOString();
+        parsed.resumedFromPreviousDayHandoff = false;
         nextStateData = JSON.stringify(parsed);
       } catch {
         nextStateData = null;
       }
     }
     const updated = await prisma.chatSession.update({
-      where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
-        }
-      },
+      where: { id: session.id },
       data: {
         state: 'IDLE',
         pausedUntil: null,
@@ -154,7 +354,25 @@ class ChatSessionService {
         lastInteraction: new Date()
       }
     });
-    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone });
+
+    if (variants.length > 1) {
+      await prisma.chatSession
+        .updateMany({
+          where: {
+            tenantId,
+            customerPhone: { in: variants },
+            id: { not: session.id }
+          },
+          data: {
+            state: 'IDLE',
+            pausedUntil: null,
+            stateData: nextStateData
+          }
+        })
+        .catch(() => {});
+    }
+
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone: session.customerPhone });
     return updated;
   }
 
@@ -175,17 +393,12 @@ class ChatSessionService {
       parsed.flaggedAt = new Date().toISOString();
     }
     const updated = await prisma.chatSession.update({
-      where: {
-        tenantId_customerPhone: {
-          tenantId,
-          customerPhone
-        }
-      },
+      where: { id: existing.id },
       data: {
         stateData: JSON.stringify(parsed)
       }
     });
-    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone, sentiment });
+    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone: existing.customerPhone, sentiment });
     return updated;
   }
 
@@ -310,39 +523,61 @@ class ChatSessionService {
     };
   }
 
-  async appendMessage({ tenantId, customerPhone, role, content, mediaType, mediaUrl, metadata }) {
+  async appendMessage({ tenantId, customerPhone, role, content, mediaType, mediaUrl, metadata, createdAt, silent = false }) {
+    const canonicalPhone = await this.resolveCanonicalPhone(tenantId, customerPhone);
     const metadataStr = metadata ? JSON.stringify(metadata) : null;
+    const msgDate = createdAt ? new Date(createdAt) : new Date();
 
     const msg = await prisma.chatMessage.create({
       data: {
         tenantId,
-        customerPhone,
+        customerPhone: canonicalPhone,
         role,
         content,
         mediaType,
         mediaUrl,
-        metadata: metadataStr
+        metadata: metadataStr,
+        ...(createdAt ? { createdAt: msgDate } : {})
       }
     });
 
-    await prisma.chatSession.upsert({
+    const existingSession = await prisma.chatSession.findUnique({
       where: {
         tenantId_customerPhone: {
           tenantId,
-          customerPhone
+          customerPhone: canonicalPhone
         }
       },
-      update: { lastInteraction: new Date() },
-      create: {
-        tenantId,
-        customerPhone,
-        lastInteraction: new Date()
-      }
+      select: { id: true, lastInteraction: true }
     });
 
-    realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone, role });
+    if (existingSession) {
+      const nextLastInteraction =
+        !existingSession.lastInteraction || msgDate > new Date(existingSession.lastInteraction)
+          ? msgDate
+          : existingSession.lastInteraction;
+      await prisma.chatSession.update({
+        where: { id: existingSession.id },
+        data: { lastInteraction: nextLastInteraction }
+      });
+    } else {
+      await prisma.chatSession.create({
+        data: {
+          tenantId,
+          customerPhone: canonicalPhone,
+          lastInteraction: msgDate
+        }
+      });
+    }
+
+    if (!silent) {
+      realtimeBus.emitTenantEvent(tenantId, 'inbox_updated', { customerPhone: canonicalPhone, role });
+    }
     return msg;
   }
 }
 
 module.exports = new ChatSessionService();
+module.exports.getBrazilianPhoneVariants = getBrazilianPhoneVariants;
+module.exports.getCalendarDayKey = getCalendarDayKey;
+module.exports.getEndOfDayInTimezone = getEndOfDayInTimezone;

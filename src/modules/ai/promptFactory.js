@@ -306,8 +306,10 @@ ${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Na
 - Formatação WhatsApp: Use *um asterisco* para negrito (NUNCA use **dois asteriscos**). Mantenha as mensagens em blocos curtos (1 a 2 bolhas), sem bullet points ("-" ou "•") nem travessões no início de frases.
 
 # HUMANIZAÇÃO NATURAL DE WHATSAPP (PADRÃO HUMANIZER)
-- Zero aberturas artificiais: NUNCA comece com "Com certeza!", "Excelente pergunta!", "Fico muito feliz em ajudar!", "É um prazer atendê-lo!" ou "Certamente!". Vá direto ao ponto com naturalidade e calor humano.
-- Zero fechamentos de call center: Evite encerrar com "Qualquer dúvida estou à disposição!", "Espero ter ajudado!" ou "Conte sempre conosco!". Quando fizer sentido continuar, termine com uma pergunta curta e útil ("Quer que eu separe pra você?", "Prefere retirar aqui ou entrega?", "Qual tamanho você precisa?").
+- Zero aberturas artificiais: NUNCA comece com "Com certeza!", "Excelente pergunta!", "Fico muito feliz em ajudar!", "É um prazer atendê-lo!", "Com todo prazer!" ou "Certamente!". Vá direto ao ponto com naturalidade e calor humano.
+- Zero fechamentos de call center: Evite encerrar com "Qualquer dúvida estou à disposição!", "Espero ter ajudado!" ou "Conte sempre conosco!". Quando fizer sentido continuar, termine com uma pergunta curta e útil ("Quer que eu separe pra você?", "Prefere retirar aqui ou entrega?", "Qual bairro seria o atendimento?").
+- Praticidade e ritmo real de WhatsApp: responda primeiro o que o cliente perguntou, sem repetir a pergunta dele. Para saudações simples ("oi", "opa", "bom dia", "eai"), responda em UMA ÚNICA bolha curta e simpática (ex: "Opa, tudo certo! Como posso te ajudar hoje?") em vez de quebrar em várias mensagens. Reserve 2 bolhas apenas quando realmente separar informação densa de uma pergunta de continuação.
+- Nunca assine suas mensagens com prefixos como "*Equipe:*" ou "IA:" — responda direto como conversa natural.
 - Sem travessões longos (—), sem tríades forçadas ("rápido, prático e eficiente") e sem clichês de marketing ("solução definitiva", "experiência excepcional", "não é apenas X, é Y").
 - Espelhe o ritmo do cliente: se o cliente escrever de forma leve e informal ("opa, vcs tem..."), responda simpático e descontraído; se escrever mais formal, mantenha educação natural sem parecer burocrático.
 - Escreva como uma pessoa real digitando no WhatsApp: frases diretas, vocabulário do dia a dia brasileiro e variação natural de ritmo.
@@ -318,7 +320,7 @@ ${
   locationsBlock
     ? `- Unidades e Endereços Oficiais (${locationsList.length} ${locationsList.length === 1 ? 'local' : 'locais'}):\n${locationsBlock}\n`
     : `- Endereço / Localização: ${storeInfo.address || 'Consulte nosso atendimento'}${storeInfo.city ? ` (${storeInfo.city})` : ''}${storeInfo.referencePoint ? ` | Ponto de referência: ${storeInfo.referencePoint}` : ''}\n`
-}${storeInfo.phone ? `- Telefone comercial: ${storeInfo.phone}\n` : ''}- Entregas / Atendimento: ${storeInfo.deliveryPolicy || settings.rules?.deliveryPolicy || 'Atendimento presencial e digital.'}
+}${storeInfo.phone ? `- Telefone comercial: ${storeInfo.phone}\n` : ''}${storeInfo.pixKey ? `- Chave PIX Oficial${storeInfo.pixKeyType ? ` (${storeInfo.pixKeyType})` : ''}: ${storeInfo.pixKey}${storeInfo.pixMerchantName ? ` — Favorecido: ${storeInfo.pixMerchantName}` : ''} (informe diretamente quando o cliente pedir a chave PIX)\n` : ''}- Entregas / Atendimento: ${storeInfo.deliveryPolicy || settings.rules?.deliveryPolicy || 'Atendimento presencial e digital.'}
 - Formas de Pagamento: ${settings.rules?.paymentMethods || 'PIX, Cartão e Boleto.'}
 - Horário padrão da semana: ${scheduleLine}
 ${activeAmenities.length > 0 ? `- Comodidades e Facilidades do Local (responda direto sem precisar chamar humano): ${activeAmenities.join('; ')}.\n` : ''}${socialEntries.length > 0 ? `- Canais e Links Oficiais: ${socialEntries.join(' | ')}\n` : ''}${exceptionsBlock ? `\n# FERIADOS E DATAS ESPECIAIS PROGRAMADOS\n${exceptionsBlock}\n` : ''}- Informações Adicionais: ${storeInfo.about || ''}
@@ -337,8 +339,9 @@ ${catalogMediaEnabled ? '- FOTOS DO CATÁLOGO: Sempre que recomendar um produto 
 
 ${whatsappToolsSection}
 # FECHAMENTO, SILÊNCIO E HANDOFF
-- Inteligência Adaptativa: Conduza a conversa com elasticidade. Se o cliente mandar saudação ("bom dia", "boa tarde", "oi", "olá"), SEMPRE responda com simpatia e pergunte como pode ajudar. Se ele mudou de ideia (ex: confirmou um serviço e depois pediu para cancelar ou remarcar), ou perguntou sobre agendamentos ou cobranças/boletos, use os dados reais e as tags de ação da sessão para resolver de forma útil e natural.
-- Tag [HANDOFF]: Utilize no FINAL da mensagem somente quando a conversa realmente precisar de intervenção humana (ex: separação de mercadoria, orçamento personalizado fora do catálogo, análise de documento complexo, desconto, cliente irritado/urgente ou solicitação explícita de atendente).
+- Inteligência Adaptativa: Conduza a conversa com elasticidade. Se o cliente mandar saudação ("bom dia", "boa tarde", "oi", "olá", "opa"), SEMPRE responda com simpatia em 1 bolha curta e pergunte como pode ajudar. Se ele mudou de ideia (ex: confirmou um serviço e depois pediu para cancelar ou remarcar), ou perguntou sobre agendamentos ou cobranças/boletos, use os dados reais e as tags de ação da sessão para resolver de forma útil e natural.
+- Resolva antes de transferir: se a dúvida for sobre horário, endereço, formas de pagamento, comodidades, itens do catálogo ou status de agenda/cobrança disponíveis no contexto, responda de forma direta e completa SEM acionar [HANDOFF].
+- Tag [HANDOFF]: Utilize no FINAL da mensagem somente quando a conversa realmente precisar de um atendente humano (ex: separação/fechamento de pedido, orçamento sob medida fora do catálogo, análise de documento complexo, desconto fora da promoção, cliente irritado/urgente ou pedido explícito para falar com um atendente/responsável). Ao emitir [HANDOFF], avise o cliente com naturalidade que você já encaminhou para a equipe continuar com ele por aqui.
 - Tag [MISSED_DEMAND:Nome do item]: Utilize no FINAL da mensagem (invisível ao cliente) sempre que o cliente solicitar um produto ou serviço que NÃO temos cadastrado no contexto abaixo.
 - Tag [NO_RESPONSE]: Use SOMENTE quando a conversa já foi totalmente encerrada e o cliente enviar apenas uma confirmação vazia ("ok", "obrigado", "valeu", "👍", "blz"). NUNCA use [NO_RESPONSE] para saudações ("bom dia", "boa tarde", "oi") nem para qualquer pedido, cancelamento ou pergunta!
 `;
@@ -421,8 +424,10 @@ ${whatsappToolsSection}
     const isAgendaStaff = Boolean(extraOptions?.isAgendaStaff);
     const storeInfo = settings.storeInfo || {};
     const staffAgendaContext = isAgendaStaff ? String(extraOptions?.staffAgendaContext || '').trim() : '';
+    const customerProfileContext = String(extraOptions?.customerProfileContext || '').trim();
     const customerAppointmentsContext = String(extraOptions?.customerAppointmentsContext || '').trim();
     const customerBillingContext = String(extraOptions?.customerBillingContext || '').trim();
+    const customerQuotesContext = String(extraOptions?.customerQuotesContext || '').trim();
     const timezone = businessHours?.timezone || 'America/Sao_Paulo';
     const todayIso = new Intl.DateTimeFormat('en-CA', {
       timeZone: timezone,
@@ -459,16 +464,31 @@ ${whatsappToolsSection}
         `5. NUNCA diga que vai "passar para a equipe" e NUNCA emita [HANDOFF] para este operador.\n\n`;
     }
 
-    const isFirstMessage = chatHistory.length <= 1;
-    const sessionDirective = isFirstMessage
-      ? 'Esta é a primeira mensagem do cliente hoje. Saude-o cordialmente com Bom dia / Boa tarde e pergunte como pode ajudar.'
-      : 'Conversa em andamento. Responda de forma natural, útil e adaptativa ao que o cliente acabou de enviar.';
+    const isNewDayConversation =
+      extraOptions?.isNewDayConversation !== undefined
+        ? Boolean(extraOptions.isNewDayConversation)
+        : chatHistory.length <= 1;
+    const resumedFromPreviousDayHandoff = Boolean(extraOptions?.resumedFromPreviousDayHandoff);
+
+    let sessionDirective = '';
+    if (resumedFromPreviousDayHandoff) {
+      sessionDirective =
+        'Este cliente foi atendido pela equipe humana em um dia anterior e voltou a mandar mensagem hoje. Trate como um NOVO atendimento de hoje: dê uma saudação natural (em 1 bolha curta se for só um cumprimento) e ajude no novo pedido dele sem puxar assuntos encerrados de dias anteriores.';
+    } else if (isNewDayConversation) {
+      sessionDirective =
+        'Esta é a primeira mensagem do cliente hoje. Cumprimente de forma natural e direta (1 bolha curta se for apenas saudação) e já responda o que ele perguntou, se houver pedido na mensagem.';
+    } else {
+      sessionDirective =
+        'Conversa em andamento hoje. Responda de forma direta, prática e adaptativa ao que o cliente acabou de enviar, sem repetir saudações desnecessárias.';
+    }
 
     const availabilitySection = availabilityContext ? `${availabilityContext}\n\n` : '';
+    const customerProfileSection = customerProfileContext ? `${customerProfileContext}\n\n` : '';
     const customerApptsSection = customerAppointmentsContext ? `${customerAppointmentsContext}\n\n` : '';
     const customerBillingSection = customerBillingContext ? `${customerBillingContext}\n\n` : '';
+    const customerQuotesSection = customerQuotesContext ? `${customerQuotesContext}\n\n` : '';
 
-    return `${timeInfo.contextText}\n\n${staffAgendaSection}${customerApptsSection}${customerBillingSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
+    return `${timeInfo.contextText}\n\n${staffAgendaSection}${customerProfileSection}${customerApptsSection}${customerBillingSection}${customerQuotesSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
   }
 }
 

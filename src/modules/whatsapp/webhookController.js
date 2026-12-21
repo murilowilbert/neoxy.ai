@@ -276,7 +276,8 @@ class WebhookController {
       }
 
       // Se a mensagem foi enviada pelo próprio aparelho/WhatsApp Web (fromMe),
-      // sincroniza na aba Conversas caso não tenha sido disparada pelo próprio NEO.
+      // sincroniza na aba Conversas E pausa a IA automaticamente pelo restante do dia
+      // caso não tenha sido disparada pelo próprio NEO (evita o bot interromper atendimento humano).
       if (fromMe) {
         if (key.id) {
           const sentByNeo = await redis.get(`wa:outbound:${instance}:${key.id}`).catch(() => null);
@@ -291,6 +292,8 @@ class WebhookController {
         }
         if (!outPhone) return;
         const msgObj = messageData.message || {};
+        // Ignora eventos internos de protocolo/reação que não representam fala humana
+        if (msgObj.protocolMessage || msgObj.reactionMessage) return;
         const outText = String(
           msgObj.conversation ||
             msgObj.extendedTextMessage?.text ||
@@ -309,6 +312,8 @@ class WebhookController {
         ).trim();
         if (!outText) return;
         const chatSessionService = require('../chat/chatSessionService');
+        const timezone = tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+        messageQueueService.cancelPendingForCustomer(tenant.id, outPhone);
         await chatSessionService.appendMessage({
           tenantId: tenant.id,
           customerPhone: outPhone,
@@ -316,6 +321,12 @@ class WebhookController {
           content: outText,
           metadata: { waMessageKey: key, fromPhoneApp: true }
         });
+        await chatSessionService
+          .pauseSessionUntilEndOfDay(tenant.id, outPhone, {
+            reason: 'human_phone_reply',
+            timezone
+          })
+          .catch(() => {});
         return;
       }
 

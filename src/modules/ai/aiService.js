@@ -61,13 +61,31 @@ class AIService {
     documentParts = [],
     activePromotions = [],
     availabilityContext = '',
+    customerProfileContext = '',
     customerAppointmentsContext = '',
     customerBillingContext = '',
+    customerQuotesContext = '',
     staffAgendaContext = '',
-    isAgendaStaff = false
+    isAgendaStaff = false,
+    resumedFromPreviousDayHandoff = false
   }) {
     const MAX_RETRIES = 3;
     let delay = 1500;
+
+    const timezone = tenant?.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+    const dayFmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    const todayKey = dayFmt.format(new Date());
+    const lastHistMsg = Array.isArray(chatHistory) && chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null;
+    const lastHistDate = lastHistMsg?.createdAt ? new Date(lastHistMsg.createdAt) : null;
+    const lastHistDayKey = lastHistDate && !Number.isNaN(lastHistDate.getTime()) ? dayFmt.format(lastHistDate) : null;
+    const lastMessageAgeHours = lastHistDate ? (Date.now() - lastHistDate.getTime()) / (60 * 60 * 1000) : null;
+    const isNewDayConversation = !lastHistMsg || (lastHistDayKey && lastHistDayKey !== todayKey) || (lastMessageAgeHours !== null && lastMessageAgeHours >= 8);
+    const hadRecentHumanAgent = (chatHistory || []).some((m) => m.role === 'human_agent');
 
     const systemPrompt = promptFactory.buildSystemPrompt(tenant);
     const sessionPrompt = promptFactory.buildSessionPrompt(
@@ -84,20 +102,31 @@ class AIService {
       {
         isAgendaStaff,
         staffAgendaContext,
+        customerProfileContext,
         customerAppointmentsContext,
-        customerBillingContext
+        customerBillingContext,
+        customerQuotesContext,
+        isNewDayConversation,
+        resumedFromPreviousDayHandoff: Boolean(resumedFromPreviousDayHandoff || (isNewDayConversation && hadRecentHumanAgent)),
+        lastHistDayKey
       }
     );
 
     const model = this.getModel(tenant);
 
     // Constrói histórico de conversa no formato Gemini
+    // Remove assinaturas humanas (*Nome:*) das mensagens de human_agent para a IA NUNCA copiar assinatura de humano
     const contents = [];
     const recentHistory = chatHistory.slice(-10); // Janela rolante de 10 mensagens
 
     for (const msg of recentHistory) {
       const role = msg.role === 'user' ? 'user' : 'model';
-      const part = { text: msg.content };
+      let cleanContent = String(msg.content || '').trim();
+      if (msg.role === 'human_agent') {
+        cleanContent = cleanContent.replace(/^\*[^*\n]{1,32}:\*\s*\r?\n?/, '').trim();
+      }
+      if (!cleanContent) continue;
+      const part = { text: cleanContent };
 
       if (contents.length > 0 && contents[contents.length - 1].role === role) {
         contents[contents.length - 1].parts.push(part);
@@ -186,7 +215,8 @@ class AIService {
         cancelAppointment: null,
         confirmAppointment: null,
         rescheduleAppointment: null,
-        sendBillingFiles: false
+        sendBillingFiles: false,
+        sendQuotePdf: null
       };
     }
 
@@ -345,6 +375,14 @@ class AIService {
         }
       : null;
 
+    const sendQuoteRaw = parseJsonTag(/\[SEND_QUOTE_PDF\s*:\s*(\{[\s\S]*?\})\s*\]/i);
+    const sendQuotePdf = sendQuoteRaw
+      ? {
+          quoteId: sendQuoteRaw.quoteId ? String(sendQuoteRaw.quoteId).trim() : '',
+          code: sendQuoteRaw.code ? String(sendQuoteRaw.code).trim() : ''
+        }
+      : null;
+
     // Extrai códigos de fotos recomendados pela IA: {{COD:12345}}
     const photoRegex = /\{\{COD:([^\}]+)\}\}/g;
     const photoCodes = [];
@@ -381,6 +419,7 @@ class AIService {
       .replace(/\[CANCEL_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[CONFIRM_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[RESCHEDULE_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[SEND_QUOTE_PDF\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
       .replace(/\[[A-Z][A-Z0-9_]{2,}[a-zA-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/g, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
@@ -412,7 +451,8 @@ class AIService {
       cancelAppointment,
       confirmAppointment,
       rescheduleAppointment,
-      sendBillingFiles
+      sendBillingFiles,
+      sendQuotePdf
     };
   }
 
