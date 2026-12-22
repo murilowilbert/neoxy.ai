@@ -1,5 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useId, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -31,12 +30,11 @@ import ThemeToggle from '../ThemeToggle';
 import LanguageToggle from '../LanguageToggle';
 import NeoxyLogo from '../NeoxyLogo';
 import { useLanguage, type Language } from '../LanguageProvider';
+import { EmailAutocompleteField } from '../EmailAutocompleteField';
 
 interface ServiceInquiryTabProps {
   onBackToLanding: () => void;
 }
-
-const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@icloud.com', '@empresa.com.br'];
 
 const NICHES = [
   {
@@ -265,7 +263,6 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -279,15 +276,6 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
       setTimeout(() => setShaking(false), 380);
     });
   }
-
-  // Portal positioning para o dropdown de e-mail nunca cortar na borda do card
-  const emailFieldRef = useRef<HTMLDivElement | null>(null);
-  const [dropdownRect, setDropdownRect] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    openUpward: boolean;
-  } | null>(null);
 
   const hasOtherNiche = niche === 'Outro segmento';
   const hasOther = interests.includes('Outro');
@@ -315,52 +303,6 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
     }
     setStep(target);
   }
-
-  const atIndex = email.indexOf('@');
-  const hasAt = atIndex >= 0;
-  const localPart = hasAt ? email.slice(0, atIndex) : email;
-  const typedDomain = hasAt ? email.slice(atIndex) : '';
-  const emailSuggestions =
-    localPart.trim().length > 1 && !EMAIL_DOMAINS.some((d) => email.toLowerCase().endsWith(d))
-      ? EMAIL_DOMAINS.filter((d) => !hasAt || d.startsWith(typedDomain.toLowerCase())).map(
-          (d) => localPart.trim() + d
-        )
-      : [];
-
-  const isDropdownVisible =
-    step === 4 && showEmailSuggestions && emailSuggestions.length > 0 && !submitting;
-
-  useLayoutEffect(() => {
-    if (!isDropdownVisible) {
-      setDropdownRect(null);
-      return;
-    }
-    const updatePosition = () => {
-      const el = emailFieldRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const estimatedHeight = Math.min(emailSuggestions.length * 40 + 12, 220);
-      const spaceBelow = window.innerHeight - rect.bottom - 12;
-      const openUpward = spaceBelow < estimatedHeight && rect.top > estimatedHeight + 16;
-      setDropdownRect({
-        top: openUpward ? rect.top - 6 : rect.bottom + 6,
-        left: rect.left,
-        width: rect.width,
-        openUpward
-      });
-    };
-    updatePosition();
-    window.addEventListener('scroll', updatePosition, true);
-    window.addEventListener('resize', updatePosition);
-    return () => {
-      window.removeEventListener('scroll', updatePosition, true);
-      window.removeEventListener('resize', updatePosition);
-    };
-  }, [isDropdownVisible, emailSuggestions.length]);
-
-  useEffect(() => {
-    if (step !== 4) setShowEmailSuggestions(false);
-  }, [step]);
 
   // Validação imediata em tempo real (Etapa 4: Contato)
   const contactErrors: Record<string, string> = {};
@@ -404,7 +346,6 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
           message: message.trim() || null
         })
       });
-      setShowEmailSuggestions(false);
       setSubmitted(true);
     } catch (err: any) {
       setError(err.message || 'Erro ao enviar solicitação. Tente novamente.');
@@ -862,41 +803,24 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
                       )}
                     </div>
 
-                    <div
-                      className={`nx-field !mb-0 ${
-                        shaking && contactErrors.email ? 'nx-shake' : ''
-                      }`}
-                      ref={emailFieldRef}
-                    >
-                      <input
-                        id={emailId}
-                        type="email"
-                        placeholder=" "
-                        autoComplete="email"
-                        required
-                        data-testid="inquiry-email-input"
-                        value={email}
-                        onFocus={() => setShowEmailSuggestions(true)}
-                        onBlur={() => {
-                          setTouched((p) => ({ ...p, email: true }));
-                          setTimeout(() => setShowEmailSuggestions(false), 160);
-                        }}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          setShowEmailSuggestions(true);
-                          setError(null);
-                        }}
-                        className={touched.email && contactErrors.email ? 'has-error' : ''}
-                        disabled={submitting}
-                      />
-                      <label htmlFor={emailId}>{t.email}</label>
-                      {touched.email && contactErrors.email && (
-                        <p className="nx-field-error">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{contactErrors.email}</span>
-                        </p>
-                      )}
-                    </div>
+                    <EmailAutocompleteField
+                      id={emailId}
+                      label={t.email}
+                      value={email}
+                      onChange={(val) => {
+                        setEmail(val);
+                        setError(null);
+                      }}
+                      onBlur={() => setTouched((p) => ({ ...p, email: true }))}
+                      error={touched.email ? contactErrors.email : undefined}
+                      shake={shaking}
+                      required
+                      disabled={submitting}
+                      autoComplete="email"
+                      testId="inquiry-email-input"
+                      suggestionsTestId="inquiry-email-suggestions"
+                      className="!mb-0"
+                    />
                   </div>
 
                   <div className="grid grid-cols-12 sm:flex sm:items-center sm:justify-between gap-2.5 pt-1.5 select-none">
@@ -933,45 +857,6 @@ export const ServiceInquiryTab: React.FC<ServiceInquiryTabProps> = ({ onBackToLa
           </div>
         </div>
       </div>
-
-      {/* Dropdown de sugestões de e-mail renderizado via Portal no body (NUNCA cortado pelo card) */}
-      {isDropdownVisible &&
-        dropdownRect &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <ul
-            data-testid="inquiry-email-suggestions"
-            className="nx-email-suggestions"
-            style={{
-              position: 'fixed',
-              top: dropdownRect.top,
-              left: dropdownRect.left,
-              width: dropdownRect.width,
-              right: 'auto',
-              zIndex: 9999,
-              transform: dropdownRect.openUpward ? 'translateY(-100%)' : undefined
-            }}
-          >
-            {emailSuggestions.map((sug) => (
-              <li key={sug}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setEmail(sug);
-                    setTouched((p) => ({ ...p, email: true }));
-                    setShowEmailSuggestions(false);
-                    setError(null);
-                  }}
-                >
-                  <span className="font-semibold text-[var(--nx-text)]">{localPart.trim()}</span>
-                  <span className="text-[var(--nx-muted)]">{sug.slice(localPart.trim().length)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>,
-          document.body
-        )}
     </div>
   );
 };

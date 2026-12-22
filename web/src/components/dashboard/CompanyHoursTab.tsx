@@ -25,6 +25,8 @@ import {
 import { apiFetch } from '../../lib/api';
 import { safeExternalUrl } from '../../lib/safeUrl';
 import { CustomSelect } from '../CustomSelect';
+import { EmailAutocompleteField } from '../EmailAutocompleteField';
+import { UfSelectField } from '../UfSelectField';
 import { CustomTimePicker } from '../CustomTimePicker';
 import { CustomDatePicker } from '../CustomDatePicker';
 import JellyRadio from '../reactbits/JellyRadio';
@@ -73,12 +75,6 @@ const WEEK_DAYS = [
   { key: '5', label: 'Sexta-feira' },
   { key: '6', label: 'Sábado' },
   { key: '0', label: 'Domingo' }
-];
-
-const BRAZIL_UFS = [
-  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
-  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
-  'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
 ];
 
 const AMENITY_OPTIONS: Array<{ key: string; label: string; desc: string }> = [
@@ -757,19 +753,21 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
                   UF
                 </label>
-                <CustomSelect
+                <UfSelectField
                   variant="compact"
+                  allowEmpty={false}
                   value={activeLocation.state || 'RS'}
                   onChange={(val) => updateActiveLocation({ state: val })}
-                  options={BRAZIL_UFS.map((uf) => ({ value: uf, label: uf }))}
-                  buttonClassName="py-2.5 bg-[var(--nx-bg)] rounded-xl"
+                  testId="company-uf-select"
+                  className="w-full"
+                  buttonClassName="w-full py-2.5 bg-[var(--nx-bg)] rounded-xl"
                 />
               </div>
-              <div className="sm:col-span-6">
+              <div className="sm:col-span-5">
                 <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
                   Ponto de referência
                 </label>
@@ -1394,23 +1392,33 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                 <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
                   Chave PIX oficial
                 </label>
-                <input
-                  type={pixKeyType === 'EMAIL' ? 'email' : pixKeyType === 'PHONE' ? 'tel' : 'text'}
-                  inputMode={
-                    pixKeyType === 'CNPJ' || pixKeyType === 'CPF'
-                      ? 'numeric'
-                      : pixKeyType === 'PHONE'
-                      ? 'tel'
-                      : pixKeyType === 'EMAIL'
-                      ? 'email'
-                      : 'text'
-                  }
-                  value={pixKey}
-                  onChange={(e) => setPixKey(e.target.value)}
-                  data-testid="company-pix-key-input"
-                  placeholder="Ex: 20.070.556/0001-61"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
-                />
+                {pixKeyType === 'EMAIL' ? (
+                  <EmailAutocompleteField
+                    variant="plain"
+                    value={pixKey}
+                    onChange={setPixKey}
+                    testId="company-pix-key-input"
+                    suggestionsTestId="company-pix-email-suggestions"
+                    placeholder="Ex: financeiro@suaempresa.com.br"
+                    inputClassName="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                  />
+                ) : (
+                  <input
+                    type={pixKeyType === 'PHONE' ? 'tel' : 'text'}
+                    inputMode={
+                      pixKeyType === 'CNPJ' || pixKeyType === 'CPF'
+                        ? 'numeric'
+                        : pixKeyType === 'PHONE'
+                        ? 'tel'
+                        : 'text'
+                    }
+                    value={pixKey}
+                    onChange={(e) => setPixKey(e.target.value)}
+                    data-testid="company-pix-key-input"
+                    placeholder="Ex: 20.070.556/0001-61"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+                  />
+                )}
               </div>
             </div>
 

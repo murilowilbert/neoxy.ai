@@ -153,14 +153,16 @@ function parseMetaSafe(raw: any): Record<string, any> {
 }
 
 function serializeComposerDomToWhatsApp(root: HTMLElement): string {
-  function walk(node: Node, bold: boolean, italic: boolean): string {
+  function walk(node: Node, bold: boolean, italic: boolean, strike: boolean): string {
     if (node.nodeType === Node.TEXT_NODE) {
       const txt = node.textContent || '';
       if (!txt) return '';
-      if (bold && italic && txt.trim()) return `*_${txt}_*`;
-      if (bold && txt.trim()) return `*${txt}*`;
-      if (italic && txt.trim()) return `_${txt}_`;
-      return txt;
+      if (!txt.trim()) return txt;
+      let wrapped = txt;
+      if (strike) wrapped = `~${wrapped}~`;
+      if (italic) wrapped = `_${wrapped}_`;
+      if (bold) wrapped = `*${wrapped}*`;
+      return wrapped;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const el = node as HTMLElement;
@@ -169,13 +171,16 @@ function serializeComposerDomToWhatsApp(root: HTMLElement): string {
 
     const styleWeight = el.style?.fontWeight;
     const styleItalic = el.style?.fontStyle;
+    const styleDeco = `${el.style?.textDecoration || ''} ${el.style?.textDecorationLine || ''}`;
     const isBold =
       bold || tag === 'b' || tag === 'strong' || styleWeight === 'bold' || Number(styleWeight) >= 600;
     const isItalic = italic || tag === 'i' || tag === 'em' || styleItalic === 'italic';
+    const isStrike =
+      strike || tag === 's' || tag === 'strike' || tag === 'del' || styleDeco.includes('line-through');
 
     let inner = '';
     el.childNodes.forEach((child) => {
-      inner += walk(child, isBold, isItalic);
+      inner += walk(child, isBold, isItalic, isStrike);
     });
 
     if ((tag === 'div' || tag === 'p') && el.previousSibling) {
@@ -186,7 +191,7 @@ function serializeComposerDomToWhatsApp(root: HTMLElement): string {
 
   let out = '';
   root.childNodes.forEach((child) => {
-    out += walk(child, false, false);
+    out += walk(child, false, false, false);
   });
   return out.replace(/\u00A0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -799,6 +804,14 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   const composerRef = useRef<HTMLDivElement | null>(null);
   const [composerHasText, setComposerHasText] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const [attendantShake, setAttendantShake] = useState(false);
+  const [selectionToolbar, setSelectionToolbar] = useState<{
+    top: number;
+    left: number;
+    bold: boolean;
+    italic: boolean;
+    strike: boolean;
+  } | null>(null);
 
   // Read tracking in localStorage
   const readStorageKey = `neo_inbox_last_read_${tenantSlug || 'default'}`;
@@ -811,41 +824,126 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
     }
   });
 
-  // Attendant list & localStorage persistence
+  // Lista estritamente com membros ativos da Equipe (remove o nome genérico da empresa)
   const attendantOptions = useMemo(() => {
     const names: string[] = [];
-    if (userName?.trim()) names.push(userName.trim());
     for (const p of professionals) {
       if (p?.name?.trim() && p.active !== false) names.push(p.name.trim());
     }
-    const dedup = Array.from(new Set(names));
-    return dedup.length > 0 ? dedup : ['Equipe'];
-  }, [userName, professionals]);
+    return Array.from(new Set(names));
+  }, [professionals]);
 
   const attendantStorageKey = `neo_attendant_name_${tenantSlug || 'default'}`;
   const [attendantName, setAttendantName] = useState<string>(() => {
     try {
-      return localStorage.getItem(attendantStorageKey) || attendantOptions[0] || 'Equipe';
+      return localStorage.getItem(attendantStorageKey) || '';
     } catch {
-      return attendantOptions[0] || 'Equipe';
+      return '';
     }
   });
 
+  // Carrega operador salvo ao trocar de empresa (tenantSlug)
   useEffect(() => {
-    if (attendantOptions.length > 0 && !attendantOptions.includes(attendantName)) {
-      setAttendantName(attendantOptions[0]);
+    try {
+      const stored = localStorage.getItem(attendantStorageKey) || '';
+      setAttendantName(stored);
+    } catch {
+      setAttendantName('');
     }
-  }, [attendantOptions]);
+  }, [attendantStorageKey]);
+
+  // Só invalida o operador salvo depois que professionals carregar de verdade
+  useEffect(() => {
+    if (attendantOptions.length === 0) return;
+    if (attendantName && !attendantOptions.includes(attendantName)) {
+      setAttendantName('');
+      try {
+        localStorage.removeItem(attendantStorageKey);
+      } catch {
+        // ignore
+      }
+    }
+  }, [attendantOptions, attendantName, attendantStorageKey]);
 
   function handleSelectAttendant(name: string) {
     setAttendantName(name);
     setAttendantPos(null);
     try {
-      localStorage.setItem(attendantStorageKey, name);
+      if (name) {
+        localStorage.setItem(attendantStorageKey, name);
+      } else {
+        localStorage.removeItem(attendantStorageKey);
+      }
     } catch {
       // ignore
     }
   }
+
+  function requireSelectedAttendant(): boolean {
+    if (attendantName.trim()) return true;
+    onNotify?.('Selecione quem está atendendo em "Atendendo como" antes de enviar mensagens.');
+    setAttendantShake(false);
+    requestAnimationFrame(() => setAttendantShake(true));
+    window.setTimeout(() => setAttendantShake(false), 380);
+    const rect = attendantBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      setAttendantPos({
+        top: rect.bottom + 6,
+        right: Math.max(12, window.innerWidth - rect.right)
+      });
+    }
+    return false;
+  }
+
+  function updateSelectionToolbar() {
+    const el = composerRef.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      setSelectionToolbar(null);
+      return;
+    }
+    if (!el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) {
+      setSelectionToolbar(null);
+      return;
+    }
+    const selectedText = sel.toString();
+    if (!selectedText || !selectedText.trim()) {
+      setSelectionToolbar(null);
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      setSelectionToolbar(null);
+      return;
+    }
+    setSelectionToolbar({
+      top: Math.max(12, rect.top - 46),
+      left: Math.max(72, Math.min(window.innerWidth - 72, rect.left + rect.width / 2)),
+      bold: document.queryCommandState('bold'),
+      italic: document.queryCommandState('italic'),
+      strike: document.queryCommandState('strikeThrough')
+    });
+  }
+
+  function applyComposerFormat(command: 'bold' | 'italic' | 'strikeThrough') {
+    const el = composerRef.current;
+    if (!el) return;
+    el.focus();
+    document.execCommand(command, false);
+    const txt = (el.textContent || '').trim();
+    setComposerHasText(Boolean(txt));
+    window.requestAnimationFrame(updateSelectionToolbar);
+  }
+
+  useEffect(() => {
+    const onSelectionChange = () => updateSelectionToolbar();
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('scroll', onSelectionChange, true);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('scroll', onSelectionChange, true);
+    };
+  }, []);
 
   function markSessionRead(phone: string) {
     const now = Date.now();
@@ -1052,6 +1150,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   function openUploadPreview(file: File | null) {
     if (!file) return;
+    if (!requireSelectedAttendant()) return;
     const isImg = file.type.startsWith('image/');
     const previewUrl = isImg ? URL.createObjectURL(file) : null;
     setPendingUpload({ file, previewUrl, caption: '' });
@@ -1059,6 +1158,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   async function uploadMediaFile(file: File, caption = '') {
     if (!tenantSlug || !activeSession) return;
+    if (!requireSelectedAttendant()) return;
     setSendingAction(true);
     try {
       const reader = new FileReader();
@@ -1091,6 +1191,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   async function handleConfirmUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!pendingUpload) return;
+    if (!requireSelectedAttendant()) return;
     const { file, previewUrl, caption } = pendingUpload;
     setPendingUpload(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -1099,6 +1200,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   async function handleToggleRecording() {
     if (!activeSession || !tenantSlug) return;
+    if (!recording && !requireSelectedAttendant()) return;
     if (recording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
       setRecording(false);
@@ -1144,6 +1246,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   async function handleSendContactSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!tenantSlug || !activeSession || !contactNameInput.trim() || !contactPhoneInput.trim()) return;
+    if (!requireSelectedAttendant()) return;
     setSendingAction(true);
     try {
       await apiFetch(`/api/tenants/${tenantSlug}/inbox/send-contact`, {
@@ -1171,6 +1274,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   async function handleSendPixSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!tenantSlug || !activeSession) return;
+    if (!requireSelectedAttendant()) return;
     setSendingAction(true);
     try {
       const parsed = parseDecimalNumber(pixAmountInput);
@@ -1196,14 +1300,15 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   function handleSendComposerMessage() {
     if (!activeSession || !composerRef.current) return;
+    if (!requireSelectedAttendant()) return;
     const markdown = serializeComposerDomToWhatsApp(composerRef.current);
     if (!markdown) return;
     const phone = activeSession.customerPhone;
     onChangeDraft(phone, markdown);
-    // Clear composer visually right away; DashboardPage uses inboxReplyDrafts or we can call reply directly
+    // Clear composer visually right away
     composerRef.current.innerHTML = '';
     setComposerHasText(false);
-    // Ensure DashboardPage receives the markdown even before React state flushes:
+    setSelectionToolbar(null);
     void (async () => {
       try {
         await apiFetch(`/api/tenants/${tenantSlug}/inbox/reply`, {
@@ -1262,11 +1367,17 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                 });
               }
             }}
-            className="inline-flex items-center gap-2 h-9 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors"
+            className={`inline-flex items-center gap-2 h-9 px-3 rounded-xl border bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] transition-colors ${
+              attendantName
+                ? 'border-[var(--nx-border-strong)]'
+                : 'border-amber-500/60 dark:border-amber-400/50'
+            } ${attendantShake ? 'nx-shake' : ''}`}
           >
-            <User className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+            <User className={`w-3.5 h-3.5 shrink-0 ${attendantName ? 'text-[var(--nx-muted)]' : 'text-amber-600 dark:text-amber-400'}`} />
             <span className="text-[var(--nx-muted)] hidden sm:inline">Atendendo como:</span>
-            <span className="font-bold">{attendantName}</span>
+            <span className={`font-bold ${attendantName ? '' : 'text-amber-600 dark:text-amber-400'}`}>
+              {attendantName || 'A definir'}
+            </span>
             <ChevronDown className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
           </button>
 
@@ -1280,19 +1391,36 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                 <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
                   Operador nesta sessão
                 </p>
-                {attendantOptions.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => handleSelectAttendant(name)}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-[var(--nx-surface-alt)] ${
-                      attendantName === name ? 'font-bold text-[var(--nx-text)]' : 'text-[var(--nx-muted)]'
-                    }`}
-                  >
-                    <span className="truncate">{name}</span>
-                    {attendantName === name && <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => handleSelectAttendant('')}
+                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-[var(--nx-surface-alt)] ${
+                    !attendantName ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-[var(--nx-muted)]'
+                  }`}
+                >
+                  <span className="truncate">A definir</span>
+                  {!attendantName && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />}
+                </button>
+                <div className="my-1 border-t border-[var(--nx-border)]" />
+                {attendantOptions.length === 0 ? (
+                  <p className="px-3 py-2 text-[11px] text-[var(--nx-subtle)] leading-snug">
+                    Cadastre operadores em Pessoas → Equipe para enviar mensagens identificadas.
+                  </p>
+                ) : (
+                  attendantOptions.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => handleSelectAttendant(name)}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-[var(--nx-surface-alt)] ${
+                        attendantName === name ? 'font-bold text-[var(--nx-text)]' : 'text-[var(--nx-muted)]'
+                      }`}
+                    >
+                      <span className="truncate">{name}</span>
+                      {attendantName === name && <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />}
+                    </button>
+                  ))
+                )}
               </div>,
               document.body
             )}
@@ -1628,7 +1756,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         }
                       }}
                       aria-label="Ações da conversa"
-                      className="w-9 h-9 rounded-xl border border-[var(--nx-border)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-text)]"
+                      className="w-9 h-9 rounded-lg border-0 bg-transparent hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
                     >
                       <MoreVertical className="w-4 h-4" />
                     </button>
@@ -1967,11 +2095,13 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                     }}
                   />
 
-                  {/* Editor WYSIWYG (Negrito/Itálico visual real via Ctrl+B / Ctrl+I) */}
+                  {/* Editor WYSIWYG (Negrito/Itálico/Tachado via barra flutuante ou Ctrl+B / Ctrl+I / Ctrl+Shift+X — Ctrl+Z nativo preservado) */}
                   <div className="relative flex-1 min-w-0">
                     {!composerHasText && (
                       <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--nx-subtle)] truncate max-w-[calc(100%-24px)]">
-                        {`Digite uma mensagem como ${attendantName.split(/\s+/)[0]}...`}
+                        {attendantName
+                          ? `Digite uma mensagem como ${attendantName.split(/\s+/)[0]}...`
+                          : 'Selecione um operador acima para responder...'}
                       </span>
                     )}
                     <div
@@ -1984,13 +2114,33 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                         const txt = (e.currentTarget.textContent || '').trim();
                         setComposerHasText(Boolean(txt));
                       }}
+                      onMouseUp={() => window.requestAnimationFrame(updateSelectionToolbar)}
+                      onKeyUp={() => window.requestAnimationFrame(updateSelectionToolbar)}
+                      onBlur={() => {
+                        window.setTimeout(() => {
+                          const sel = window.getSelection();
+                          if (!sel || !composerRef.current?.contains(sel.anchorNode)) {
+                            setSelectionToolbar(null);
+                          }
+                        }, 120);
+                      }}
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        const plain = e.clipboardData.getData('text/plain');
+                        document.execCommand('insertText', false, plain);
+                        const txt = (e.currentTarget.textContent || '').trim();
+                        setComposerHasText(Boolean(txt));
+                      }}
                       onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b') {
                           e.preventDefault();
-                          document.execCommand('bold');
-                        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+                          applyComposerFormat('bold');
+                        } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'i') {
                           e.preventDefault();
-                          document.execCommand('italic');
+                          applyComposerFormat('italic');
+                        } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x') {
+                          e.preventDefault();
+                          applyComposerFormat('strikeThrough');
                         } else if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
                           handleSendComposerMessage();
@@ -2036,6 +2186,77 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
           )}
         </div>
       </div>
+
+      {/* Barra flutuante de formatação ao selecionar texto no composer */}
+      {selectionToolbar &&
+        createPortal(
+          <div
+            data-testid="inbox-selection-toolbar"
+            style={{
+              top: selectionToolbar.top,
+              left: selectionToolbar.left,
+              transform: 'translateX(-50%)'
+            }}
+            className="fixed z-[10055] flex items-center gap-0.5 px-1.5 py-1 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          >
+            <button
+              type="button"
+              data-testid="inbox-format-bold-btn"
+              title="Negrito (Ctrl+B)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                applyComposerFormat('bold');
+              }}
+              className={`w-7 h-7 rounded-lg text-xs font-extrabold inline-flex items-center justify-center transition-colors ${
+                selectionToolbar.bold
+                  ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                  : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+              }`}
+            >
+              B
+            </button>
+            <button
+              type="button"
+              data-testid="inbox-format-italic-btn"
+              title="Itálico (Ctrl+I)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                applyComposerFormat('italic');
+              }}
+              className={`w-7 h-7 rounded-lg text-xs italic font-serif font-bold inline-flex items-center justify-center transition-colors ${
+                selectionToolbar.italic
+                  ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                  : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+              }`}
+            >
+              I
+            </button>
+            <button
+              type="button"
+              data-testid="inbox-format-strike-btn"
+              title="Tachado (Ctrl+Shift+X)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                applyComposerFormat('strikeThrough');
+              }}
+              className={`w-7 h-7 rounded-lg text-xs line-through font-bold inline-flex items-center justify-center transition-colors ${
+                selectionToolbar.strike
+                  ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                  : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+              }`}
+            >
+              S
+            </button>
+          </div>,
+          document.body
+        )}
 
       {/* Lightbox de Imagem */}
       {lightboxUrl &&

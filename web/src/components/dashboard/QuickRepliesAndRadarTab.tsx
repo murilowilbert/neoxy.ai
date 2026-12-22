@@ -239,16 +239,18 @@ export const QuickRepliesTab: React.FC<QuickRepliesTabProps> = ({
                 <button
                   type="button"
                   onClick={() => openEdit(qr)}
-                  className="p-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
+                  className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors"
+                  title="Editar resposta rápida"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
+                  <Edit3 className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDelete(qr)}
-                  className="p-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-error)] text-[var(--nx-muted)] hover:text-[var(--nx-error)]"
+                  className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors"
+                  title="Excluir resposta rápida"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>

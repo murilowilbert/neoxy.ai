@@ -7,6 +7,7 @@ const realtimeBus = require('../realtime/realtimeBus');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const antiBanService = require('../whatsapp/antiBanService');
+const outboundQueueService = require('../whatsapp/outboundQueueService');
 const { humanizeWhatsAppReply } = require('../ai/humanizerFilter');
 const { createZipBuffer } = require('./zipBuilder');
 const {
@@ -521,6 +522,40 @@ async function listBillings(tenantId, filters = {}) {
   return items;
 }
 
+async function syncLinkedSalesQuotesForBillings(tenantId, billingIds, nextBillingStatus) {
+  const ids = (Array.isArray(billingIds) ? billingIds : [billingIds])
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  if (ids.length === 0) return;
+
+  const st = String(nextBillingStatus || '').toUpperCase();
+  if (st === 'PAID' || st === 'REVIEWED') {
+    const res = await prisma.salesQuote.updateMany({
+      where: {
+        tenantId,
+        billingDocumentId: { in: ids },
+        status: { not: 'FINALIZED' }
+      },
+      data: { status: 'FINALIZED' }
+    });
+    if (res.count > 0) {
+      realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'sales' });
+    }
+  } else if (['OPEN', 'PENDING', 'OVERDUE', 'PAYMENT_REPORTED'].includes(st)) {
+    const res = await prisma.salesQuote.updateMany({
+      where: {
+        tenantId,
+        billingDocumentId: { in: ids },
+        status: 'FINALIZED'
+      },
+      data: { status: 'IN_PROGRESS' }
+    });
+    if (res.count > 0) {
+      realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'sales' });
+    }
+  }
+}
+
 async function createOrUpdateBilling(tenantId, data = {}) {
   const customerName = String(data.customerName || '').trim();
   if (!customerName) {
@@ -626,6 +661,7 @@ async function createOrUpdateBilling(tenantId, data = {}) {
     });
   }
 
+  await syncLinkedSalesQuotesForBillings(tenantId, saved.id, saved.status);
   realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
   return enrichBillingRecord(saved);
 }
@@ -657,6 +693,9 @@ async function patchBilling(tenantId, documentId, patch = {}) {
     where: { id: owned.id },
     data: updateData
   });
+  if (updateData.status !== undefined) {
+    await syncLinkedSalesQuotesForBillings(tenantId, updated.id, updated.status);
+  }
   realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
   return enrichBillingRecord(updated);
 }
@@ -694,6 +733,7 @@ async function bulkBillingAction(tenantId, { ids = [], action, status, paused })
       where: { tenantId, id: { in: cleanIds } },
       data: { status: nextStatus }
     });
+    await syncLinkedSalesQuotesForBillings(tenantId, cleanIds, nextStatus);
     realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
     return { affected: res.count, action: 'status', status: nextStatus };
   }
@@ -889,6 +929,9 @@ async function dispatchBillingReminder(
   const syncPrefs = whatsappSyncService.getSyncSettings(tenant)?.preferences || {};
   const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 2000;
 
+  const sentWaIds = [];
+  let firstWaKey = null;
+
   const sendBubble = async (text, delay = typingDelayMs) => {
     if (transportOverride?.sendText) {
       await transportOverride.sendText({
@@ -898,7 +941,7 @@ async function dispatchBillingReminder(
         delayMs: delay
       });
     } else {
-      await evolutionClient.sendTextMessage(
+      const sentRes = await evolutionClient.sendTextMessage(
         session.instanceName,
         targetPhone,
         text,
@@ -906,6 +949,11 @@ async function dispatchBillingReminder(
         overrideCfg,
         delay > 0 ? { delay, presence: 'composing' } : {}
       );
+      if (sentRes?.key && !firstWaKey) firstWaKey = sentRes.key;
+      const ids = evolutionClient.extractWaMessageIds ? evolutionClient.extractWaMessageIds(sentRes) : [];
+      for (const id of ids) {
+        if (!sentWaIds.includes(id)) sentWaIds.push(id);
+      }
     }
   };
 
@@ -983,18 +1031,19 @@ async function dispatchBillingReminder(
     }
   });
 
+  const msgMeta = {
+    ...(sentMeta.length > 0 ? { attachments: sentMeta } : {}),
+    ...(firstWaKey ? { waMessageKey: firstWaKey } : {}),
+    ...(sentWaIds.length > 0 ? { waMessageIds: sentWaIds } : {})
+  };
   await prisma.chatMessage.create({
     data: {
       tenantId: tenant.id,
       customerPhone: targetPhone,
       role: 'model',
       content: `${messageText}${attachmentSummary}`,
-      ...(sentMeta.length > 0
-        ? {
-            mediaType: 'document',
-            metadata: JSON.stringify({ attachments: sentMeta })
-          }
-        : {})
+      ...(sentMeta.length > 0 ? { mediaType: 'document' } : {}),
+      ...(Object.keys(msgMeta).length > 0 ? { metadata: JSON.stringify(msgMeta) } : {})
     }
   });
 
@@ -1048,6 +1097,7 @@ async function runDueDateCheck({ now = new Date(), transportOverride = null, for
   });
 
   let dispatched = 0;
+  let queued = 0;
   let errors = 0;
   const results = [];
 
@@ -1064,27 +1114,45 @@ async function runDueDateCheck({ now = new Date(), transportOverride = null, for
     }
     if (!enabledModules.includes('documents')) continue;
 
-    try {
-      const res = await dispatchBillingReminder(tenant, doc.id, {
-        isAutomatic: true,
-        transportOverride,
-        now
-      });
-      dispatched += 1;
-      results.push({ id: doc.id, ok: true, ...res });
-      if (!transportOverride && candidates.length > 1) {
-        await antiBanService.sleep?.(1200);
+    // Em testes com transportOverride, executa diretamente para validação determinística rápida.
+    if (transportOverride) {
+      try {
+        const res = await dispatchBillingReminder(tenant, doc.id, {
+          isAutomatic: true,
+          transportOverride,
+          now
+        });
+        dispatched += 1;
+        results.push({ id: doc.id, ok: true, ...res });
+      } catch (err) {
+        errors += 1;
+        logger.debug({ err: err?.message, documentId: doc.id, tenantId: tenant.id }, 'Aviso automático de cobrança não enviado');
+        results.push({ id: doc.id, ok: false, error: err?.message });
       }
-    } catch (err) {
-      errors += 1;
-      logger.debug({ err: err?.message, documentId: doc.id, tenantId: tenant.id }, 'Aviso automático de cobrança não enviado');
-      results.push({ id: doc.id, ok: false, error: err?.message });
+      continue;
     }
+
+    // Em produção, enfileira na fila anti-spam compartilhada com espaçamento humanizado (25s–55s)
+    const enqueueRes = await outboundQueueService.enqueue(tenant, {
+      jobKey: `billing:${doc.id}`,
+      category: 'billing',
+      isAutomatic: !forceIgnoreHour,
+      run: () =>
+        dispatchBillingReminder(tenant, doc.id, {
+          isAutomatic: true,
+          now
+        })
+    });
+    if (enqueueRes.queued) {
+      queued += 1;
+    }
+    results.push({ id: doc.id, ok: Boolean(enqueueRes.queued || enqueueRes.deduplicated), ...enqueueRes });
   }
 
   return {
     checked: candidates.length,
     dispatched,
+    queued,
     errors,
     todayIso,
     hour,

@@ -44,7 +44,8 @@ import {
   parseDecimalNumber
 } from '../../NumberField';
 import { RegisteredClientsSidePanel } from '../../RegisteredClientsSidePanel';
-import { BRAZIL_STATES, UfFlagIcon } from '../../UfFlagIcon';
+import { EmailAutocompleteField } from '../../EmailAutocompleteField';
+import { UfSelectField } from '../../UfSelectField';
 import {
   WhatsAppContactsSidePanel,
   WhatsAppPickerButton
@@ -53,6 +54,11 @@ import { ClientItem } from '../ClientsTab';
 import { WhatsAppContactItem } from '../WhatsAppContactsTab';
 import { PixQrCodeModal } from './PixQrCodeModal';
 import { SignaturePadModal } from './SignaturePadModal';
+import {
+  AttachmentPreviewData,
+  SalesAttachmentCard,
+  SalesAttachmentLightboxModal
+} from './AttachmentCardAndViewer';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
   EquipmentItem,
@@ -192,14 +198,6 @@ function parseAddressString(raw?: string | null) {
   return { cep, street, number, district, city, state };
 }
 
-function formatFileSize(bytes?: number): string {
-  const b = Number(bytes || 0);
-  if (b <= 0) return '';
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -283,6 +281,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
 
   const confirm = useConfirmDialog();
   const [attachments, setAttachments] = useState<SalesAttachment[]>([]);
+  const [attachmentPreviews, setAttachmentPreviews] = useState<Record<string, AttachmentPreviewData>>({});
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [customFieldsData, setCustomFieldsData] = useState<Record<string, any>>({});
 
   // Fecha automaticamente painéis laterais (Clientes / WhatsApp) ao trocar de etapa/aba
@@ -302,6 +302,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     setSidePanel('none');
     setMobileAttachMenuOpen(false);
     setPaymentConfirmOpen(false);
+    setLightboxIndex(null);
+    setAttachmentPreviews({});
     setCepLoading(false);
     setCnpjPreview(null);
     lastCepRef.current = editingQuote
@@ -581,7 +583,21 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
   }
 
   function removeAttachment(id: string) {
-    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    setAttachments((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      if (next.length === 0) setLightboxIndex(null);
+      return next;
+    });
+    setAttachmentPreviews((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+  }
+
+  function handlePreviewLoaded(attId: string, data: AttachmentPreviewData) {
+    setAttachmentPreviews((prev) => (prev[attId] ? prev : { ...prev, [attId]: data }));
   }
 
   async function handleSubmit(explicitDraft = false, overrideStatus?: QuoteStatusKey) {
@@ -834,19 +850,15 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
             </div>
 
             {isEnabled('email') && (
-              <div className={`nx-field !mb-0 relative ${!customerEmail && cnpjPreview?.email ? 'nx-field--ghost' : ''}`}>
-                <input
-                  type="email"
-                  placeholder=" "
-                  value={customerEmail}
-                  data-testid="sales-email-input"
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                />
-                {!customerEmail && cnpjPreview?.email && (
-                  <span className="nx-ghost-value !right-3">{cnpjPreview.email}</span>
-                )}
-                <label>{labelFor('email', 'E-mail')}{fieldsCfg.email?.required ? ' *' : ''}</label>
-              </div>
+              <EmailAutocompleteField
+                label={`${labelFor('email', 'E-mail')}${fieldsCfg.email?.required ? ' *' : ''}`}
+                value={customerEmail}
+                onChange={setCustomerEmail}
+                ghostValue={cnpjPreview?.email}
+                testId="sales-email-input"
+                suggestionsTestId="sales-email-suggestions"
+                className="!mb-0"
+              />
             )}
           </div>
 
@@ -887,24 +899,12 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 </div>
 
                 <div className={`sm:col-span-3 ${!addressState && cnpjPreview?.state ? 'nx-field--ghost' : ''}`}>
-                  <CustomSelect
-                    label="UF"
-                    testId="sales-uf-select"
-                    className="!mb-0"
-                    showTriggerIcon={false}
-                    menuMinWidth={240}
-                    placeholder={!addressState && cnpjPreview?.state ? cnpjPreview.state : 'UF'}
+                  <UfSelectField
                     value={addressState}
                     onChange={setAddressState}
-                    options={[
-                      { value: '', label: 'Selecionar estado', triggerLabel: !addressState && cnpjPreview?.state ? cnpjPreview.state : 'UF' },
-                      ...BRAZIL_STATES.map((st) => ({
-                        value: st.uf,
-                        triggerLabel: st.uf,
-                        label: `${st.uf} — ${st.name}`,
-                        icon: <UfFlagIcon uf={st.uf} className="w-4 h-4" />
-                      }))
-                    ]}
+                    ghostValue={cnpjPreview?.state}
+                    testId="sales-uf-select"
+                    className="!mb-0"
                   />
                 </div>
               </div>
@@ -1348,54 +1348,17 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {attachments.map((att) => (
-                <div
+              {attachments.map((att, idx) => (
+                <SalesAttachmentCard
                   key={att.id}
-                  data-testid={`sales-attachment-card-${att.id}`}
-                  className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] overflow-hidden flex flex-col"
-                >
-                  <div className="relative h-36 bg-[var(--nx-bg)] flex items-center justify-center overflow-hidden">
-                    {att.mediaType === 'image' ? (
-                      <img
-                        src={att.url}
-                        alt={att.caption || att.fileName}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-1.5 px-3 text-center">
-                        <FileText className="w-8 h-8 text-[var(--nx-primary)]" />
-                        <span className="text-xs font-semibold text-[var(--nx-text)] truncate max-w-[200px]">
-                          {att.fileName}
-                        </span>
-                        {att.sizeBytes ? (
-                          <span className="text-[10px] text-[var(--nx-subtle)] tabular-data">
-                            {formatFileSize(att.sizeBytes)}
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removeAttachment(att.id)}
-                      aria-label="Remover anexo"
-                      className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/65 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Campo de legenda obrigatório abaixo de cada foto/documento */}
-                  <div className="p-2.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]">
-                    <input
-                      type="text"
-                      value={att.caption || ''}
-                      data-testid={`sales-attachment-caption-${att.id}`}
-                      onChange={(e) => updateAttachmentCaption(att.id, e.target.value)}
-                      placeholder="Adicionar legenda ou contexto..."
-                      className="w-full h-9 px-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-primary)]"
-                    />
-                  </div>
-                </div>
+                  tenantSlug={tenantSlug}
+                  attachment={att}
+                  preview={attachmentPreviews[att.id]}
+                  onPreviewLoaded={handlePreviewLoaded}
+                  onCaptionChange={updateAttachmentCaption}
+                  onRemove={removeAttachment}
+                  onOpenFullscreen={() => setLightboxIndex(idx)}
+                />
               ))}
             </div>
           )}
@@ -1714,6 +1677,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                     hideMobileHandle
                     isOpen={sidePanel === 'clients'}
                     clients={clients}
+                    whatsappContacts={whatsappContacts}
                     selectedClientName={customerName}
                     onSelect={applyRegisteredClient}
                     onClose={() => setSidePanel('none')}
@@ -1805,6 +1769,17 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
             onNotify('Assinatura do contratante capturada!');
           }}
         />
+        {lightboxIndex !== null && attachments[lightboxIndex] && (
+          <SalesAttachmentLightboxModal
+            tenantSlug={tenantSlug}
+            attachments={attachments}
+            activeIndex={lightboxIndex}
+            previews={attachmentPreviews}
+            onPreviewLoaded={handlePreviewLoaded}
+            onChangeIndex={setLightboxIndex}
+            onClose={() => setLightboxIndex(null)}
+          />
+        )}
       </>,
       document.body
     );
@@ -1941,6 +1916,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 bare
                 isOpen={sidePanel === 'clients'}
                 clients={clients}
+                whatsappContacts={whatsappContacts}
                 selectedClientName={customerName}
                 onSelect={applyRegisteredClient}
                 onClose={() => setSidePanel('none')}
@@ -1985,6 +1961,17 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
           onNotify('Assinatura do contratante capturada!');
         }}
       />
+      {lightboxIndex !== null && attachments[lightboxIndex] && (
+        <SalesAttachmentLightboxModal
+          tenantSlug={tenantSlug}
+          attachments={attachments}
+          activeIndex={lightboxIndex}
+          previews={attachmentPreviews}
+          onPreviewLoaded={handlePreviewLoaded}
+          onChangeIndex={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
     </>,
     document.body
   );

@@ -2,22 +2,28 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  Bell,
   BellOff,
   Building2,
   Check,
+  ChevronRight,
+  CircleDollarSign,
   Copy,
   Download,
   Edit3,
+  FilePen,
   FileText,
-  History,
   Loader2,
   Mail,
   MapPin,
+  MoreVertical,
   Phone,
   Plus,
   Receipt,
   RefreshCw,
   Search,
+  Send,
+  Store,
   Trash2,
   Upload,
   User,
@@ -25,18 +31,33 @@ import {
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
 import { useConfirmDialog } from '../ConfirmDialogProvider';
+import { EmailAutocompleteField } from '../EmailAutocompleteField';
+import { UfSelectField } from '../UfSelectField';
 import {
   CLIENT_HISTORY_SORT_OPTIONS,
+  CLIENT_SALES_SORT_OPTIONS,
   NeoMonthPickerButton,
   NeoSortButton
 } from '../NeoToolbarControls';
 import {
   BillingItem,
+  BILLING_STATUS_OPTIONS,
+  BillingStatusKey,
+  extractYearMonthKey,
   formatDateBr,
   formatMoneyBrl,
   getBillingStatusMeta,
   resolveBillingEffectiveStatus
 } from './BillingTab';
+import { SaleQuoteModal } from './sales/SaleQuoteModal';
+import { GenerateBillingModal } from './sales/GenerateBillingModal';
+import {
+  DEFAULT_SALES_QUOTE_CONFIG,
+  EquipmentItem,
+  QuoteStatusKey,
+  SalesQuoteConfig,
+  SalesQuoteItem
+} from './sales/types';
 import { WhatsAppContactItem } from './WhatsAppContactsTab';
 import {
   WhatsAppBrandIcon,
@@ -70,7 +91,7 @@ export interface ClientOpenRequest {
   customerName?: string | null;
   customerDocument?: string | null;
   customerPhone?: string | null;
-  initialTab?: 'data' | 'history';
+  initialTab?: 'data' | 'sales' | 'billings' | 'history';
   nonce: number;
 }
 
@@ -79,10 +100,52 @@ interface ClientsTabProps {
   clients: ClientItem[];
   contacts: WhatsAppContactItem[];
   documents?: BillingItem[];
+  salesQuotes?: SalesQuoteItem[];
+  salesConfig?: SalesQuoteConfig;
+  services?: Array<{ id: string; name: string; price?: number; active?: boolean }>;
+  professionals?: Array<{ id: string; name: string; role?: string; active?: boolean }>;
+  equipment?: EquipmentItem[];
   externalOpenRequest?: ClientOpenRequest | null;
   onConsumeExternalOpen?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+const CLIENT_QUOTE_STATUS_META: Record<
+  QuoteStatusKey,
+  { label: string; pillClass: string; dotClass: string }
+> = {
+  IN_PROGRESS: {
+    label: 'Em andamento',
+    pillClass:
+      'bg-sky-100/90 text-sky-800 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/35',
+    dotClass: 'bg-sky-500'
+  },
+  FINALIZED: {
+    label: 'Finalizados',
+    pillClass:
+      'bg-emerald-100/90 text-emerald-800 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35',
+    dotClass: 'bg-emerald-500'
+  },
+  DRAFT: {
+    label: 'Rascunho',
+    pillClass:
+      'bg-zinc-200/80 text-zinc-700 border-zinc-300 dark:bg-zinc-700/40 dark:text-zinc-300 dark:border-zinc-600/40',
+    dotClass: 'bg-zinc-400'
+  }
+};
+
+function clampPopoverPos(x: number, y: number, w = 220, h = 250) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  return {
+    left: Math.max(10, Math.min(x, vw - w - 10)),
+    top: Math.max(10, Math.min(y, vh - h - 10))
+  };
+}
+
+function formatMoneyStrict(val: number): string {
+  return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 function formatCpfCnpj(raw: string): string {
@@ -298,6 +361,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   clients,
   contacts,
   documents = [],
+  salesQuotes = [],
+  salesConfig = DEFAULT_SALES_QUOTE_CONFIG,
+  services = [],
+  professionals = [],
+  equipment = [],
   externalOpenRequest = null,
   onConsumeExternalOpen,
   onRefresh,
@@ -307,16 +375,46 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientItem | null>(null);
-  const [modalSubTab, setModalSubTab] = useState<'data' | 'history'>('data');
-  const [historySearch, setHistorySearch] = useState('');
-  const [historySort, setHistorySort] = useState<'recent' | 'oldest' | 'amount_desc' | 'amount_asc' | 'due_asc'>('recent');
-  const [historyMonth, setHistoryMonth] = useState<string>('all');
+  const [modalSubTab, setModalSubTab] = useState<'data' | 'sales' | 'billings'>('data');
+  // Filtros independentes para Cobranças
+  const [billingSearch, setBillingSearch] = useState('');
+  const [billingSort, setBillingSort] = useState<'recent' | 'oldest' | 'amount_desc' | 'amount_asc' | 'due_asc'>('recent');
+  const [billingMonth, setBillingMonth] = useState<string>('all');
+  const [billingStatusFilter, setBillingStatusFilter] = useState<'ALL' | BillingStatusKey>('ALL');
+  // Filtros independentes para Vendas
+  const [salesSearch, setSalesSearch] = useState('');
+  const [salesSort, setSalesSort] = useState<'recent' | 'oldest' | 'amount_desc' | 'amount_asc'>('recent');
+  const [salesMonth, setSalesMonth] = useState<string>('all');
+  const [salesStatusFilter, setSalesStatusFilter] = useState<'ALL' | QuoteStatusKey>('ALL');
+  // Ações & popovers dentro do modal do cliente
+  const [editingQuoteModal, setEditingQuoteModal] = useState<SalesQuoteItem | null>(null);
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [saleRowMenu, setSaleRowMenu] = useState<{
+    quote: SalesQuoteItem;
+    left: number;
+    top: number;
+    showStatusSub: boolean;
+    showSendSub: boolean;
+  } | null>(null);
+  const [billingRowMenu, setBillingRowMenu] = useState<{
+    doc: BillingItem;
+    left: number;
+    top: number;
+    showStatusSub: boolean;
+  } | null>(null);
+  const [billingDownloadPopover, setBillingDownloadPopover] = useState<{
+    doc: BillingItem;
+    left: number;
+    top: number;
+  } | null>(null);
   const [waPanelOpen, setWaPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isAvatarDragging, setIsAvatarDragging] = useState(false);
   const avatarDragDepthRef = useRef(0);
   const [cepLoading, setCepLoading] = useState(false);
+  const [billingModalQuote, setBillingModalQuote] = useState<SalesQuoteItem | null>(null);
   const [cepStatus, setCepStatus] = useState<'' | 'ok' | 'not_found'>('');
   const [fieldErrors, setFieldErrors] = useState<{ tradeName?: string; email?: string }>({});
   const [shaking, setShaking] = useState(false);
@@ -402,11 +500,29 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
       ? liveMatchedContact.avatarUrl
       : form.avatarUrl || liveMatchedContact?.avatarUrl || '';
 
+  useEffect(() => {
+    const closeMenus = () => {
+      setSaleRowMenu(null);
+      setBillingRowMenu(null);
+      setBillingDownloadPopover(null);
+    };
+    window.addEventListener('click', closeMenus);
+    window.addEventListener('scroll', closeMenus, true);
+    return () => {
+      window.removeEventListener('click', closeMenus);
+      window.removeEventListener('scroll', closeMenus, true);
+    };
+  }, []);
+
   function openCreate() {
     setEditingClient(null);
     setModalSubTab('data');
-    setHistorySearch('');
-    setHistoryMonth('all');
+    setBillingSearch('');
+    setBillingMonth('all');
+    setBillingStatusFilter('ALL');
+    setSalesSearch('');
+    setSalesMonth('all');
+    setSalesStatusFilter('ALL');
     setFieldErrors({});
     lastFetchedCepRef.current = '';
     setCepStatus('');
@@ -434,11 +550,17 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     setModalOpen(true);
   }
 
-  function openEdit(c: ClientItem, tab: 'data' | 'history' = 'data') {
+  function openEdit(c: ClientItem, tab: 'data' | 'sales' | 'billings' | 'history' = 'data') {
+    const resolvedTab: 'data' | 'sales' | 'billings' =
+      tab === 'history' ? 'billings' : tab;
     setEditingClient(c);
-    setModalSubTab(tab);
-    setHistorySearch('');
-    setHistoryMonth('all');
+    setModalSubTab(resolvedTab);
+    setBillingSearch('');
+    setBillingMonth('all');
+    setBillingStatusFilter('ALL');
+    setSalesSearch('');
+    setSalesMonth('all');
+    setSalesStatusFilter('ALL');
     setFieldErrors({});
     const parsedAddr = parseClientAddress(c.address);
     lastFetchedCepRef.current = parsedAddr.cep.replace(/\D/g, '');
@@ -501,7 +623,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     onConsumeExternalOpen?.();
   }, [externalOpenRequest?.nonce]);
 
-  // Cobranças pertencentes ao cliente aberto no modal (para o chip "Histórico")
+  // Cobranças pertencentes ao cliente aberto no modal
   const clientBillingsAll = useMemo(() => {
     if (!editingClient) return [];
     const cId = editingClient.id;
@@ -522,50 +644,311 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     });
   }, [editingClient, documents]);
 
-  const filteredClientBillings = useMemo(() => {
-    const q = historySearch.trim().toLowerCase();
-    const list = clientBillingsAll.filter((b) => {
-      if (historyMonth !== 'all') {
-        const m = (b.dueDate || b.createdAt || '').slice(0, 7);
-        if (m !== historyMonth) return false;
+  // Vendas / Orçamentos pertencentes ao cliente aberto no modal
+  const clientSalesAll = useMemo(() => {
+    if (!editingClient) return [];
+    const cId = editingClient.id;
+    const cDoc = String(editingClient.document || '').replace(/\D/g, '');
+    const cPhone = String(editingClient.linkedContactPhone || editingClient.phone || '')
+      .replace(/\D/g, '')
+      .slice(-8);
+    const cName = String(editingClient.tradeName || '').trim().toLowerCase();
+
+    return salesQuotes.filter((q) => {
+      if (q.clientId && q.clientId === cId) return true;
+      const qDoc = String(q.customerDocument || '').replace(/\D/g, '');
+      if (cDoc.length >= 11 && qDoc === cDoc) return true;
+      const qPhone = String(q.customerPhone || '').replace(/\D/g, '').slice(-8);
+      if (cPhone.length >= 8 && qPhone === cPhone) return true;
+      if (cName && String(q.customerName || '').trim().toLowerCase() === cName) return true;
+      return false;
+    });
+  }, [editingClient, salesQuotes]);
+
+  const billingMonthAndSearch = useMemo(() => {
+    const q = billingSearch.trim().toLowerCase();
+    return clientBillingsAll.filter((b) => {
+      if (billingMonth !== 'all') {
+        const m = extractYearMonthKey(b.dueDate) || extractYearMonthKey(b.createdAt);
+        if (m !== billingMonth) return false;
       }
       if (!q) return true;
       return (
         String(b.title || '').toLowerCase().includes(q) ||
         String(b.dueDate || '').toLowerCase().includes(q) ||
         formatDateBr(b.dueDate).toLowerCase().includes(q) ||
+        String(b.amount ?? '').replace('.', ',').includes(q) ||
         String(b.amount ?? '').includes(q)
       );
     });
+  }, [clientBillingsAll, billingSearch, billingMonth]);
+
+  const filteredClientBillings = useMemo(() => {
+    const list =
+      billingStatusFilter === 'ALL'
+        ? billingMonthAndSearch
+        : billingMonthAndSearch.filter((b) => resolveBillingEffectiveStatus(b) === billingStatusFilter);
 
     const sorted = [...list];
-    if (historySort === 'oldest') {
+    if (billingSort === 'oldest') {
       sorted.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    } else if (historySort === 'amount_desc') {
+    } else if (billingSort === 'amount_desc') {
       sorted.sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
-    } else if (historySort === 'amount_asc') {
+    } else if (billingSort === 'amount_asc') {
       sorted.sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
-    } else if (historySort === 'due_asc') {
+    } else if (billingSort === 'due_asc') {
       sorted.sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
     } else {
       sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     return sorted;
-  }, [clientBillingsAll, historySearch, historyMonth, historySort]);
+  }, [billingMonthAndSearch, billingStatusFilter, billingSort]);
 
-  const clientHistoryTotals = useMemo(() => {
-    let total = 0;
-    let paid = 0;
-    let open = 0;
-    for (const b of filteredClientBillings) {
+  const clientBillingTotals = useMemo(() => {
+    let inProgress = 0;
+    let finalized = 0;
+    for (const b of billingMonthAndSearch) {
       const v = Number(b.amount) || 0;
-      total += v;
       const st = resolveBillingEffectiveStatus(b);
-      if (st === 'PAID') paid += v;
-      else if (st !== 'DRAFT') open += v;
+      if (st === 'PAID') finalized += v;
+      else if (st !== 'DRAFT') inProgress += v;
     }
-    return { total, paid, open };
-  }, [filteredClientBillings]);
+    return { inProgress, finalized, total: inProgress + finalized };
+  }, [billingMonthAndSearch]);
+
+  const salesMonthAndSearch = useMemo(() => {
+    const q = salesSearch.trim().toLowerCase();
+    return clientSalesAll.filter((item) => {
+      if (salesMonth !== 'all') {
+        const m = extractYearMonthKey(item.quoteDate) || extractYearMonthKey(item.createdAt);
+        if (m !== salesMonth) return false;
+      }
+      if (!q) return true;
+      const svcText = (item.selectedServices || []).map((s) => s.name).join(' ').toLowerCase();
+      return (
+        String(item.code || '').toLowerCase().includes(q) ||
+        svcText.includes(q) ||
+        String(item.quoteDate || '').toLowerCase().includes(q) ||
+        formatDateBr(item.quoteDate).toLowerCase().includes(q) ||
+        String(item.totalAmount ?? '').replace('.', ',').includes(q) ||
+        String(item.totalAmount ?? '').includes(q)
+      );
+    });
+  }, [clientSalesAll, salesSearch, salesMonth]);
+
+  const filteredClientSales = useMemo(() => {
+    const list =
+      salesStatusFilter === 'ALL'
+        ? salesMonthAndSearch
+        : salesMonthAndSearch.filter((item) => item.status === salesStatusFilter);
+
+    const sorted = [...list];
+    if (salesSort === 'oldest') {
+      sorted.sort((a, b) => (a.codeNumber || 0) - (b.codeNumber || 0));
+    } else if (salesSort === 'amount_desc') {
+      sorted.sort((a, b) => (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0));
+    } else if (salesSort === 'amount_asc') {
+      sorted.sort((a, b) => (Number(a.totalAmount) || 0) - (Number(b.totalAmount) || 0));
+    } else {
+      sorted.sort((a, b) => (b.codeNumber || 0) - (a.codeNumber || 0));
+    }
+    return sorted;
+  }, [salesMonthAndSearch, salesStatusFilter, salesSort]);
+
+  const clientSalesTotals = useMemo(() => {
+    let inProgress = 0;
+    let finalized = 0;
+    for (const item of salesMonthAndSearch) {
+      const v = Number(item.totalAmount) || 0;
+      if (item.status === 'FINALIZED') finalized += v;
+      else if (item.status !== 'DRAFT') inProgress += v;
+    }
+    return { inProgress, finalized, total: inProgress + finalized };
+  }, [salesMonthAndSearch]);
+
+  // Ações de Vendas dentro do modal do cliente
+  async function handleDownloadQuotePdf(quote: SalesQuoteItem) {
+    setBusyActionId(quote.id);
+    try {
+      const codeClean = String(quote.code || '0000').replace('#', '');
+      const savedName = await apiDownloadBlob(
+        `/api/tenants/${tenantSlug}/sales/${quote.id}/pdf`,
+        { method: 'GET' },
+        `Orcamento_${codeClean}.pdf`
+      );
+      onNotify(`PDF baixado: ${savedName}`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao baixar PDF do orçamento.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleUpdateQuoteStatus(quoteId: string, nextStatus: QuoteStatusKey) {
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/sales/${quoteId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus })
+      });
+      await onRefresh();
+      onNotify(`Status alterado para "${CLIENT_QUOTE_STATUS_META[nextStatus].label}".`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao alterar status da venda.');
+    }
+  }
+
+  async function handleDuplicateQuote(quote: SalesQuoteItem) {
+    setBusyActionId(quote.id);
+    try {
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/sales/${quote.id}/duplicate`, {
+        method: 'POST'
+      });
+      await onRefresh();
+      onNotify(`Orçamento duplicado como ${res?.quote?.code || 'novo registro'}.`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao duplicar orçamento.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleSendQuoteWhatsApp(quote: SalesQuoteItem) {
+    if (!quote.customerPhone) return;
+    setBusyActionId(quote.id);
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/sales/${quote.id}/send-whatsapp`, {
+        method: 'POST',
+        timeoutMs: 30000
+      });
+      await onRefresh();
+      onNotify(`Orçamento ${quote.code} enviado no WhatsApp!`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao enviar orçamento no WhatsApp.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleSendQuoteEmail(quote: SalesQuoteItem) {
+    if (!quote.customerEmail) return;
+    setBusyActionId(quote.id);
+    try {
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/sales/${quote.id}/send-email`, {
+        method: 'POST',
+        timeoutMs: 25000
+      });
+      if (res?.fallbackMailto) {
+        await handleDownloadQuotePdf(quote);
+        const mailto = `mailto:${encodeURIComponent(res.email)}?subject=${encodeURIComponent(res.subject || '')}&body=${encodeURIComponent(res.body || '')}`;
+        window.open(mailto, '_blank', 'noopener,noreferrer');
+        onNotify('PDF baixado e rascunho de e-mail aberto.');
+      } else {
+        await onRefresh();
+        onNotify(`Orçamento ${quote.code} enviado para ${quote.customerEmail}!`);
+      }
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao enviar orçamento por e-mail.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleGenerateBillingFromQuote(quote: SalesQuoteItem) {
+    setBillingModalQuote(quote);
+  }
+
+  async function handleDeleteQuote(quote: SalesQuoteItem) {
+    const ok = await confirm({
+      title: `Excluir venda ${quote.code}`,
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: `Deseja excluir o orçamento ${quote.code} de "${quote.customerName}"?`,
+      confirmLabel: 'Excluir',
+      variant: 'danger'
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/sales/${quote.id}`, { method: 'DELETE' });
+      await onRefresh();
+      onNotify(`Orçamento ${quote.code} excluído.`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao excluir orçamento.');
+    }
+  }
+
+  // Ações de Cobranças dentro do modal do cliente
+  async function handleUpdateBillingStatus(docId: string, nextStatus: BillingStatusKey) {
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/documents/${docId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus })
+      });
+      await onRefresh();
+      onNotify(`Status atualizado para "${getBillingStatusMeta(nextStatus).label}".`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao atualizar status.');
+    }
+  }
+
+  async function handleRemindBilling(doc: BillingItem) {
+    setBusyActionId(doc.id);
+    try {
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/documents/${doc.id}/remind`, {
+        method: 'POST',
+        timeoutMs: 25000
+      });
+      onNotify(res?.emailNote || `Cobrança enviada no WhatsApp (+${res.phone}).`);
+      await onRefresh();
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao enviar cobrança no WhatsApp.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleToggleBillingPause(doc: BillingItem) {
+    const nextPaused = !doc.paused;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/documents/${doc.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ paused: nextPaused })
+      });
+      await onRefresh();
+      onNotify(nextPaused ? 'Cobrança automática pausada.' : 'Cobrança automática retomada.');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao atualizar pausa.');
+    }
+  }
+
+  async function handleDeleteBilling(doc: BillingItem) {
+    const ok = await confirm({
+      title: 'Excluir cobrança',
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: `Tem certeza que deseja excluir "${doc.title}"?`,
+      confirmLabel: 'Excluir',
+      variant: 'danger'
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`/api/tenants/${tenantSlug}/documents/${doc.id}`, { method: 'DELETE' });
+      await onRefresh();
+      onNotify('Cobrança excluída.');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao excluir cobrança.');
+    }
+  }
+
+  async function handleDownloadBillingZip(docId: string) {
+    try {
+      const savedName = await apiDownloadBlob(
+        `/api/tenants/${tenantSlug}/documents/download-zip`,
+        { method: 'POST', body: JSON.stringify({ ids: [docId], kind: 'both' }) },
+        'Cobranca.zip'
+      );
+      onNotify(`ZIP baixado: ${savedName}`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao baixar arquivos.');
+    }
+  }
 
   function handleCopyField(val: string, label: string) {
     const txt = String(val || '').trim();
@@ -873,12 +1256,12 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => openEdit(client)}
                     aria-label="Editar cliente"
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                    className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center active:scale-95 transition-colors"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -886,7 +1269,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     type="button"
                     onClick={() => handleDelete(client)}
                     aria-label="Remover cliente"
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                    className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 flex items-center justify-center active:scale-95 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1059,22 +1442,22 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                       </div>
                     </td>
                     <td className="py-3.5 px-3.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-0.5">
                         <button
                           type="button"
                           onClick={() => openEdit(client)}
-                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors"
+                          className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors"
                           title="Editar cliente"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(client)}
-                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-error)] inline-flex items-center justify-center transition-colors"
+                          className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors"
                           title="Remover cliente"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -1127,14 +1510,14 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </button>
                 </div>
 
-                {/* Chips no topo: Dados | Histórico */}
+                {/* Chips no topo: Dados | Vendas | Cobranças */}
                 {editingClient && (
-                  <div className="flex items-center gap-2 mb-5 pb-3 border-b border-[var(--nx-border)]">
+                  <div className="flex items-center gap-2 mb-5 pb-3 border-b border-[var(--nx-border)] flex-wrap">
                     <button
                       type="button"
                       data-testid="client-chip-data"
                       onClick={() => setModalSubTab('data')}
-                      className={`inline-flex items-center gap-2 h-9 pl-[9px] pr-4 rounded-full text-xs font-semibold leading-none border transition-all ${
+                      className={`inline-flex items-center gap-2 h-9 pl-[10px] pr-4 rounded-full text-xs font-semibold leading-none border transition-all ${
                         modalSubTab === 'data'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
                           : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
@@ -1146,19 +1529,42 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
                     <button
                       type="button"
-                      data-testid="client-chip-history"
-                      onClick={() => setModalSubTab('history')}
-                      className={`inline-flex items-center gap-2 h-9 pl-[9px] pr-[6px] rounded-full text-xs font-semibold leading-none border transition-all ${
-                        modalSubTab === 'history'
+                      data-testid="client-chip-sales"
+                      onClick={() => setModalSubTab('sales')}
+                      className={`inline-flex items-center gap-2 h-9 pl-[10px] pr-[6px] rounded-full text-xs font-semibold leading-none border transition-all ${
+                        modalSubTab === 'sales'
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
                           : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                       }`}
                     >
-                      <History className="w-4 h-4 shrink-0" />
-                      <span className="leading-none">Histórico</span>
+                      <Store className="w-4 h-4 shrink-0" />
+                      <span className="leading-none">Vendas</span>
                       <span
                         className={`inline-flex items-center justify-center h-[22px] min-w-[22px] px-1.5 rounded-full text-[10px] leading-none tabular-data ${
-                          modalSubTab === 'history'
+                          modalSubTab === 'sales'
+                            ? 'bg-white/15 text-current dark:bg-black/15'
+                            : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                        }`}
+                      >
+                        {clientSalesAll.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="client-chip-billings"
+                      onClick={() => setModalSubTab('billings')}
+                      className={`inline-flex items-center gap-2 h-9 pl-[10px] pr-[6px] rounded-full text-xs font-semibold leading-none border transition-all ${
+                        modalSubTab === 'billings'
+                          ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                          : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      <CircleDollarSign className="w-4 h-4 shrink-0" />
+                      <span className="leading-none">Cobranças</span>
+                      <span
+                        className={`inline-flex items-center justify-center h-[22px] min-w-[22px] px-1.5 rounded-full text-[10px] leading-none tabular-data ${
+                          modalSubTab === 'billings'
                             ? 'bg-white/15 text-current dark:bg-black/15'
                             : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
                         }`}
@@ -1169,62 +1575,279 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </div>
                 )}
 
-                {modalSubTab === 'history' && editingClient ? (
-                  <div className="space-y-4" data-testid="client-history-panel">
-                    {/* Barra de Pesquisa, Filtro e Mês do Histórico */}
+                {modalSubTab === 'sales' && editingClient ? (
+                  <div className="space-y-4" data-testid="client-sales-panel">
+                    {/* Barra de Pesquisa, Ordenação e Mês de Vendas */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <div className="relative flex-1">
                         <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
-                          value={historySearch}
-                          onChange={(e) => setHistorySearch(e.target.value)}
-                          placeholder="Buscar cobrança, valor ou data..."
-                          className="nx-search-input w-full !h-10 !text-xs"
+                          value={salesSearch}
+                          onChange={(e) => setSalesSearch(e.target.value)}
+                          data-testid="client-sales-search-input"
+                          placeholder="Buscar orçamento, código, serviço, valor ou data..."
+                          className="nx-search-input w-full !h-10 !text-xs !bg-[var(--nx-surface)]"
                         />
                       </div>
 
                       <NeoSortButton
-                        value={historySort}
+                        value={salesSort}
+                        options={CLIENT_SALES_SORT_OPTIONS}
+                        onChange={(k) => setSalesSort(k as any)}
+                        defaultLabel="Filtrar"
+                        testId="client-sales-sort-btn"
+                      />
+
+                      <NeoMonthPickerButton
+                        value={salesMonth}
+                        onChange={setSalesMonth}
+                        allLabel="Todos os meses"
+                        testId="client-sales-month-btn"
+                      />
+                    </div>
+
+                    {/* Chips de status rápidos para Vendas */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      {(
+                        [
+                          { key: 'ALL', label: 'Todos', dot: 'bg-zinc-400' },
+                          { key: 'IN_PROGRESS', label: 'Em andamento', dot: 'bg-sky-500' },
+                          { key: 'FINALIZED', label: 'Finalizados', dot: 'bg-emerald-500' },
+                          { key: 'DRAFT', label: 'Rascunho', dot: 'bg-zinc-400' }
+                        ] as const
+                      ).map((opt) => {
+                        const active = salesStatusFilter === opt.key;
+                        return (
+                          <button
+                            key={`cli-sale-st-${opt.key}`}
+                            type="button"
+                            onClick={() => setSalesStatusFilter(opt.key)}
+                            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                              active
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${opt.dot}`} />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Resumo Financeiro de Vendas do Cliente (Fundo Branco) */}
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Em andamento</div>
+                        <div className="text-sm font-bold text-sky-600 dark:text-sky-400 tabular-data mt-0.5">
+                          {formatMoneyStrict(clientSalesTotals.inProgress)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Finalizados</div>
+                        <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-data mt-0.5">
+                          {formatMoneyStrict(clientSalesTotals.finalized)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Total</div>
+                        <div className="text-sm font-bold text-[var(--nx-text)] tabular-data mt-0.5">
+                          {formatMoneyStrict(clientSalesTotals.total)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Lista de Vendas / Orçamentos do Cliente (Fundo Branco + Ações Ghost) */}
+                    {filteredClientSales.length === 0 ? (
+                      <div className="p-8 rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-center text-xs text-[var(--nx-subtle)]">
+                        Nenhum orçamento encontrado para este cliente no filtro atual.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                        {filteredClientSales.map((q) => {
+                          const stMeta = CLIENT_QUOTE_STATUS_META[q.status] || CLIENT_QUOTE_STATUS_META.IN_PROGRESS;
+                          const servicesLabel =
+                            Array.isArray(q.selectedServices) && q.selectedServices.length > 0
+                              ? q.selectedServices.map((s) => s.name).join(', ')
+                              : 'Orçamento sem itens';
+                          return (
+                            <div
+                              key={`cli-sale-${q.id}`}
+                              className="p-3.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-[11px] font-bold text-[var(--nx-muted)] tabular-data">
+                                    #{String(q.code || '').replace(/^#/, '')}
+                                  </span>
+                                  <span className="text-sm font-bold text-[var(--nx-text)] tabular-data">
+                                    {formatMoneyBrl(q.totalAmount)}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 h-6 pl-[7px] pr-2.5 rounded-full border text-[10.5px] font-semibold leading-none ${stMeta.pillClass}`}
+                                  >
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${stMeta.dotClass}`} />
+                                    <span className="leading-none">{stMeta.label}</span>
+                                  </span>
+                                </div>
+                                <div className="text-xs text-[var(--nx-muted)] mt-1 flex items-center gap-2 flex-wrap">
+                                  <span className="font-medium text-[var(--nx-text)] truncate max-w-[260px]" title={servicesLabel}>
+                                    {servicesLabel}
+                                  </span>
+                                  <span>·</span>
+                                  <span className="tabular-data">{formatDateBr(q.quoteDate)}</span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  title="Abrir / editar documento"
+                                  aria-label="Abrir documento"
+                                  onClick={() => {
+                                    setEditingQuoteModal(q);
+                                    setQuoteModalOpen(true);
+                                  }}
+                                  className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors"
+                                >
+                                  <FilePen className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyActionId === q.id}
+                                  title="Baixar PDF"
+                                  aria-label="Baixar PDF"
+                                  onClick={() => handleDownloadQuotePdf(q)}
+                                  className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors disabled:opacity-40"
+                                >
+                                  <Download className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyActionId === q.id}
+                                  title="Mais ações"
+                                  aria-label="Mais ações"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const pos = clampPopoverPos(rect.right - 220, rect.bottom + 6, 220, 260);
+                                    setBillingRowMenu(null);
+                                    setBillingDownloadPopover(null);
+                                    setSaleRowMenu({
+                                      quote: q,
+                                      left: pos.left,
+                                      top: pos.top,
+                                      showStatusSub: false,
+                                      showSendSub: false
+                                    });
+                                  }}
+                                  className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors disabled:opacity-40"
+                                >
+                                  {busyActionId === q.id ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <MoreVertical className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : modalSubTab === 'billings' && editingClient ? (
+                  <div className="space-y-4" data-testid="client-billings-panel">
+                    {/* Barra de Pesquisa, Filtro e Mês de Cobranças */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={billingSearch}
+                          onChange={(e) => setBillingSearch(e.target.value)}
+                          data-testid="client-billings-search-input"
+                          placeholder="Buscar cobrança, título, valor ou vencimento..."
+                          className="nx-search-input w-full !h-10 !text-xs !bg-[var(--nx-surface)]"
+                        />
+                      </div>
+
+                      <NeoSortButton
+                        value={billingSort}
                         options={CLIENT_HISTORY_SORT_OPTIONS}
-                        onChange={(k) => setHistorySort(k as any)}
+                        onChange={(k) => setBillingSort(k as any)}
                         defaultLabel="Filtrar"
                         testId="client-history-sort-btn"
                       />
 
                       <NeoMonthPickerButton
-                        value={historyMonth}
-                        onChange={setHistoryMonth}
+                        value={billingMonth}
+                        onChange={setBillingMonth}
                         allLabel="Todos os meses"
                         testId="client-history-month-btn"
                       />
                     </div>
 
-                    {/* Resumo Financeiro do Cliente */}
+                    {/* Chips de status rápidos para Cobranças */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      <button
+                        type="button"
+                        onClick={() => setBillingStatusFilter('ALL')}
+                        className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                          billingStatusFilter === 'ALL'
+                            ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                            : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
+                        <span>Todos</span>
+                      </button>
+                      {BILLING_STATUS_OPTIONS.filter((o) => o.key !== 'DRAFT').map((opt) => {
+                        const active = billingStatusFilter === opt.key;
+                        return (
+                          <button
+                            key={`cli-bill-st-${opt.key}`}
+                            type="button"
+                            onClick={() => setBillingStatusFilter(opt.key)}
+                            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                              active
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Resumo Financeiro de Cobranças do Cliente (Fundo Branco) */}
                     <div className="grid grid-cols-3 gap-2.5">
-                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Em andamento</div>
+                        <div className="text-sm font-bold text-sky-600 dark:text-sky-400 tabular-data mt-0.5">
+                          {formatMoneyStrict(clientBillingTotals.inProgress)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                        <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Finalizados</div>
+                        <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-data mt-0.5">
+                          {formatMoneyStrict(clientBillingTotals.finalized)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
                         <div className="text-[10px] font-semibold uppercase text-[var(--nx-muted)]">Total</div>
                         <div className="text-sm font-bold text-[var(--nx-text)] tabular-data mt-0.5">
-                          {formatMoneyBrl(clientHistoryTotals.total)}
-                        </div>
-                      </div>
-                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
-                        <div className="text-[10px] font-semibold uppercase text-emerald-600 dark:text-emerald-400">Pagos</div>
-                        <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-data mt-0.5">
-                          {formatMoneyBrl(clientHistoryTotals.paid)}
-                        </div>
-                      </div>
-                      <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)]">
-                        <div className="text-[10px] font-semibold uppercase text-amber-600 dark:text-amber-400">Em aberto</div>
-                        <div className="text-sm font-bold text-amber-700 dark:text-amber-300 tabular-data mt-0.5">
-                          {formatMoneyBrl(clientHistoryTotals.open)}
+                          {formatMoneyStrict(clientBillingTotals.total)}
                         </div>
                       </div>
                     </div>
 
-                    {/* Lista de Cobranças do Cliente */}
+                    {/* Lista de Cobranças do Cliente (Fundo Branco + Ações Ghost) */}
                     {filteredClientBillings.length === 0 ? (
-                      <div className="p-8 rounded-2xl border border-dashed border-[var(--nx-border-strong)] text-center text-xs text-[var(--nx-subtle)]">
+                      <div className="p-8 rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-center text-xs text-[var(--nx-subtle)]">
                         Nenhuma cobrança registrada para este cliente no filtro atual.
                       </div>
                     ) : (
@@ -1232,10 +1855,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         {filteredClientBillings.map((b) => {
                           const st = resolveBillingEffectiveStatus(b);
                           const stMeta = getBillingStatusMeta(st);
+                          const hasFiles = Boolean(b.nfFileUrl || b.boletoFileUrl);
                           return (
                             <div
                               key={`cli-hist-${b.id}`}
-                              className="p-3.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                              className="p-3.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -1265,41 +1889,59 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {b.nfFileUrl && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {hasFiles && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleDownloadHistoryFile(
-                                        b.id,
-                                        'nf',
-                                        b.nfFileName || 'Nota Fiscal.pdf'
-                                      )
-                                    }
-                                    className="h-8 px-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center gap-1"
+                                    title="Baixar arquivo"
+                                    aria-label="Baixar arquivo"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (b.nfFileUrl && !b.boletoFileUrl) {
+                                        handleDownloadHistoryFile(b.id, 'nf', b.nfFileName || 'Nota Fiscal.pdf');
+                                        return;
+                                      }
+                                      if (!b.nfFileUrl && b.boletoFileUrl) {
+                                        handleDownloadHistoryFile(b.id, 'boleto', b.boletoFileName || 'Boleto.pdf');
+                                        return;
+                                      }
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      const pos = clampPopoverPos(rect.right - 210, rect.bottom + 6, 210, 150);
+                                      setSaleRowMenu(null);
+                                      setBillingRowMenu(null);
+                                      setBillingDownloadPopover({ doc: b, left: pos.left, top: pos.top });
+                                    }}
+                                    className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors"
                                   >
-                                    <FileText className="w-3 h-3 text-[var(--nx-primary)]" />
-                                    NF
-                                    <Download className="w-3 h-3 opacity-60" />
+                                    <Download className="w-4 h-4" />
                                   </button>
                                 )}
-                                {b.boletoFileUrl && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDownloadHistoryFile(
-                                        b.id,
-                                        'boleto',
-                                        b.boletoFileName || 'Boleto.pdf'
-                                      )
-                                    }
-                                    className="h-8 px-2.5 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center gap-1"
-                                  >
-                                    <Receipt className="w-3 h-3 text-emerald-500" />
-                                    Boleto
-                                    <Download className="w-3 h-3 opacity-60" />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  disabled={busyActionId === b.id}
+                                  title="Mais ações"
+                                  aria-label="Mais ações"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const pos = clampPopoverPos(rect.right - 220, rect.bottom + 6, 220, 260);
+                                    setSaleRowMenu(null);
+                                    setBillingDownloadPopover(null);
+                                    setBillingRowMenu({
+                                      doc: b,
+                                      left: pos.left,
+                                      top: pos.top,
+                                      showStatusSub: false
+                                    });
+                                  }}
+                                  className="h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors disabled:opacity-40"
+                                >
+                                  {busyActionId === b.id ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <MoreVertical className="w-4 h-4" />
+                                  )}
+                                </button>
                               </div>
                             </div>
                           );
@@ -1555,25 +2197,19 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                             )}
                           </div>
 
-                          <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
-                            <input
-                              type="email"
-                              placeholder=" "
-                              value={form.email}
-                              className={fieldErrors.email ? 'has-error' : undefined}
-                              onChange={(e) => {
-                                setForm((p) => ({ ...p, email: e.target.value }));
-                                if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
-                              }}
-                            />
-                            <label>E-mail</label>
-                            {fieldErrors.email && (
-                              <p className="nx-field-error">
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span>{fieldErrors.email}</span>
-                              </p>
-                            )}
-                          </div>
+                          <EmailAutocompleteField
+                            label="E-mail"
+                            value={form.email}
+                            onChange={(val) => {
+                              setForm((p) => ({ ...p, email: val }));
+                              if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                            }}
+                            error={fieldErrors.email}
+                            shake={shaking}
+                            testId="client-email-input"
+                            suggestionsTestId="client-email-suggestions"
+                            className="!mb-0"
+                          />
                         </div>
                       )}
                     </div>
@@ -1594,25 +2230,19 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         <label>Nome do Representante</label>
                       </div>
 
-                      <div className={`nx-field !mb-0 ${shaking && fieldErrors.email ? 'nx-shake' : ''}`}>
-                        <input
-                          type="email"
-                          placeholder=" "
-                          value={form.email}
-                          className={fieldErrors.email ? 'has-error' : undefined}
-                          onChange={(e) => {
-                            setForm((p) => ({ ...p, email: e.target.value }));
-                            if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
-                          }}
-                        />
-                        <label>E-mail</label>
-                        {fieldErrors.email && (
-                          <p className="nx-field-error">
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{fieldErrors.email}</span>
-                          </p>
-                        )}
-                      </div>
+                      <EmailAutocompleteField
+                        label="E-mail"
+                        value={form.email}
+                        onChange={(val) => {
+                          setForm((p) => ({ ...p, email: val }));
+                          if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                        }}
+                        error={fieldErrors.email}
+                        shake={shaking}
+                        testId="client-email-input"
+                        suggestionsTestId="client-email-suggestions"
+                        className="!mb-0"
+                      />
                     </div>
                   )}
 
@@ -1648,7 +2278,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         )}
                       </div>
 
-                      <div className="nx-field !mb-0 sm:col-span-6">
+                      <div className="nx-field !mb-0 sm:col-span-5">
                         <input
                           type="text"
                           placeholder=" "
@@ -1659,21 +2289,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         <label>Cidade</label>
                       </div>
 
-                      <div className="nx-field !mb-0 sm:col-span-2">
-                        <input
-                          type="text"
-                          placeholder=" "
-                          maxLength={2}
+                      <div className="sm:col-span-3">
+                        <UfSelectField
                           value={form.addressState}
-                          data-testid="client-uf-input"
-                          onChange={(e) =>
-                            setForm((p) => ({
-                              ...p,
-                              addressState: e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2)
-                            }))
-                          }
+                          onChange={(val) => setForm((p) => ({ ...p, addressState: val }))}
+                          testId="client-uf-select"
+                          className="!mb-0"
                         />
-                        <label>UF</label>
                       </div>
                     </div>
 
@@ -1775,6 +2397,330 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Menu flutuante de Vendas no modal do cliente */}
+      {saleRowMenu &&
+        createPortal(
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: saleRowMenu.left, top: saleRowMenu.top }}
+            className="fixed z-[10065] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const q = saleRowMenu.quote;
+                setSaleRowMenu(null);
+                setEditingQuoteModal(q);
+                setQuoteModalOpen(true);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <FilePen className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              <span>Abrir / Editar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSaleRowMenu((p) => (p ? { ...p, showStatusSub: !p.showStatusSub, showSendSub: false } : null))
+              }
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Alterar status</span>
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${saleRowMenu.showStatusSub ? 'rotate-90' : ''}`} />
+            </button>
+            {saleRowMenu.showStatusSub && (
+              <div className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3">
+                {(['IN_PROGRESS', 'FINALIZED', 'DRAFT'] as QuoteStatusKey[]).map((key) => {
+                  const opt = CLIENT_QUOTE_STATUS_META[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        const qId = saleRowMenu.quote.id;
+                        setSaleRowMenu(null);
+                        handleUpdateQuoteStatus(qId, key);
+                      }}
+                      className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs hover:bg-[var(--nx-surface-alt)]"
+                    >
+                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${opt.pillClass}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                        {opt.label}
+                      </span>
+                      {saleRowMenu.quote.status === key && <Check className="w-3.5 h-3.5 text-[var(--nx-primary)]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const q = saleRowMenu.quote;
+                setSaleRowMenu(null);
+                handleDuplicateQuote(q);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <Copy className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              <span>Duplicar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSaleRowMenu((p) => (p ? { ...p, showSendSub: !p.showSendSub, showStatusSub: false } : null))
+              }
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Enviar</span>
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${saleRowMenu.showSendSub ? 'rotate-90' : ''}`} />
+            </button>
+            {saleRowMenu.showSendSub && (
+              <div className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3">
+                <button
+                  type="button"
+                  disabled={!String(saleRowMenu.quote.customerPhone || '').replace(/\D/g, '')}
+                  onClick={() => {
+                    const q = saleRowMenu.quote;
+                    setSaleRowMenu(null);
+                    handleSendQuoteWhatsApp(q);
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs hover:bg-[var(--nx-surface-alt)] disabled:opacity-40"
+                >
+                  <WhatsAppBrandIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                  <span>WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!saleRowMenu.quote.customerEmail}
+                  onClick={() => {
+                    const q = saleRowMenu.quote;
+                    setSaleRowMenu(null);
+                    handleSendQuoteEmail(q);
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs hover:bg-[var(--nx-surface-alt)] disabled:opacity-40"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                  <span>E-mail</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const q = saleRowMenu.quote;
+                setSaleRowMenu(null);
+                handleGenerateBillingFromQuote(q);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <CircleDollarSign className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              <span>Gerar cobrança</span>
+            </button>
+            <div className="my-1 border-t border-[var(--nx-border)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const q = saleRowMenu.quote;
+                setSaleRowMenu(null);
+                handleDeleteQuote(q);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--nx-error)] hover:bg-rose-500/10 text-left"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Excluir</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Popover de download NF/Boleto no modal do cliente */}
+      {billingDownloadPopover &&
+        createPortal(
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: billingDownloadPopover.left, top: billingDownloadPopover.top }}
+            className="fixed z-[10065] w-52 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
+          >
+            {billingDownloadPopover.doc.nfFileUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const d = billingDownloadPopover.doc;
+                  setBillingDownloadPopover(null);
+                  handleDownloadHistoryFile(d.id, 'nf', d.nfFileName || 'Nota Fiscal.pdf');
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+              >
+                <FileText className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                <span>Baixar Nota Fiscal</span>
+              </button>
+            )}
+            {billingDownloadPopover.doc.boletoFileUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const d = billingDownloadPopover.doc;
+                  setBillingDownloadPopover(null);
+                  handleDownloadHistoryFile(d.id, 'boleto', d.boletoFileName || 'Boleto.pdf');
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+              >
+                <Receipt className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Baixar Boleto</span>
+              </button>
+            )}
+            {billingDownloadPopover.doc.nfFileUrl && billingDownloadPopover.doc.boletoFileUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = billingDownloadPopover.doc.id;
+                  setBillingDownloadPopover(null);
+                  handleDownloadBillingZip(id);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left border-t border-[var(--nx-border)] mt-1 pt-2"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Baixar ambos (.zip)</span>
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
+
+      {/* Menu flutuante de Cobranças no modal do cliente */}
+      {billingRowMenu &&
+        createPortal(
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: billingRowMenu.left, top: billingRowMenu.top }}
+            className="fixed z-[10065] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setBillingRowMenu((p) => (p ? { ...p, showStatusSub: !p.showStatusSub } : null))
+              }
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Alterar status</span>
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${billingRowMenu.showStatusSub ? 'rotate-90' : ''}`} />
+            </button>
+            {billingRowMenu.showStatusSub && (
+              <div className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3">
+                {BILLING_STATUS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      const id = billingRowMenu.doc.id;
+                      setBillingRowMenu(null);
+                      handleUpdateBillingStatus(id, opt.key);
+                    }}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs hover:bg-[var(--nx-surface-alt)]"
+                  >
+                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${opt.pillClass}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                      {opt.label}
+                    </span>
+                    {resolveBillingEffectiveStatus(billingRowMenu.doc) === opt.key && (
+                      <Check className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const d = billingRowMenu.doc;
+                setBillingRowMenu(null);
+                handleRemindBilling(d);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+              <span>Enviar no WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const d = billingRowMenu.doc;
+                setBillingRowMenu(null);
+                handleToggleBillingPause(d);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+            >
+              {billingRowMenu.doc.paused ? (
+                <Bell className="w-3.5 h-3.5 text-emerald-500" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>{billingRowMenu.doc.paused ? 'Retomar aviso' : 'Pausar aviso'}</span>
+            </button>
+            <div className="my-1 border-t border-[var(--nx-border)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const d = billingRowMenu.doc;
+                setBillingRowMenu(null);
+                handleDeleteBilling(d);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--nx-error)] hover:bg-rose-500/10 text-left"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Excluir</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal de edição/visualização de documento (Orçamento) aberto a partir da aba Vendas do cliente */}
+      {quoteModalOpen && (
+        <SaleQuoteModal
+          open={quoteModalOpen}
+          onClose={() => {
+            setQuoteModalOpen(false);
+            setEditingQuoteModal(null);
+          }}
+          tenantSlug={tenantSlug}
+          editingQuote={editingQuoteModal}
+          salesConfig={salesConfig}
+          clients={clients}
+          whatsappContacts={contacts}
+          services={services}
+          professionals={professionals}
+          equipment={equipment}
+          onSaved={async () => {
+            await onRefresh();
+            setQuoteModalOpen(false);
+            setEditingQuoteModal(null);
+          }}
+          onNotify={onNotify}
+        />
+      )}
+
+      <GenerateBillingModal
+        open={Boolean(billingModalQuote)}
+        quote={billingModalQuote}
+        tenantSlug={tenantSlug}
+        onClose={() => setBillingModalQuote(null)}
+        onNotify={onNotify}
+        onCreated={async (q) => {
+          await onRefresh();
+          onNotify(`Cobrança gerada a partir do orçamento ${q.code}!`);
+        }}
+      />
     </div>
   );
 };

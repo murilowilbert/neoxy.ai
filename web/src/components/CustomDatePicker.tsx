@@ -343,7 +343,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         createPortal(
           isMobile ? (
             <div
-              className="fixed inset-0 z-[9999] flex flex-col justify-end"
+              className="fixed inset-0 z-[10085] flex flex-col justify-end"
               data-testid="neo-date-picker-mobile-overlay"
             >
               <div
@@ -524,7 +524,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             <div
               ref={popoverRef}
               style={{ position: 'fixed', top: coords.top, left: coords.left }}
-              className="z-[9999] w-[316px] rounded-2xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl p-3.5 animate-fade-up"
+              className="z-[10085] w-[316px] rounded-2xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl p-3.5 animate-fade-up"
               data-testid="neo-date-picker-popover"
             >
               {/* Cabeçalho Mês / Ano */}

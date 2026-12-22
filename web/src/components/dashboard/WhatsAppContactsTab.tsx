@@ -493,7 +493,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                     type="button"
                     onClick={() => openEditContact(contact)}
                     aria-label="Editar contato"
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                    className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center active:scale-95 transition-colors"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -501,7 +501,7 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                     type="button"
                     onClick={() => handleDelete(contact)}
                     aria-label="Remover contato"
-                    className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                    className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 flex items-center justify-center active:scale-95 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -700,18 +700,18 @@ export const WhatsAppContactsTab: React.FC<WhatsAppContactsTabProps> = ({
                         <button
                           type="button"
                           onClick={() => openEditContact(contact)}
-                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-primary)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors"
+                          className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center transition-colors"
                           title="Editar contato"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(contact)}
-                          className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] hover:border-[var(--nx-error)] text-[var(--nx-muted)] hover:text-[var(--nx-error)] inline-flex items-center justify-center transition-colors"
+                          className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors"
                           title="Remover contato"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </td>

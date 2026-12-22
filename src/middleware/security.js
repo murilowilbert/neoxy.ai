@@ -24,6 +24,7 @@ function securityHeaders(req, res, next) {
     "img-src 'self' data: blob: https: http:",
     "media-src 'self' data: blob: https: http:",
     "connect-src 'self' data: blob: https: http: ws: wss:",
+    "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

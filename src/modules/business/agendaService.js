@@ -9,6 +9,7 @@ const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const contactCardRenderer = require('../whatsapp/contactCardRenderer');
 const antiBanService = require('../whatsapp/antiBanService');
+const outboundQueueService = require('../whatsapp/outboundQueueService');
 const holidaysService = require('./holidaysService');
 const realtimeBus = require('../realtime/realtimeBus');
 
@@ -2821,10 +2822,21 @@ async function runConfirmationScheduler() {
       const connectedWa = (rawTenant.whatsappAccounts || []).find((w) => w.status === 'CONNECTED');
       for (const appt of pending) {
         if (!normalizeDigits(appt.customerPhone)) continue;
-        await sendAppointmentConfirmation(tenant, appt.id, connectedWa?.instanceName || null).catch(
-          () => {}
-        );
-        summary.sent += 1;
+        if (connectedWa?.instanceName) {
+          // Enfileira com espaçamento humanizado anti-spam compartilhado com Cobranças
+          const enqueueRes = await outboundQueueService.enqueue(tenant, {
+            jobKey: `agenda:${appt.id}`,
+            category: 'agenda',
+            isAutomatic: true,
+            run: () => sendAppointmentConfirmation(tenant, appt.id, connectedWa.instanceName)
+          });
+          if (enqueueRes.queued) {
+            summary.queued = (summary.queued || 0) + 1;
+          }
+        } else {
+          await sendAppointmentConfirmation(tenant, appt.id, null).catch(() => {});
+          summary.sent += 1;
+        }
       }
 
       // 2. Marca como NO_RESPONSE agendamentos que ficaram sem resposta faltando <= 45 min

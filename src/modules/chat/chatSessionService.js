@@ -525,8 +525,119 @@ class ChatSessionService {
 
   async appendMessage({ tenantId, customerPhone, role, content, mediaType, mediaUrl, metadata, createdAt, silent = false }) {
     const canonicalPhone = await this.resolveCanonicalPhone(tenantId, customerPhone);
-    const metadataStr = metadata ? JSON.stringify(metadata) : null;
+    const variants = getBrazilianPhoneVariants(canonicalPhone);
+    const incomingMeta = metadata && typeof metadata === 'object' ? { ...metadata } : {};
     const msgDate = createdAt ? new Date(createdAt) : new Date();
+
+    const stripPrefix = (txt) =>
+      String(txt || '')
+        .replace(/^\*[^*\n]{1,32}:\*\s*\r?\n?/, '')
+        .replace(/^IA:\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const collectWaIds = (metaObj) => {
+      const set = new Set();
+      if (metaObj?.waMessageKey?.id) set.add(String(metaObj.waMessageKey.id));
+      if (Array.isArray(metaObj?.waMessageIds)) {
+        for (const id of metaObj.waMessageIds) {
+          if (id) set.add(String(id));
+        }
+      }
+      return set;
+    };
+
+    const incomingWaIds = collectWaIds(incomingMeta);
+    const incomingNorm = stripPrefix(content);
+    const incomingMediaType = mediaType || null;
+    const windowStart = new Date(msgDate.getTime() - 5 * 60 * 1000);
+    const windowEnd = new Date(msgDate.getTime() + 5 * 60 * 1000);
+
+    // Guarda idempotente: evita duplicação entre webhook/debounce e sync sob demanda da Evolution
+    const recentMsgs = await prisma.chatMessage.findMany({
+      where: {
+        tenantId,
+        customerPhone: variants.length > 1 ? { in: variants } : canonicalPhone,
+        createdAt: { gte: windowStart, lte: windowEnd }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25
+    });
+
+    let duplicate = null;
+    for (const existing of recentMsgs) {
+      let existingMeta = {};
+      if (existing.metadata) {
+        try {
+          existingMeta = JSON.parse(existing.metadata);
+        } catch {
+          existingMeta = {};
+        }
+      }
+      const existingWaIds = collectWaIds(existingMeta);
+      let matchedByWaId = false;
+      for (const id of incomingWaIds) {
+        if (existingWaIds.has(id)) {
+          matchedByWaId = true;
+          break;
+        }
+      }
+      if (matchedByWaId) {
+        duplicate = { existing, existingMeta, existingWaIds };
+        break;
+      }
+
+      const sameDirection =
+        existing.role === role || (existing.role !== 'user' && role !== 'user');
+      const timeDiff = Math.abs(new Date(existing.createdAt).getTime() - msgDate.getTime());
+      const existingNorm = stripPrefix(existing.content);
+      const sameMedia = (existing.mediaType || null) === incomingMediaType;
+      if (
+        sameDirection &&
+        sameMedia &&
+        timeDiff <= 60 * 1000 &&
+        incomingNorm &&
+        existingNorm &&
+        existingNorm === incomingNorm
+      ) {
+        duplicate = { existing, existingMeta, existingWaIds };
+        break;
+      }
+    }
+
+    if (duplicate) {
+      const { existing, existingMeta, existingWaIds } = duplicate;
+      const mergedWaIds = Array.from(new Set([...existingWaIds, ...incomingWaIds]));
+      const mergedMeta = {
+        ...existingMeta,
+        ...incomingMeta,
+        ...(existingMeta?.waMessageKey?.id
+          ? { waMessageKey: existingMeta.waMessageKey }
+          : incomingMeta?.waMessageKey?.id
+          ? { waMessageKey: incomingMeta.waMessageKey }
+          : {}),
+        ...(mergedWaIds.length > 0 ? { waMessageIds: mergedWaIds } : {})
+      };
+      const needsUpdate =
+        (!existing.mediaUrl && Boolean(mediaUrl)) ||
+        mergedWaIds.length > existingWaIds.size ||
+        (!existingMeta?.waMessageKey?.id && Boolean(incomingMeta?.waMessageKey?.id));
+
+      if (needsUpdate) {
+        const updated = await prisma.chatMessage.update({
+          where: { id: existing.id },
+          data: {
+            ...(mediaUrl && !existing.mediaUrl ? { mediaUrl } : {}),
+            ...(Object.keys(mergedMeta).length > 0 ? { metadata: JSON.stringify(mergedMeta) } : {})
+          }
+        });
+        return updated;
+      }
+      return existing;
+    }
+
+    const metadataStr = metadata ? JSON.stringify(incomingMeta) : null;
 
     const msg = await prisma.chatMessage.create({
       data: {

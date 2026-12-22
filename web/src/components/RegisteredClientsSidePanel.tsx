@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, Search, X } from 'lucide-react';
 import type { ClientItem } from './dashboard/ClientsTab';
+import type { WhatsAppContactItem } from './dashboard/WhatsAppContactsTab';
+import { WhatsAppBrandIcon } from './WhatsAppContactPickerPopover';
 
 function normalizeStr(val?: string | null): string {
   return String(val || '')
@@ -13,6 +15,96 @@ function normalizeStr(val?: string | null): string {
 function normalizeDigits(val?: string | null): string {
   return String(val || '').replace(/\D/g, '');
 }
+
+function phoneKeys(raw?: string | null): string[] {
+  const digits = normalizeDigits(raw);
+  if (!digits) return [];
+  const keys = new Set<string>([digits]);
+  if (digits.startsWith('55') && digits.length >= 12) {
+    const local = digits.slice(2);
+    keys.add(local);
+    if (local.length === 11 && local[2] === '9') {
+      keys.add(`${local.slice(0, 2)}${local.slice(3)}`);
+      keys.add(`55${local.slice(0, 2)}${local.slice(3)}`);
+    } else if (local.length === 10) {
+      keys.add(`${local.slice(0, 2)}9${local.slice(2)}`);
+      keys.add(`55${local.slice(0, 2)}9${local.slice(2)}`);
+    }
+  } else if (digits.length === 10 || digits.length === 11) {
+    keys.add(`55${digits}`);
+    if (digits.length === 11 && digits[2] === '9') {
+      keys.add(`${digits.slice(0, 2)}${digits.slice(3)}`);
+      keys.add(`55${digits.slice(0, 2)}${digits.slice(3)}`);
+    } else if (digits.length === 10) {
+      keys.add(`${digits.slice(0, 2)}9${digits.slice(2)}`);
+      keys.add(`55${digits.slice(0, 2)}9${digits.slice(2)}`);
+    }
+  }
+  return Array.from(keys);
+}
+
+function findMatchedContact(
+  phone: string | null | undefined,
+  contacts: WhatsAppContactItem[]
+): WhatsAppContactItem | null {
+  const keys = phoneKeys(phone);
+  if (keys.length === 0 || contacts.length === 0) return null;
+  const keySet = new Set(keys);
+  for (const c of contacts) {
+    for (const ck of phoneKeys(c.phone)) {
+      if (keySet.has(ck)) return c;
+    }
+  }
+  return null;
+}
+
+function getInitials(name?: string | null): string {
+  const clean = String(name || '').trim();
+  if (!clean) return 'CL';
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+const ClientListAvatar: React.FC<{
+  name?: string | null;
+  avatarUrl?: string | null;
+  linked?: boolean;
+}> = ({ name, avatarUrl, linked = false }) => {
+  const [imgErr, setImgErr] = useState(false);
+
+  useEffect(() => {
+    setImgErr(false);
+  }, [avatarUrl]);
+
+  return (
+    <div className="relative inline-flex shrink-0">
+      {avatarUrl && !imgErr ? (
+        <img
+          src={avatarUrl}
+          alt={name || 'Cliente'}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgErr(true)}
+          className="w-9 h-9 rounded-full object-cover border border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)]"
+        />
+      ) : (
+        <div className="w-9 h-9 rounded-full bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] border border-[var(--nx-border)] flex items-center justify-center text-xs font-bold">
+          {getInitials(name)}
+        </div>
+      )}
+      {linked && (
+        <span
+          title="Cliente vinculado ao WhatsApp"
+          className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#25D366] text-white ring-2 ring-[var(--nx-surface)] flex items-center justify-center shadow-sm"
+        >
+          <WhatsAppBrandIcon className="w-2 h-2" />
+        </span>
+      )}
+    </div>
+  );
+};
 
 function formatCpfCnpj(raw?: string | null): string {
   const digits = normalizeDigits(raw).slice(0, 14);
@@ -33,6 +125,7 @@ interface RegisteredClientsSidePanelProps {
   isOpen: boolean;
   onClose: () => void;
   clients: ClientItem[];
+  whatsappContacts?: WhatsAppContactItem[];
   selectedClientId?: string | null;
   selectedClientName?: string;
   onSelect: (client: ClientItem) => void;
@@ -49,6 +142,7 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
   isOpen,
   onClose,
   clients,
+  whatsappContacts = [],
   selectedClientId = null,
   selectedClientName = '',
   onSelect,
@@ -162,10 +256,15 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
                   normalizeStr(client.tradeName) === normalizedSelectedName)
             );
             const docDisplay = client.document ? formatCpfCnpj(client.document) : '';
-            const initial = (client.tradeName || client.legalName || 'C')
-              .trim()
-              .charAt(0)
-              .toUpperCase();
+            const matchedContact = findMatchedContact(
+              client.linkedContactPhone || client.phone,
+              whatsappContacts
+            );
+            const effectiveAvatar =
+              client.avatarUrl || client.whatsappAvatarUrl || matchedContact?.avatarUrl || null;
+            const isLinked = Boolean(
+              client.whatsappLinked || client.isWhatsAppLinked || matchedContact
+            );
 
             return (
               <button
@@ -179,9 +278,11 @@ export const RegisteredClientsSidePanel: React.FC<RegisteredClientsSidePanelProp
                     : 'hover:bg-[var(--nx-surface-alt)]'
                 }`}
               >
-                <div className="w-9 h-9 rounded-full bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] flex items-center justify-center text-xs font-bold text-[var(--nx-text)] shrink-0">
-                  {initial}
-                </div>
+                <ClientListAvatar
+                  name={client.tradeName || client.legalName}
+                  avatarUrl={effectiveAvatar}
+                  linked={isLinked}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-semibold text-[var(--nx-text)] truncate">
                     {client.tradeName}

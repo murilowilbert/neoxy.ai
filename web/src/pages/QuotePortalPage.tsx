@@ -16,6 +16,7 @@ import {
 import { apiDownloadBlob, apiFetch, getToken, setToken } from '../lib/api';
 import ThemeToggle from '../components/ThemeToggle';
 import NeoxyLogo from '../components/NeoxyLogo';
+import { EmailAutocompleteField } from '../components/EmailAutocompleteField';
 import { SaleQuoteModal } from '../components/dashboard/sales/SaleQuoteModal';
 import { PixQrCodeModal } from '../components/dashboard/sales/PixQrCodeModal';
 import {
@@ -341,18 +342,16 @@ export const QuotePortalPage: React.FC<QuotePortalPageProps> = ({
             )}
 
             <form onSubmit={handleLogin} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[var(--nx-text)] block">E-mail</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="seu@email.com"
-                  data-testid="quote-portal-email"
-                  className="nx-input w-full"
-                />
-              </div>
+              <EmailAutocompleteField
+                label="E-mail"
+                value={email}
+                onChange={setEmail}
+                required
+                autoComplete="email"
+                testId="quote-portal-email"
+                suggestionsTestId="quote-portal-email-suggestions"
+                className="!mb-0"
+              />
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[var(--nx-text)] block">Senha</label>

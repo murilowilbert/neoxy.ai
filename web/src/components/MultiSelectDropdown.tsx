@@ -179,7 +179,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
       <ul
         role="listbox"
         aria-multiselectable="true"
-        className={isMobile ? 'overflow-y-auto p-3 space-y-1.5 flex-1' : 'overflow-y-auto max-h-[240px] p-1.5 space-y-0.5'}
+        className={isMobile ? 'overflow-y-auto p-3 space-y-1.5 flex-1 nx-dropdown-scroll' : 'overflow-y-auto max-h-[240px] p-1.5 space-y-0.5 nx-dropdown-scroll'}
       >
         {filteredOptions.length === 0 ? (
           <li className="px-3 py-5 text-center text-xs text-[var(--nx-subtle)]">

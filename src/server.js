@@ -19,6 +19,7 @@ const {
 const businessModuleService = require('./modules/business/businessModuleService');
 const billingService = require('./modules/business/billingService');
 const salesService = require('./modules/business/salesService');
+const attachmentPreviewService = require('./modules/business/attachmentPreviewService');
 const lookupService = require('./modules/business/lookupService');
 const crmExtensionsService = require('./modules/business/crmExtensionsService');
 const agendaService = require('./modules/business/agendaService');
@@ -1845,6 +1846,54 @@ app.post('/api/tenants/:slug/sales/attachments/upload', requireAuth, requireTena
   }
 });
 
+app.get('/api/tenants/:slug/sales/attachments/preview', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
+  try {
+    const rawTarget = String(req.query?.filename || req.query?.url || '').trim();
+    const cleanedTarget = rawTarget.replace(/^\/+uploads\/+/i, '').split('?')[0].split('#')[0];
+    const filename = path.basename(cleanedTarget);
+    if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      return res.status(400).json({ success: false, error: 'Nome de arquivo inválido.' });
+    }
+
+    let buffer = null;
+    let resolvedMime = '';
+
+    const asset = await prismaClient.mediaAsset.findFirst({
+      where: {
+        filename,
+        tenantId: req.tenant.id
+      }
+    });
+
+    if (asset && asset.data) {
+      buffer = Buffer.from(asset.data);
+      resolvedMime = asset.mimeType || '';
+    } else if (filename.startsWith(`${req.tenant.slug}-`)) {
+      const primaryPath = path.join(uploadsDir, filename);
+      const legacyPath = path.join(legacyUploadsDir, filename);
+      if (fs.existsSync(primaryPath)) {
+        buffer = fs.readFileSync(primaryPath);
+      } else if (fs.existsSync(legacyPath)) {
+        buffer = fs.readFileSync(legacyPath);
+      }
+    }
+
+    if (!buffer) {
+      return res.status(404).json({ success: false, error: 'Anexo não encontrado para esta empresa.' });
+    }
+
+    const fileName = String(req.query?.fileName || filename).slice(0, 140);
+    const preview = attachmentPreviewService.extractAttachmentPreview(buffer, {
+      mimeType: resolvedMime || String(req.query?.mimeType || ''),
+      fileName
+    });
+
+    return res.json({ success: true, preview });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message || 'Erro ao gerar pré-visualização.' });
+  }
+});
+
 app.patch('/api/tenants/:slug/sales/:quoteId/status', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
   try {
     const quote = await salesService.updateSalesQuoteStatus(req.tenant.id, req.params.quoteId, req.body?.status);
@@ -1894,7 +1943,7 @@ app.post('/api/tenants/:slug/sales/:quoteId/send-email', requireAuth, requireTen
 
 app.post('/api/tenants/:slug/sales/:quoteId/generate-billing', requireAuth, requireTenantAccess, requireModule('sales'), async (req, res) => {
   try {
-    const result = await salesService.convertQuoteToBilling(req.tenant.id, req.params.quoteId);
+    const result = await salesService.convertQuoteToBilling(req.tenant.id, req.params.quoteId, req.body || {});
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -2199,26 +2248,62 @@ app.post('/api/tenants/:slug/documents/export-pdf', requireAuth, requireTenantAc
 
 app.post('/api/tenants/:slug/documents/bulk-remind', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
   try {
-    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const ids = Array.from(new Set(rawIds));
     if (ids.length === 0) {
       return res.status(400).json({ success: false, error: 'Selecione ao menos uma cobrança para enviar.' });
     }
-    const results = [];
-    for (const id of ids) {
-      try {
-        const r = await billingService.dispatchBillingReminder(req.tenant, id, { isAutomatic: false });
-        results.push({ id, ok: true, phone: r.phone });
-      } catch (err) {
-        results.push({ id, ok: false, error: err.message });
-      }
+
+    // Validação Multi-Tenant (Anti-IDOR): garante que todas as cobranças pertencem ao tenant atual
+    const ownedDocs = await prisma.documentSubmission.findMany({
+      where: { tenantId: req.tenant.id, id: { in: ids } },
+      select: { id: true }
+    });
+    const ownedIds = ownedDocs.map((d) => d.id);
+    if (ownedIds.length === 0) {
+      return res.status(404).json({ success: false, error: 'Nenhuma cobrança válida encontrada para este estabelecimento.' });
     }
-    const sentCount = results.filter((r) => r.ok).length;
-    res.json({
-      success: sentCount > 0,
-      sentCount,
-      total: results.length,
-      results,
-      error: sentCount === 0 ? results[0]?.error || 'Nenhuma cobrança pôde ser enviada.' : undefined
+
+    // 1 cobrança -> envio imediato síncrono
+    if (ownedIds.length === 1) {
+      const r = await billingService.dispatchBillingReminder(req.tenant, ownedIds[0], { isAutomatic: false });
+      return res.json({
+        success: true,
+        queued: false,
+        sentCount: 1,
+        total: 1,
+        results: [{ id: ownedIds[0], ok: true, phone: r.phone }]
+      });
+    }
+
+    // 2+ cobranças -> fila segura anti-spam com espaçamento aleatório (25s–55s entre contatos)
+    const outboundQueueService = require('./modules/whatsapp/outboundQueueService');
+    const results = [];
+    let queuedCount = 0;
+    let estimatedSeconds = 0;
+    for (const id of ownedIds) {
+      const enq = await outboundQueueService.enqueue(req.tenant, {
+        jobKey: `billing:${id}`,
+        category: 'billing',
+        isAutomatic: false,
+        run: () => billingService.dispatchBillingReminder(req.tenant, id, { isAutomatic: false })
+      });
+      if (enq.queued) {
+        queuedCount += 1;
+        estimatedSeconds = Math.max(estimatedSeconds, enq.estimatedWaitSeconds || 0);
+      }
+      results.push({ id, ok: Boolean(enq.queued || enq.deduplicated), ...enq });
+    }
+
+    return res.status(202).json({
+      success: true,
+      queued: true,
+      queuedCount,
+      sentCount: 0,
+      total: ownedIds.length,
+      estimatedSeconds,
+      message: `${queuedCount} cobranças adicionadas à fila segura de envio (intervalo anti-spam ativo).`,
+      results
     });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -2315,10 +2400,20 @@ if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
-function setSafeUploadHeaders(res) {
+function setSafeUploadHeaders(res, filenameOrMime = '') {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  const norm = String(filenameOrMime || '').toLowerCase();
+  if (norm.endsWith('.pdf') || norm === 'application/pdf') {
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+    );
+    return;
+  }
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
 }
 
 // Serve arquivos do disco ou do banco PostgreSQL (MediaAsset) garantindo 100% de persistência em redeploys
@@ -2332,7 +2427,7 @@ app.get('/uploads/:filename', async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Arquivo privado.' });
     }
 
-    setSafeUploadHeaders(res);
+    setSafeUploadHeaders(res, filename);
 
     const primaryPath = path.join(uploadsDir, filename);
     if (fs.existsSync(primaryPath)) {
@@ -2417,8 +2512,8 @@ app.get('/api/tenants/:slug/chat-media/:filename', requireAuth, requireTenantAcc
 app.use(
   '/uploads',
   express.static(uploadsDir, {
-    setHeaders: (res) => {
-      setSafeUploadHeaders(res);
+    setHeaders: (res, filePath) => {
+      setSafeUploadHeaders(res, filePath);
     }
   })
 );

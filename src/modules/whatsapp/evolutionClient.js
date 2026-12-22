@@ -661,6 +661,21 @@ class EvolutionClient {
   }
 
   /**
+   * Extrai os IDs de mensagem retornados pela Evolution API (suporta objeto único ou array de respostas).
+   */
+  extractWaMessageIds(sendResults) {
+    const list = Array.isArray(sendResults) ? sendResults : sendResults ? [sendResults] : [];
+    const ids = [];
+    for (const r of list) {
+      const id = r?.key?.id || r?.data?.key?.id || r?.message?.key?.id || null;
+      if (id && !ids.includes(String(id))) {
+        ids.push(String(id));
+      }
+    }
+    return ids;
+  }
+
+  /**
    * Envia Enquete Nativa do WhatsApp (funciona em todas as contas, ideal para triagem e CSAT).
    */
   async sendPoll(instanceName, number, name, values = [], selectableCount = 1, overrideCfg = null) {

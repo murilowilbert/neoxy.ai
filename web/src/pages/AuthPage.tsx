@@ -19,6 +19,7 @@ import { apiFetch, setToken } from '../lib/api';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
 import NeoxyLogo from '../components/NeoxyLogo';
+import { EmailAutocompleteField } from '../components/EmailAutocompleteField';
 
 interface AuthPageProps {
   initialMode?: 'login' | 'register';
@@ -90,8 +91,6 @@ const BUSINESS_PROFILES = [
   }
 ];
 
-const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@clinica.com.br', '@empresa.com.br'];
-
 export const AuthPage: React.FC<AuthPageProps> = ({
   initialMode = 'login',
   prefillEmail = '',
@@ -122,7 +121,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   // Validação e Autocomplete
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
@@ -163,16 +161,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       setError(null);
     }
   }, [prefillEmail]);
-
-  const atIndex = email.indexOf('@');
-  const hasAt = atIndex >= 0;
-  const localPart = hasAt ? email.slice(0, atIndex) : email;
-  const typedDomain = hasAt ? email.slice(atIndex) : '';
-
-  const emailSuggestions =
-    localPart.length > 1 && !EMAIL_DOMAINS.some((d) => email.endsWith(d))
-      ? EMAIL_DOMAINS.filter((d) => !hasAt || d.startsWith(typedDomain)).map((d) => localPart + d)
-      : [];
 
   const fieldErrors: Record<string, string> = {};
   if (!email.trim()) {
@@ -430,59 +418,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   className="flex flex-col gap-4"
                   data-testid="auth-login-form"
                 >
-                  <div
-                    className={`nx-field !mb-0 ${
-                      shaking && ((touched.email && fieldErrors.email) || error) ? 'nx-shake' : ''
-                    }`}
-                  >
-                    <input
-                      id={emailId}
-                      type="email"
-                      placeholder=" "
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        setShowEmailSuggestions(true);
-                        setError(null);
-                      }}
-                      onFocus={() => setShowEmailSuggestions(true)}
-                      onBlur={() => {
-                        setTouched((p) => ({ ...p, email: true }));
-                        setTimeout(() => setShowEmailSuggestions(false), 150);
-                      }}
-                      className={(touched.email && fieldErrors.email) || error ? 'has-error' : ''}
-                      disabled={loading}
-                    />
-                    <label htmlFor={emailId}>E-mail</label>
-
-                    {showEmailSuggestions && emailSuggestions.length > 0 && (
-                      <ul className="nx-email-suggestions">
-                        {emailSuggestions.map((suggestion) => (
-                          <li key={suggestion}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                setEmail(suggestion);
-                                setShowEmailSuggestions(false);
-                              }}
-                            >
-                              <span className="font-semibold text-[var(--nx-text)]">{localPart}</span>
-                              <span className="text-[var(--nx-muted)]">{suggestion.slice(localPart.length)}</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {touched.email && fieldErrors.email && (
-                      <p className="nx-field-error">
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        {fieldErrors.email}
-                      </p>
-                    )}
-                  </div>
+                  <EmailAutocompleteField
+                    id={emailId}
+                    label="E-mail"
+                    value={email}
+                    onChange={(val) => {
+                      setEmail(val);
+                      setError(null);
+                    }}
+                    onBlur={() => setTouched((p) => ({ ...p, email: true }))}
+                    error={touched.email ? fieldErrors.email : undefined}
+                    hasError={Boolean((touched.email && fieldErrors.email) || error)}
+                    shake={shaking}
+                    disabled={loading}
+                    autoComplete="email"
+                    className="!mb-0"
+                  />
 
                   <div
                     className={`nx-field !mb-0 ${
@@ -659,53 +610,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="nx-field !mb-0">
-                    <input
-                      id={emailId}
-                      type="email"
-                      placeholder=" "
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        setShowEmailSuggestions(true);
-                        setError(null);
-                      }}
-                      onFocus={() => setShowEmailSuggestions(true)}
-                      onBlur={() => {
-                        setTouched((p) => ({ ...p, email: true }));
-                        setTimeout(() => setShowEmailSuggestions(false), 150);
-                      }}
-                      className={(touched.email && fieldErrors.email) || error ? 'has-error' : ''}
-                      disabled={loading}
-                    />
-                    <label htmlFor={emailId}>E-mail</label>
-                    {showEmailSuggestions && emailSuggestions.length > 0 && (
-                      <ul className="nx-email-suggestions">
-                        {emailSuggestions.map((suggestion) => (
-                          <li key={suggestion}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                setEmail(suggestion);
-                                setShowEmailSuggestions(false);
-                              }}
-                            >
-                              <span className="font-semibold text-[var(--nx-text)]">{localPart}</span>
-                              <span className="text-[var(--nx-muted)]">{suggestion.slice(localPart.length)}</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {touched.email && fieldErrors.email && (
-                      <p className="nx-field-error">
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        {fieldErrors.email}
-                      </p>
-                    )}
-                  </div>
+                  <EmailAutocompleteField
+                    id={emailId}
+                    label="E-mail"
+                    value={email}
+                    onChange={(val) => {
+                      setEmail(val);
+                      setError(null);
+                    }}
+                    onBlur={() => setTouched((p) => ({ ...p, email: true }))}
+                    error={touched.email ? fieldErrors.email : undefined}
+                    hasError={Boolean((touched.email && fieldErrors.email) || error)}
+                    shake={shaking}
+                    disabled={loading}
+                    autoComplete="email"
+                    className="!mb-0"
+                  />
 
                   <div
                     className={`nx-field !mb-0 ${

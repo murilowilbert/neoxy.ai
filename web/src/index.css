@@ -1350,10 +1350,13 @@ input[type='number'] {
   padding: 4px;
   background: var(--nx-surface);
   border: 1.5px solid var(--nx-border-strong);
-  border-radius: 8px;
+  border-radius: 10px;
   list-style: none;
   z-index: 40;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: nxSlideDown 0.15s ease;
 }
 
@@ -2164,16 +2167,103 @@ input[type='number'] {
   font-size: 10px;
 }
 
+.nx-custom-select-menu-shell {
+  background: var(--nx-surface);
+  border: 1.5px solid var(--nx-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.nx-custom-select-menu-list {
+  padding: 5px;
+  margin: 0;
+  list-style: none;
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .nx-custom-select-menu {
   padding: 5px;
   background: var(--nx-surface);
   border: 1.5px solid var(--nx-border-strong);
-  border-radius: 10px;
+  border-radius: 12px;
   list-style: none;
   margin: 0;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
   max-height: 248px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.nx-dropdown-scroll,
+.nx-custom-select-menu,
+.nx-custom-select-menu-list,
+.nx-email-suggestions {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+}
+
+:root.dark .nx-dropdown-scroll,
+:root.dark .nx-custom-select-menu,
+:root.dark .nx-custom-select-menu-list,
+:root.dark .nx-email-suggestions {
+  scrollbar-color: rgba(161, 161, 170, 0.32) transparent;
+}
+
+.nx-dropdown-scroll::-webkit-scrollbar,
+.nx-custom-select-menu::-webkit-scrollbar,
+.nx-custom-select-menu-list::-webkit-scrollbar,
+.nx-email-suggestions::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nx-dropdown-scroll::-webkit-scrollbar-track,
+.nx-custom-select-menu::-webkit-scrollbar-track,
+.nx-custom-select-menu-list::-webkit-scrollbar-track,
+.nx-email-suggestions::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.nx-dropdown-scroll::-webkit-scrollbar-thumb,
+.nx-custom-select-menu::-webkit-scrollbar-thumb,
+.nx-custom-select-menu-list::-webkit-scrollbar-thumb,
+.nx-email-suggestions::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.34);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.nx-dropdown-scroll::-webkit-scrollbar-thumb:hover,
+.nx-custom-select-menu::-webkit-scrollbar-thumb:hover,
+.nx-custom-select-menu-list::-webkit-scrollbar-thumb:hover,
+.nx-email-suggestions::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.54);
+}
+
+:root.dark .nx-dropdown-scroll::-webkit-scrollbar-thumb,
+:root.dark .nx-custom-select-menu::-webkit-scrollbar-thumb,
+:root.dark .nx-custom-select-menu-list::-webkit-scrollbar-thumb,
+:root.dark .nx-email-suggestions::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.30);
+}
+
+:root.dark .nx-dropdown-scroll::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-custom-select-menu::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-custom-select-menu-list::-webkit-scrollbar-thumb:hover,
+:root.dark .nx-email-suggestions::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(161, 161, 170, 0.48);
+}
+
+.nx-dropdown-scroll::-webkit-scrollbar-corner,
+.nx-custom-select-menu::-webkit-scrollbar-corner,
+.nx-custom-select-menu-list::-webkit-scrollbar-corner,
+.nx-email-suggestions::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .nx-custom-select-option {

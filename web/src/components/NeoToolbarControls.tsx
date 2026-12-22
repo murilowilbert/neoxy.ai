@@ -55,6 +55,13 @@ export const CLIENT_HISTORY_SORT_OPTIONS: NeoSortOption[] = [
   { key: 'oldest', label: 'Mais antigos', icon: History }
 ];
 
+export const CLIENT_SALES_SORT_OPTIONS: NeoSortOption[] = [
+  { key: 'recent', label: 'Mais recentes', icon: Clock },
+  { key: 'amount_desc', label: 'Maior valor', icon: ArrowDownWideNarrow },
+  { key: 'amount_asc', label: 'Menor valor', icon: ArrowUpNarrowWide },
+  { key: 'oldest', label: 'Mais antigos', icon: History }
+];
+
 export const DASHBOARD_SORT_OPTIONS: NeoSortOption[] = [
   { key: 'recent', label: 'Mais recentes', icon: Clock },
   { key: 'alpha-asc', label: 'Nome (A–Z)', icon: ArrowDownAZ },

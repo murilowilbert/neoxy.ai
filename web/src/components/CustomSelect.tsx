@@ -48,6 +48,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -106,6 +107,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       const target = e.target as Node;
       if (
         triggerRef.current?.contains(target) ||
+        shellRef.current?.contains(target) ||
         menuRef.current?.contains(target)
       ) {
         return;
@@ -129,7 +131,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       }
     };
     const handleRelayout = (e: Event) => {
-      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+      if (
+        (shellRef.current && e.target instanceof Node && shellRef.current.contains(e.target)) ||
+        (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target))
+      ) {
         return;
       }
       updatePosition();
@@ -152,7 +157,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     createPortal(
       isMobile ? (
         <div
-          className="fixed inset-0 z-[9999] flex flex-col justify-end"
+          className="fixed inset-0 z-[10070] flex flex-col justify-end"
           data-testid="neo-select-mobile-overlay"
         >
           <div
@@ -222,51 +227,56 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           </motion.div>
         </div>
       ) : (
-        <ul
-          ref={menuRef}
-          role="listbox"
-          className="nx-custom-select-menu animate-slide-down"
+        <div
+          ref={shellRef}
+          className="nx-custom-select-menu-shell animate-slide-down"
           style={{
             position: 'fixed',
             top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
             bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
             left: `${menuPos.left}px`,
             width: `${menuPos.width}px`,
-            zIndex: 10020
+            zIndex: 10070
           }}
         >
-          {options.map((opt, idx) => {
-            const isSelected = opt.value === value;
-            const isHighlighted = idx === activeIdx;
-            return (
-              <li key={`${opt.value}-${idx}`} role="option" aria-selected={isSelected}>
-                <button
-                  type="button"
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                  className={`nx-custom-select-option ${
-                    isSelected
-                      ? 'nx-custom-select-option--selected'
-                      : isHighlighted
-                      ? 'nx-custom-select-option--hover'
-                      : ''
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0 truncate">
-                    {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
-                    <span className="truncate">{opt.label}</span>
-                  </span>
-                  {isSelected && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-primary)] shrink-0" />
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+          <ul
+            ref={menuRef}
+            role="listbox"
+            className="nx-custom-select-menu-list nx-dropdown-scroll"
+          >
+            {options.map((opt, idx) => {
+              const isSelected = opt.value === value;
+              const isHighlighted = idx === activeIdx;
+              return (
+                <li key={`${opt.value}-${idx}`} role="option" aria-selected={isSelected}>
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`nx-custom-select-option ${
+                      isSelected
+                        ? 'nx-custom-select-option--selected'
+                        : isHighlighted
+                        ? 'nx-custom-select-option--hover'
+                        : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0 truncate">
+                      {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+                      <span className="truncate">{opt.label}</span>
+                    </span>
+                    {isSelected && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-primary)] shrink-0" />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ),
       document.body
     );

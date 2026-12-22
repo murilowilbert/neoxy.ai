@@ -64,6 +64,7 @@ import LanguageToggle from '../components/LanguageToggle';
 import NotificationsPopover from '../components/NotificationsPopover';
 import GlobalSearchPopover, { SearchableItem } from '../components/GlobalSearchPopover';
 import { MediaFieldBox } from '../components/MediaFieldBox';
+import { EmailAutocompleteField } from '../components/EmailAutocompleteField';
 import NeoxyLogo from '../components/NeoxyLogo';
 import { OverviewAnalyticsPanel, TenantAnalytics } from '../components/dashboard/OverviewAnalyticsPanel';
 import { WhatsAppContactsTab, WhatsAppContactItem } from '../components/dashboard/WhatsAppContactsTab';
@@ -148,8 +149,6 @@ const OS_STAGES = [
   { key: 'READY_FOR_PICKUP', step: 3, label: 'Pronto p/ Retirada', shortLabel: '3. Pronto' },
   { key: 'COMPLETED', step: 4, label: 'Finalizado', shortLabel: '4. Entregue' }
 ];
-
-const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@clinica.com.br', '@empresa.com.br'];
 
 function getTenantSettingsObj(t: any): Record<string, any> {
   if (!t) return {};
@@ -402,7 +401,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   // Modal de Disparo por E-mail / WhatsApp com Autocomplete
   const [notifyAppt, setNotifyAppt] = useState<any | null>(null);
   const [notifyEmail, setNotifyEmail] = useState('');
-  const [showNotifySuggestions, setShowNotifySuggestions] = useState(false);
   const [notifySent, setNotifySent] = useState(false);
 
   // Modal de Confirmação de Exclusão
@@ -2772,10 +2770,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           setNewTemplateText(tpl.instruction);
                           setCreatingTemplate(true);
                         }}
-                        className="opacity-0 group-hover:opacity-100 absolute right-2.5 top-3 p-1.5 rounded border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-primary)] transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 absolute right-2.5 top-3 w-7 h-7 rounded-lg border-0 bg-transparent hover:bg-[var(--nx-surface-alt)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-opacity"
                         title="Editar modelo"
                       >
-                        <Edit3 className="w-3 h-3" />
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
                     </li>
                   );
@@ -4456,12 +4454,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <span className="tabular-data">({srv.durationMinutes}m)</span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditService(srv)}
                           aria-label={`Editar ${srv.name}`}
-                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                          className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center active:scale-95 transition-colors"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -4469,7 +4467,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           type="button"
                           onClick={() => setDeleteTarget({ type: 'service', item: srv })}
                           aria-label={`Excluir ${srv.name}`}
-                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                          className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 flex items-center justify-center active:scale-95 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -5030,6 +5028,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             clients={clients}
             contacts={contacts}
             documents={documents}
+            salesQuotes={salesQuotes}
+            salesConfig={salesConfig}
+            services={services}
+            professionals={professionals}
+            equipment={equipment}
             externalOpenRequest={clientOpenRequest}
             onConsumeExternalOpen={() => setClientOpenRequest(null)}
             onRefresh={() => loadTenantData(selectedTenant.slug)}
@@ -5344,12 +5347,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditCatalog(item)}
                           aria-label={`Editar ${item.name}`}
-                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center active:scale-95"
+                          className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center active:scale-95 transition-colors"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -5357,7 +5360,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           type="button"
                           onClick={() => setDeleteTarget({ type: 'catalog', item })}
                           aria-label={`Excluir ${item.name}`}
-                          className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-error)] flex items-center justify-center active:scale-95"
+                          className="w-9 h-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-error)] hover:bg-rose-500/10 flex items-center justify-center active:scale-95 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -8187,49 +8190,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   Envie os detalhes do agendamento de <strong>{notifyAppt.customerName}</strong> por WhatsApp e e-mail.
                 </p>
 
-                <div className="nx-field">
-                  <input
-                    id={notifyEmailId}
-                    type="email"
-                    placeholder=" "
-                    value={notifyEmail}
-                    onChange={(e) => {
-                      setNotifyEmail(e.target.value);
-                      setShowNotifySuggestions(true);
-                    }}
-                    onFocus={() => setShowNotifySuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowNotifySuggestions(false), 150)}
-                  />
-                  <label htmlFor={notifyEmailId}>E-mail do cliente (opcional)</label>
-
-                  {showNotifySuggestions &&
-                    notifyEmail.length > 1 &&
-                    !EMAIL_DOMAINS.some((d) => notifyEmail.endsWith(d)) && (
-                      <ul className="nx-email-suggestions">
-                        {EMAIL_DOMAINS.map((domain) => {
-                          const prefix = notifyEmail.includes('@')
-                            ? notifyEmail.slice(0, notifyEmail.indexOf('@'))
-                            : notifyEmail;
-                          const full = prefix + domain;
-                          return (
-                            <li key={full}>
-                              <button
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  setNotifyEmail(full);
-                                  setShowNotifySuggestions(false);
-                                }}
-                              >
-                                <span className="font-semibold text-[var(--nx-text)]">{prefix}</span>
-                                <span className="text-[var(--nx-muted)]">{domain}</span>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                </div>
+                <EmailAutocompleteField
+                  id={notifyEmailId}
+                  label="E-mail do cliente (opcional)"
+                  value={notifyEmail}
+                  onChange={setNotifyEmail}
+                  testId="notify-email-input"
+                  suggestionsTestId="notify-email-suggestions"
+                />
 
                 <div className="p-3 rounded-md bg-[var(--nx-bg)] border border-[var(--nx-border)] text-xs text-[var(--nx-muted)] mb-4">
                   <strong className="text-[var(--nx-text)] block mb-1">

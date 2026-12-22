@@ -463,7 +463,7 @@ async function createOrUpdateSalesQuote(tenantId, tenant, data) {
   if (data.id) {
     const owned = await prisma.salesQuote.findFirst({
       where: { id: String(data.id), tenantId },
-      select: { id: true }
+      select: { id: true, status: true, billingDocumentId: true }
     });
     if (!owned) {
       throw new Error('Orçamento não encontrado ou sem permissão para este estabelecimento.');
@@ -472,6 +472,9 @@ async function createOrUpdateSalesQuote(tenantId, tenant, data) {
       where: { id: owned.id },
       data: dbPayload
     });
+    if (owned.billingDocumentId && owned.status !== finalStatus) {
+      await syncLinkedBillingForQuote(tenantId, owned.billingDocumentId, finalStatus);
+    }
     realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'sales' });
     return formatQuoteRecord(updated);
   }
@@ -509,6 +512,28 @@ async function createOrUpdateSalesQuote(tenantId, tenant, data) {
   return formatQuoteRecord(created);
 }
 
+async function syncLinkedBillingForQuote(tenantId, billingDocumentId, nextQuoteStatus) {
+  if (!billingDocumentId) return;
+  const st = String(nextQuoteStatus || '').toUpperCase();
+  if (st === 'FINALIZED') {
+    const res = await prisma.documentSubmission.updateMany({
+      where: { id: String(billingDocumentId), tenantId, status: { not: 'PAID' } },
+      data: { status: 'PAID' }
+    });
+    if (res.count > 0) {
+      realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
+    }
+  } else if (st === 'IN_PROGRESS') {
+    const res = await prisma.documentSubmission.updateMany({
+      where: { id: String(billingDocumentId), tenantId, status: { in: ['PAID', 'REVIEWED'] } },
+      data: { status: 'OPEN' }
+    });
+    if (res.count > 0) {
+      realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
+    }
+  }
+}
+
 async function updateSalesQuoteStatus(tenantId, quoteId, status) {
   const nextStatus = String(status || '').toUpperCase();
   if (!VALID_QUOTE_STATUSES.has(nextStatus)) {
@@ -524,6 +549,9 @@ async function updateSalesQuoteStatus(tenantId, quoteId, status) {
     where: { id: owned.id },
     data: { status: nextStatus }
   });
+  if (owned.billingDocumentId) {
+    await syncLinkedBillingForQuote(tenantId, owned.billingDocumentId, nextStatus);
+  }
   realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'sales' });
   return formatQuoteRecord(updated);
 }
@@ -583,15 +611,57 @@ async function buildQuotePdfBuffer(tenant, quoteId) {
   return { quote, buffer, fileName };
 }
 
-async function convertQuoteToBilling(tenantId, quoteId) {
+function sanitizeUploadFileUrl(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return null;
+  if (str.startsWith('/uploads/') && !str.includes('..') && !str.includes('\\')) {
+    return str;
+  }
+  return null;
+}
+
+async function convertQuoteToBilling(tenantId, quoteId, options = {}) {
   const quote = await getSalesQuoteById(tenantId, quoteId);
   if (!quote) {
     throw new Error('Orçamento não encontrado ou sem permissão.');
   }
 
-  const serviceSummary = Array.isArray(quote.selectedServices) && quote.selectedServices.length > 0
-    ? quote.selectedServices.map((s) => s.name || s).join(', ')
-    : 'Serviços';
+  let resolvedDueDate;
+  if (options.dueDate === undefined) {
+    resolvedDueDate = quote.quoteDate || getTodayIsoBrt();
+  } else if (options.dueDate === null || String(options.dueDate).trim() === '') {
+    resolvedDueDate = null;
+  } else {
+    const cleanDate = String(options.dueDate).trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new Error('Data de vencimento inválida. Use o formato YYYY-MM-DD.');
+    }
+    resolvedDueDate = cleanDate;
+  }
+
+  const nfFileUrl = sanitizeUploadFileUrl(options.nfFileUrl);
+  const nfFileName = nfFileUrl && options.nfFileName ? String(options.nfFileName).trim().slice(0, 180) : null;
+  const nfMimeType = nfFileUrl && options.nfMimeType ? String(options.nfMimeType).trim().slice(0, 120) : null;
+
+  const boletoFileUrl = sanitizeUploadFileUrl(options.boletoFileUrl);
+  const boletoFileName =
+    boletoFileUrl && options.boletoFileName ? String(options.boletoFileName).trim().slice(0, 180) : null;
+  const boletoMimeType =
+    boletoFileUrl && options.boletoMimeType ? String(options.boletoMimeType).trim().slice(0, 120) : null;
+
+  const docType =
+    nfFileUrl && boletoFileUrl
+      ? 'NF_BOLETO'
+      : nfFileUrl
+      ? 'NF'
+      : boletoFileUrl
+      ? 'BOLETO'
+      : 'OUTRO';
+
+  const serviceSummary =
+    Array.isArray(quote.selectedServices) && quote.selectedServices.length > 0
+      ? quote.selectedServices.map((s) => s.name || s).join(', ')
+      : 'Serviços';
 
   const title = `Orçamento ${quote.code} — ${serviceSummary}`.slice(0, 140);
   const createdBilling = await billingService.createOrUpdateBilling(tenantId, {
@@ -602,8 +672,14 @@ async function convertQuoteToBilling(tenantId, quoteId) {
     customerPhone: quote.customerPhone || '',
     customerEmail: quote.customerEmail || null,
     amount: quote.totalAmount ?? null,
-    dueDate: quote.quoteDate || getTodayIsoBrt(),
-    docType: 'OUTRO',
+    dueDate: resolvedDueDate,
+    docType,
+    nfFileUrl,
+    nfFileName,
+    nfMimeType,
+    boletoFileUrl,
+    boletoFileName,
+    boletoMimeType,
     status: quote.totalAmount && quote.totalAmount > 0 ? 'OPEN' : 'DRAFT',
     notes: [
       `Gerado a partir da venda ${quote.code}.`,
@@ -619,7 +695,7 @@ async function convertQuoteToBilling(tenantId, quoteId) {
   });
 
   realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'sales' });
-  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'billing' });
+  realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'document' });
   return { billing: createdBilling, quoteCode: quote.code };
 }
 

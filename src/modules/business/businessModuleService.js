@@ -13,12 +13,110 @@ const AVATAR_MISS_TTL_MS = 15 * 60 * 1000;
 const avatarMissCache = new Map();
 const EVO_MSG_SYNC_TTL_MS = 10 * 1000;
 const evoMsgSyncCache = new Map();
+const evoSyncInFlight = new Map();
+
+function stripChatPrefix(txt) {
+  return String(txt || '')
+    .replace(/^\*[^*\n]{1,32}:\*\s*\r?\n?/, '')
+    .replace(/^IA:\s*/i, '')
+    .trim();
+}
 
 function normalizeMsgCompareText(txt) {
   return String(txt || '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+function extractAllWaIdsFromMeta(meta) {
+  const ids = [];
+  if (meta?.waMessageKey?.id) ids.push(String(meta.waMessageKey.id));
+  if (Array.isArray(meta?.waMessageIds)) {
+    for (const id of meta.waMessageIds) {
+      if (id && !ids.includes(String(id))) ids.push(String(id));
+    }
+  }
+  return ids;
+}
+
+/**
+ * Deduplicação defensiva na leitura da conversa para ocultar balões duplicados
+ * históricos (ex: balão 1 sincronizado isolado junto do balão 1+2 salvo pelo bot,
+ * ou dupla gravação da mensagem do cliente no mesmo minuto).
+ */
+function deduplicateInboxMessages(messages = []) {
+  if (!Array.isArray(messages) || messages.length <= 1) return messages;
+  const kept = [];
+  const seenWaIds = new Map(); // waId -> index in kept
+
+  for (const m of messages) {
+    const meta = parseJsonSafe(m.metadata, {});
+    const waIds = extractAllWaIdsFromMeta(meta);
+    const isFromMe = m.role !== 'user';
+    const rawClean = stripChatPrefix(m.content);
+    const normFull = normalizeMsgCompareText(rawClean);
+    const ts = new Date(m.createdAt).getTime();
+
+    // 1. Duplicata exata por waId
+    let dupIdx = -1;
+    for (const id of waIds) {
+      if (seenWaIds.has(id)) {
+        dupIdx = seenWaIds.get(id);
+        break;
+      }
+    }
+
+    // 2. Duplicata por conteúdo/parágrafo próximo no tempo (mesma direção e mídia)
+    if (dupIdx === -1 && normFull && !m.mediaUrl) {
+      for (let i = kept.length - 1; i >= 0 && i >= kept.length - 8; i--) {
+        const prev = kept[i];
+        if ((prev.role !== 'user') !== isFromMe) continue;
+        if ((prev.mediaType || null) !== (m.mediaType || null)) continue;
+        if (Math.abs(new Date(prev.createdAt).getTime() - ts) > 90 * 1000) continue;
+
+        const prevClean = stripChatPrefix(prev.content);
+        const prevNorm = normalizeMsgCompareText(prevClean);
+        if (!prevNorm) continue;
+
+        if (prevNorm === normFull) {
+          dupIdx = i;
+          break;
+        }
+        // Balão isolado contido dentro de mensagem multi-balão (apenas saídas IA/sistema)
+        if (isFromMe) {
+          const prevParagraphs = prevClean.split(/\r?\n+/).map(normalizeMsgCompareText).filter(Boolean);
+          const curParagraphs = rawClean.split(/\r?\n+/).map(normalizeMsgCompareText).filter(Boolean);
+          if (
+            (normFull.length >= 12 && (prevParagraphs.includes(normFull) || prevNorm.includes(normFull))) ||
+            (prevNorm.length >= 12 && (curParagraphs.includes(prevNorm) || normFull.includes(prevNorm)))
+          ) {
+            dupIdx = i;
+            break;
+          }
+        }
+      }
+    }
+
+    if (dupIdx !== -1) {
+      const existing = kept[dupIdx];
+      const existingLen = String(existing.content || '').trim().length;
+      const incomingLen = String(m.content || '').trim().length;
+      const existingHasMedia = Boolean(existing.mediaUrl);
+      const incomingHasMedia = Boolean(m.mediaUrl);
+      if ((incomingHasMedia && !existingHasMedia) || (!existingHasMedia && incomingLen > existingLen)) {
+        kept[dupIdx] = m;
+      }
+      for (const id of waIds) seenWaIds.set(id, dupIdx);
+      continue;
+    }
+
+    const newIdx = kept.length;
+    kept.push(m);
+    for (const id of waIds) seenWaIds.set(id, newIdx);
+  }
+
+  return kept;
 }
 
 function getBrCanonicalGroupKey(rawPhone) {
@@ -1106,14 +1204,23 @@ async function syncMissingEvolutionMessages({
     .catch(() => []);
   if (!Array.isArray(remoteMsgs) || remoteMsgs.length === 0) return false;
 
+  const messageQueueService = require('../queue/messageQueueService');
   const knownWaIds = new Set();
   const existingSignatures = [];
   for (const m of existingMessages || []) {
     const meta = parseJsonSafe(m.metadata, {});
-    if (meta?.waMessageKey?.id) knownWaIds.add(String(meta.waMessageKey.id));
+    for (const id of extractAllWaIdsFromMeta(meta)) {
+      knownWaIds.add(id);
+    }
+    const clean = stripChatPrefix(m.content);
+    const paragraphs = clean
+      .split(/\r?\n+/)
+      .map(normalizeMsgCompareText)
+      .filter(Boolean);
     existingSignatures.push({
       isFromMe: m.role !== 'user',
-      text: normalizeMsgCompareText(m.content),
+      text: normalizeMsgCompareText(clean),
+      paragraphs,
       ts: new Date(m.createdAt).getTime()
     });
   }
@@ -1121,13 +1228,25 @@ async function syncMissingEvolutionMessages({
   let insertedAny = false;
   for (const rm of remoteMsgs) {
     if (!rm?.waId || knownWaIds.has(rm.waId)) continue;
-    const normText = normalizeMsgCompareText(rm.text);
-    const isDuplicateContent = existingSignatures.some(
-      (sig) =>
-        sig.isFromMe === Boolean(rm.fromMe) &&
-        Math.abs(sig.ts - rm.timestampMs) <= 120 * 1000 &&
-        (sig.text === normText || (normText && sig.text.endsWith(normText)) || (sig.text && normText.endsWith(sig.text)))
-    );
+    // Ignora mensagens do cliente que ainda estão no debounce/processamento do bot
+    if (!rm.fromMe && messageQueueService.isInboundMessagePending(rm.waId)) {
+      continue;
+    }
+    const cleanRm = stripChatPrefix(rm.text);
+    const normText = normalizeMsgCompareText(cleanRm);
+    const isDuplicateContent = existingSignatures.some((sig) => {
+      if (sig.isFromMe !== Boolean(rm.fromMe)) return false;
+      if (Math.abs(sig.ts - rm.timestampMs) > 180 * 1000) return false;
+      if (!normText || !sig.text) return false;
+      return (
+        sig.text === normText ||
+        sig.paragraphs.includes(normText) ||
+        sig.text.endsWith(normText) ||
+        normText.endsWith(sig.text) ||
+        (normText.length >= 10 && sig.text.includes(normText)) ||
+        (sig.text.length >= 10 && normText.includes(sig.text))
+      );
+    });
     if (isDuplicateContent) {
       knownWaIds.add(rm.waId);
       continue;
@@ -1174,6 +1293,7 @@ async function syncMissingEvolutionMessages({
     existingSignatures.push({
       isFromMe: Boolean(rm.fromMe),
       text: normText,
+      paragraphs: cleanRm.split(/\r?\n+/).map(normalizeMsgCompareText).filter(Boolean),
       ts: rm.timestampMs
     });
     insertedAny = true;
@@ -1287,17 +1407,21 @@ async function listChatSessionsWithLastMessage(tenantId, options = {}) {
         const syncKey = `${tenantId}:${groupKey}`;
         const lastSyncAt = evoMsgSyncCache.get(syncKey) || 0;
         const cooldown = focusGroupKey ? 5000 : EVO_MSG_SYNC_TTL_MS;
-        if (forceSync || nowTs - lastSyncAt >= cooldown) {
+        if ((forceSync || nowTs - lastSyncAt >= cooldown) && !evoSyncInFlight.has(syncKey)) {
           evoSyncBudget -= 1;
           evoMsgSyncCache.set(syncKey, nowTs);
-          const inserted = await syncMissingEvolutionMessages({
+          const syncPromise = syncMissingEvolutionMessages({
             tenant,
             instanceName,
             overrideCfg,
             canonicalPhone: s.customerPhone,
             phoneVariants,
             existingMessages: rawMessages
+          }).finally(() => {
+            evoSyncInFlight.delete(syncKey);
           });
+          evoSyncInFlight.set(syncKey, syncPromise);
+          const inserted = await syncPromise;
           if (inserted) {
             rawMessages = await prisma.chatMessage.findMany({
               where: {
@@ -1311,7 +1435,7 @@ async function listChatSessionsWithLastMessage(tenantId, options = {}) {
         }
       }
 
-      const messages = rawMessages.reverse();
+      const messages = deduplicateInboxMessages(rawMessages.reverse());
 
       // Auto-cura visual/DB para pausas do dia anterior que já expiraram (retornou para IA Ativa)
       const effectivePausedUntil = entry.activePausedUntil;

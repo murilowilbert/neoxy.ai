@@ -17,6 +17,12 @@ class MessageQueueService {
     this.debounceTimeMs = 4500; // 4.5 segundos
     this.buffer = new Map(); // key -> { timer, messages, mediaItems, audioItems, documentItems, ... }
     this.processingLocks = new Set(); // Trava de concorrência por conversa
+    this.inFlightInboundWaIds = new Set(); // IDs de mensagens do cliente em debounce/processamento (evita duplicata com sync Evolution)
+  }
+
+  isInboundMessagePending(waId) {
+    if (!waId) return false;
+    return this.inFlightInboundWaIds.has(String(waId));
   }
 
   getBotFeatures(tenant) {
@@ -122,6 +128,14 @@ class MessageQueueService {
           pending.typingSession.stop();
           pending.typingSession = null;
         }
+        if (Array.isArray(pending.waIds)) {
+          for (const id of pending.waIds) {
+            this.inFlightInboundWaIds.delete(String(id));
+          }
+        }
+        if (pending.lastMessageKey?.id) {
+          this.inFlightInboundWaIds.delete(String(pending.lastMessageKey.id));
+        }
         this.buffer.delete(queueKey);
         cancelled = true;
       }
@@ -163,11 +177,19 @@ class MessageQueueService {
         audioItems: [],
         documentItems: [],
         sharedContacts: [],
+        waIds: [],
         lastMessageKey: null,
         typingSession: null,
         timer: null
       };
       this.buffer.set(queueKey, queueItem);
+    }
+
+    if (messageKey?.id) {
+      const waIdStr = String(messageKey.id);
+      this.inFlightInboundWaIds.add(waIdStr);
+      if (!queueItem.waIds) queueItem.waIds = [];
+      if (!queueItem.waIds.includes(waIdStr)) queueItem.waIds.push(waIdStr);
     }
 
     if (pushName && !queueItem.pushName) {
@@ -654,6 +676,7 @@ class MessageQueueService {
       audioItems,
       documentItems,
       sharedContacts = [],
+      waIds = [],
       lastMessageKey,
       instanceName
     } = item;
@@ -987,6 +1010,7 @@ class MessageQueueService {
           session.customerName || pushName || ''
         );
         if (autoReply) {
+          let qrSentResults = [];
           if (instanceName) {
             const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
               ? lastMessageKey.remoteJid
@@ -999,7 +1023,7 @@ class MessageQueueService {
             if (typingOn && typingSession) {
               await typingSession.finishBeforeFirstBubble(2000);
             }
-            await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, qrBubbles, {
+            qrSentResults = await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, qrBubbles, {
               quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
               overrideCfg,
               altJid: lastMessageKey?.remoteJid || null,
@@ -1011,6 +1035,7 @@ class MessageQueueService {
               beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
             });
           }
+          const qrWaIds = evolutionClient.extractWaMessageIds(qrSentResults);
           if (autoReply.triggerHandoff) {
             const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
             await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
@@ -1023,7 +1048,12 @@ class MessageQueueService {
             customerPhone,
             role: 'model',
             content: autoReply.renderedText,
-            metadata: { quickReplyShortcut: autoReply.quickReply.shortcut, isHandoff: autoReply.triggerHandoff }
+            metadata: {
+              quickReplyShortcut: autoReply.quickReply.shortcut,
+              isHandoff: autoReply.triggerHandoff,
+              ...(qrWaIds.length > 0 ? { waMessageIds: qrWaIds } : {}),
+              ...(qrSentResults?.[0]?.key ? { waMessageKey: qrSentResults[0].key } : {})
+            }
           });
           return {
             text: autoReply.renderedText,
@@ -1181,6 +1211,7 @@ class MessageQueueService {
       }
 
       // 7. Envia resposta via Evolution API com "digitando..." realista (~2s+) em TODOS os balões + Citação no 1º balão
+      let aiSentResults = [];
       if (aiResult.text && instanceName) {
         const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
           ? lastMessageKey.remoteJid
@@ -1194,7 +1225,7 @@ class MessageQueueService {
           );
           await typingSession.finishBeforeFirstBubble(firstBubbleMinMs);
         }
-        await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, bubbles, {
+        aiSentResults = await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, bubbles, {
           quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
           overrideCfg,
           altJid: lastMessageKey?.remoteJid || null,
@@ -1206,6 +1237,7 @@ class MessageQueueService {
           beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
         });
       }
+      const aiSentWaIds = evolutionClient.extractWaMessageIds(aiSentResults);
 
       // 7.1 Envia fotos/vídeos reais do catálogo quando a IA referenciar {{COD:...}}
       const resolvedMedia = features.catalogMediaSendEnabled
@@ -1273,7 +1305,9 @@ class MessageQueueService {
           documentId: sideEffects.documentSaved?.id || null,
           poll: aiResult.poll || null,
           locationSent: sideEffects.locationSent,
-          reviewSent: sideEffects.reviewSent
+          reviewSent: sideEffects.reviewSent,
+          ...(aiSentWaIds.length > 0 ? { waMessageIds: aiSentWaIds } : {}),
+          ...(aiSentResults?.[0]?.key ? { waMessageKey: aiSentResults[0].key } : {})
         }
       });
 
@@ -1284,6 +1318,14 @@ class MessageQueueService {
     } finally {
       if (typingSession) {
         typingSession.stop();
+      }
+      if (Array.isArray(waIds) && waIds.length > 0) {
+        for (const id of waIds) {
+          this.inFlightInboundWaIds.delete(String(id));
+        }
+      }
+      if (lastMessageKey?.id) {
+        this.inFlightInboundWaIds.delete(String(lastMessageKey.id));
       }
       this.processingLocks.delete(queueKey);
     }

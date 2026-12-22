@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export interface BrazilStateInfo {
   uf: string;
@@ -44,7 +44,8 @@ export const UfFlagIcon: React.FC<{ uf: string; className?: string }> = ({
   className = 'w-4 h-4'
 }) => {
   const code = String(uf || '').toUpperCase();
-  const clipId = `uf-flag-${code}`;
+  const uid = useId().replace(/:/g, '');
+  const clipId = `uf-flag-${code}-${uid}`;
 
   const renderFlagGraphic = () => {
     switch (code) {

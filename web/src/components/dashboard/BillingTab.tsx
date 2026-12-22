@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -30,6 +30,7 @@ import { apiDownloadBlob, apiFetch } from '../../lib/api';
 import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
+import { EmailAutocompleteField } from '../EmailAutocompleteField';
 import {
   formatCurrencyFromNumberBrl,
   NumberField,
@@ -126,8 +127,6 @@ type SortOption =
   | 'alpha_asc'
   | 'alpha_desc';
 
-const EMAIL_DOMAINS = ['@gmail.com', '@outlook.com', '@hotmail.com', '@icloud.com', '@empresa.com.br'];
-
 export const BILLING_STATUS_OPTIONS: Array<{
   key: BillingStatusKey;
   label: string;
@@ -210,6 +209,24 @@ export function getBillingStatusMeta(statusKey: BillingStatusKey) {
 export function formatMoneyBrl(val?: number | null): string {
   if (val === undefined || val === null || Number.isNaN(Number(val))) return '-';
   return Number(val).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function formatMoneyStrict(val: number): string {
+  return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+export function extractYearMonthKey(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (br) return `${br[3]}-${br[2]}`;
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return '';
 }
 
 export function formatDateBr(raw?: string | null): string {
@@ -362,14 +379,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     if (next !== 'none') setRenderedSidePanel(next);
     setSidePanelMode(next);
   }
-  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
-  const emailFieldRef = useRef<HTMLDivElement | null>(null);
-  const [emailDropdownRect, setEmailDropdownRect] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    openUpward: boolean;
-  } | null>(null);
   const [suggestedClientPrompt, setSuggestedClientPrompt] = useState<{
     document: string;
     tradeName: string;
@@ -431,9 +440,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     const qDigits = normalizeDigits(search);
 
     return documents.filter((doc) => {
-      if (monthFilter !== 'all') {
-        const ref = doc.dueDate || (doc.createdAt ? doc.createdAt.slice(0, 10) : '');
-        if (!ref.startsWith(monthFilter)) return false;
+      if (monthFilter && monthFilter !== 'all') {
+        const refMonth = extractYearMonthKey(doc.dueDate) || extractYearMonthKey(doc.createdAt);
+        if (refMonth !== monthFilter) return false;
       }
 
       if (!q) return true;
@@ -472,6 +481,34 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     return counts;
   }, [monthAndSearchDocs, todayIso]);
 
+  // Resumo financeiro no mesmo modelo de Vendas (reativo ao filtro de mês e busca):
+  // Em andamento = Em aberto + Vencendo + Atrasado + Informou pagamento
+  // Finalizados  = Pago
+  // Total        = Em andamento + Finalizados
+  const financialSummary = useMemo(() => {
+    let inProgress = 0;
+    let finalized = 0;
+    for (const d of monthAndSearchDocs) {
+      const val = Number(d.amount) || 0;
+      const eff = resolveBillingEffectiveStatus(d, todayIso);
+      if (eff === 'PAID') {
+        finalized += val;
+      } else if (
+        eff === 'OPEN' ||
+        eff === 'PENDING' ||
+        eff === 'OVERDUE' ||
+        eff === 'PAYMENT_REPORTED'
+      ) {
+        inProgress += val;
+      }
+    }
+    return {
+      inProgress,
+      finalized,
+      total: inProgress + finalized
+    };
+  }, [monthAndSearchDocs, todayIso]);
+
   const statusFilterTabs: Array<{ key: StatusTabFilter; label: string; count: number; dot: string }> = useMemo(
     () => [
       { key: 'ALL', label: 'Todos', count: statusCounts.ALL, dot: 'bg-zinc-400' },
@@ -483,53 +520,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     ],
     [statusCounts]
   );
-
-  const emailRaw = form.customerEmail || '';
-  const emailAtIndex = emailRaw.indexOf('@');
-  const emailHasAt = emailAtIndex >= 0;
-  const emailLocalPart = emailHasAt ? emailRaw.slice(0, emailAtIndex) : emailRaw;
-  const emailTypedDomain = emailHasAt ? emailRaw.slice(emailAtIndex) : '';
-  const emailSuggestions = useMemo(() => {
-    if (
-      emailLocalPart.trim().length <= 1 ||
-      EMAIL_DOMAINS.some((d) => emailRaw.toLowerCase().endsWith(d))
-    ) {
-      return [];
-    }
-    return EMAIL_DOMAINS.filter((d) => !emailHasAt || d.startsWith(emailTypedDomain.toLowerCase())).map(
-      (d) => emailLocalPart.trim() + d
-    );
-  }, [emailRaw, emailLocalPart, emailHasAt, emailTypedDomain]);
-
-  const isEmailDropdownVisible = modalOpen && showEmailSuggestions && emailSuggestions.length > 0;
-
-  useLayoutEffect(() => {
-    if (!isEmailDropdownVisible) {
-      setEmailDropdownRect(null);
-      return;
-    }
-    const updatePos = () => {
-      const el = emailFieldRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const estimatedHeight = Math.min(emailSuggestions.length * 40 + 12, 220);
-      const spaceBelow = window.innerHeight - rect.bottom - 12;
-      const openUpward = spaceBelow < estimatedHeight && rect.top > estimatedHeight + 16;
-      setEmailDropdownRect({
-        top: openUpward ? rect.top - 6 : rect.bottom + 6,
-        left: rect.left,
-        width: rect.width,
-        openUpward
-      });
-    };
-    updatePos();
-    window.addEventListener('scroll', updatePos, true);
-    window.addEventListener('resize', updatePos);
-    return () => {
-      window.removeEventListener('scroll', updatePos, true);
-      window.removeEventListener('resize', updatePos);
-    };
-  }, [isEmailDropdownVisible, emailSuggestions.length]);
 
   function applyClientToForm(client: ClientItem, notifyLabel?: string) {
     manualClientLockRef.current = true;
@@ -600,7 +590,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     setFieldErrors({});
     setSuggestedClientPrompt(null);
     openSidePanel('none');
-    setShowEmailSuggestions(false);
     setModalOpen(true);
   }
 
@@ -630,7 +619,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     setFieldErrors({});
     setSuggestedClientPrompt(null);
     openSidePanel('none');
-    setShowEmailSuggestions(false);
     setModalOpen(true);
   }
 
@@ -958,7 +946,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           timeoutMs: 45000,
           body: JSON.stringify({ ids: docIds })
         });
-        onNotify(`${res.sentCount} de ${res.total} cobranças enviadas no WhatsApp.`);
+        if (res?.queued) {
+          onNotify(
+            res.message ||
+              `${res.queuedCount} cobranças adicionadas à fila segura de envio (intervalo anti-spam ativo).`
+          );
+        } else {
+          onNotify(`${res.sentCount} de ${res.total} cobranças enviadas no WhatsApp.`);
+        }
       }
       await onRefresh();
     } catch (err: any) {
@@ -1161,6 +1156,37 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
       {/* CARDS MOBILE (< md) */}
       <div className="md:hidden space-y-3" data-testid="billing-mobile-list">
+        {/* Resumo Financeiro Mobile (mesmo padrão de Vendas) */}
+        <div
+          data-testid="billing-mobile-financial-summary"
+          className="nx-spotlight-card px-3 py-3 grid grid-cols-3 divide-x divide-[var(--nx-border)] text-center"
+        >
+          <div className="px-1.5 min-w-0">
+            <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
+              Em andamento
+            </div>
+            <div className="text-[13px] font-semibold text-sky-600 dark:text-sky-400 tabular-data truncate">
+              {formatMoneyStrict(financialSummary.inProgress)}
+            </div>
+          </div>
+          <div className="px-1.5 min-w-0">
+            <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
+              Finalizados
+            </div>
+            <div className="text-[13px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-data truncate">
+              {formatMoneyStrict(financialSummary.finalized)}
+            </div>
+          </div>
+          <div className="px-1.5 min-w-0">
+            <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
+              Total
+            </div>
+            <div className="text-[13px] font-bold text-[var(--nx-text)] tabular-data truncate">
+              {formatMoneyStrict(financialSummary.total)}
+            </div>
+          </div>
+        </div>
+
         {/* Chips de Status Rápido acima dos cards (Mobile) com degradê suave nas laterais */}
         <div className="relative -mx-1" data-testid="billing-mobile-status-strip">
           <div
@@ -1390,10 +1416,51 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               })}
             </div>
           </div>
-          <span className="text-[11px] font-medium text-[var(--nx-subtle)] tabular-data shrink-0">
-            {filteredAndSorted.length}{' '}
-            {filteredAndSorted.length === 1 ? 'cobrança' : 'cobranças'}
-          </span>
+          {/* Direita (na mesma linha): Resumo financeiro no mesmo modelo de Vendas */}
+          <div
+            data-testid="billing-financial-summary"
+            className="flex items-center gap-4 shrink-0"
+          >
+            <div className="text-right">
+              <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
+                Em andamento
+              </div>
+              <div
+                data-testid="billing-sum-in-progress"
+                className="text-[13px] font-semibold text-sky-600 dark:text-sky-400 tabular-data leading-tight"
+              >
+                {formatMoneyStrict(financialSummary.inProgress)}
+              </div>
+            </div>
+
+            <div className="w-px h-7 bg-[var(--nx-border)] shrink-0" aria-hidden="true" />
+
+            <div className="text-right">
+              <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
+                Finalizados
+              </div>
+              <div
+                data-testid="billing-sum-finalized"
+                className="text-[13px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-data leading-tight"
+              >
+                {formatMoneyStrict(financialSummary.finalized)}
+              </div>
+            </div>
+
+            <div className="w-px h-7 bg-[var(--nx-border)] shrink-0" aria-hidden="true" />
+
+            <div className="text-right">
+              <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
+                Total
+              </div>
+              <div
+                data-testid="billing-sum-total"
+                className="text-sm font-bold text-[var(--nx-text)] tabular-data leading-tight"
+              >
+                {formatMoneyStrict(financialSummary.total)}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -2330,38 +2397,22 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       </div>
                     </div>
 
-                    <div
-                      ref={emailFieldRef}
-                      className={`nx-field !mb-0 relative ${
-                        shaking && fieldErrors.customerEmail ? 'nx-shake' : ''
-                      }`}
-                    >
-                      <input
-                        type="email"
-                        placeholder=" "
-                        autoComplete="off"
-                        value={form.customerEmail}
-                        data-testid="billing-email-input"
-                        className={fieldErrors.customerEmail ? 'has-error' : undefined}
-                        aria-invalid={Boolean(fieldErrors.customerEmail) || undefined}
-                        onFocus={() => setShowEmailSuggestions(true)}
-                        onBlur={() => setTimeout(() => setShowEmailSuggestions(false), 120)}
-                        onChange={(e) => {
-                          setForm((p) => ({ ...p, customerEmail: e.target.value }));
-                          if (fieldErrors.customerEmail) {
-                            setFieldErrors((p) => ({ ...p, customerEmail: undefined }));
-                          }
-                          setShowEmailSuggestions(true);
-                        }}
-                      />
-                      <label>E-mail</label>
-                      {fieldErrors.customerEmail && (
-                        <p className="nx-field-error" data-testid="billing-error-customerEmail">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{fieldErrors.customerEmail}</span>
-                        </p>
-                      )}
-                    </div>
+                    <EmailAutocompleteField
+                      label="E-mail"
+                      value={form.customerEmail}
+                      onChange={(val) => {
+                        setForm((p) => ({ ...p, customerEmail: val }));
+                        if (fieldErrors.customerEmail) {
+                          setFieldErrors((p) => ({ ...p, customerEmail: undefined }));
+                        }
+                      }}
+                      error={fieldErrors.customerEmail}
+                      errorTestId="billing-error-customerEmail"
+                      shake={shaking}
+                      testId="billing-email-input"
+                      suggestionsTestId="billing-email-suggestions"
+                      className="!mb-0"
+                    />
                   </div>
 
                   {/* Valor + Vencimento + Status (Componentes Oficiais NEO 46px) */}
@@ -2523,6 +2574,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     isOpen={clientPanelOpen}
                     onClose={() => openSidePanel('none')}
                     clients={clients}
+                    whatsappContacts={whatsappContacts}
                     selectedClientId={form.clientId}
                     selectedClientName={form.customerName}
                     testIdPrefix="billing"
@@ -2538,41 +2590,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           document.body
         )}
 
-      {/* PORTAL: AUTO-PREENCHIMENTO DE E-MAIL NEO */}
-      {isEmailDropdownVisible &&
-        emailDropdownRect &&
-        createPortal(
-          <ul
-            data-testid="billing-email-suggestions"
-            className="nx-email-suggestions"
-            style={{
-              position: 'fixed',
-              top: emailDropdownRect.top,
-              left: emailDropdownRect.left,
-              width: emailDropdownRect.width,
-              right: 'auto',
-              zIndex: 10030,
-              transform: emailDropdownRect.openUpward ? 'translateY(-100%)' : undefined
-            }}
-          >
-            {emailSuggestions.map((sug) => (
-              <li key={sug}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setForm((p) => ({ ...p, customerEmail: sug }));
-                    setShowEmailSuggestions(false);
-                  }}
-                >
-                  <span className="font-semibold text-[var(--nx-text)]">{emailLocalPart.trim()}</span>
-                  <span className="text-[var(--nx-muted)]">{sug.slice(emailLocalPart.trim().length)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>,
-          document.body
-        )}
     </div>
   );
 };

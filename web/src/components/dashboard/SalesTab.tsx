@@ -34,6 +34,7 @@ import {
 import { ClientItem } from './ClientsTab';
 import { WhatsAppContactItem } from './WhatsAppContactsTab';
 import { SaleQuoteModal } from './sales/SaleQuoteModal';
+import { GenerateBillingModal } from './sales/GenerateBillingModal';
 import { SalesFormConfigModal } from './sales/SalesFormConfigModal';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
@@ -143,6 +144,20 @@ function formatDateBr(raw?: string | null): string {
   return s || '—';
 }
 
+function extractYearMonthKey(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (br) return `${br[3]}-${br[2]}`;
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return '';
+}
+
 function normalizeStr(v?: string | null): string {
   return String(v || '')
     .toLowerCase()
@@ -191,6 +206,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
   // Modais
   const [modalOpen, setModalOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState<SalesQuoteItem | null>(null);
+  const [billingModalQuote, setBillingModalQuote] = useState<SalesQuoteItem | null>(null);
   const [configModalOpen, setConfigModalOpen] = useState(false);
 
   // Popovers flutuantes
@@ -228,8 +244,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({
 
     return quotes.filter((item) => {
       if (monthFilter && monthFilter !== 'all') {
-        const dStr = String(item.quoteDate || item.createdAt || '').slice(0, 7);
-        if (dStr !== monthFilter) return false;
+        const refMonth = extractYearMonthKey(item.quoteDate) || extractYearMonthKey(item.createdAt);
+        if (refMonth !== monthFilter) return false;
       }
 
       if (q) {
@@ -430,29 +446,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
   }
 
   async function handleGenerateBilling(quote: SalesQuoteItem) {
-    if (quote.billingDocumentId) {
-      const ok = await confirm({
-        title: 'Cobrança já gerada',
-        subtitle: `O orçamento ${quote.code} já gerou uma cobrança anteriormente.`,
-        message: 'Deseja gerar uma nova cobrança mesmo assim?',
-        confirmLabel: 'Gerar nova cobrança',
-        variant: 'primary'
-      });
-      if (!ok) return;
-    }
-    setBusyId(quote.id);
-    try {
-      await apiFetch(`/api/tenants/${tenantSlug}/sales/${quote.id}/generate-billing`, {
-        method: 'POST'
-      });
-      await onRefresh();
-      if (onRefreshBillings) await onRefreshBillings();
-      onNotify(`Cobrança gerada a partir do orçamento ${quote.code}!`);
-    } catch (err: any) {
-      onNotify(err?.message || 'Erro ao gerar cobrança.');
-    } finally {
-      setBusyId(null);
-    }
+    setBillingModalQuote(quote);
   }
 
   async function handleDelete(quote: SalesQuoteItem) {
@@ -1231,6 +1225,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({
           await onRefresh();
         }}
         onNotify={onNotify}
+      />
+
+      <GenerateBillingModal
+        open={Boolean(billingModalQuote)}
+        quote={billingModalQuote}
+        tenantSlug={tenantSlug}
+        onClose={() => setBillingModalQuote(null)}
+        onNotify={onNotify}
+        onCreated={async (q) => {
+          await onRefresh();
+          if (onRefreshBillings) await onRefreshBillings();
+          onNotify(`Cobrança gerada a partir do orçamento ${q.code}!`);
+        }}
       />
 
       {/* MODAL PERSONALIZAÇÃO ADMIN DO ORÇAMENTO */}
