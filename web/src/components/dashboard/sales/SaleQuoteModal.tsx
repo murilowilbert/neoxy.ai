@@ -36,6 +36,7 @@ import { CnpjGhostPreview, CnpjLookupField, CnpjLookupResult } from '../../CnpjL
 import { useConfirmDialog } from '../../ConfirmDialogProvider';
 import { CustomDatePicker } from '../../CustomDatePicker';
 import { CustomSelect } from '../../CustomSelect';
+import { SmoothHeightContainer } from '../../SmoothHeightContainer';
 import { MultiSelectDropdown } from '../../MultiSelectDropdown';
 import {
   formatCurrencyFromNumberBrl,
@@ -2050,8 +2051,10 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
               })}
             </div>
 
-            {/* Conteúdo do chip ativo */}
-            <div className="overflow-y-auto nx-sheet-scroll flex-1 pr-1">{stepBody}</div>
+            {/* Conteúdo do chip ativo com transição suave de altura */}
+            <div className="overflow-y-auto nx-sheet-scroll flex-1 pr-1">
+              <SmoothHeightContainer>{stepBody}</SmoothHeightContainer>
+            </div>
 
             {/* Rodapé do Modal Desktop */}
             <div className="pt-4 mt-4 border-t border-[var(--nx-border)] flex items-center justify-between gap-3 shrink-0">

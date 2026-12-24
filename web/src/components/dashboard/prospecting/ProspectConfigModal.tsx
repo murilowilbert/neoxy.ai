@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { NumberField } from '../../NumberField';
+import { SmoothHeightContainer } from '../../SmoothHeightContainer';
 import { ProspectingConfig, ProspectOptOutItem } from './types';
 
 interface ProspectConfigModalProps {
@@ -160,8 +161,9 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
           })}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {section === 'ai' && (
+        <div className="flex-1 overflow-y-auto">
+          <SmoothHeightContainer innerClassName="p-5 space-y-4">
+            {section === 'ai' && (
             <>
               <div className="space-y-1.5">
                 <label className="text-[11px] font-semibold text-[var(--nx-text)]">
@@ -495,6 +497,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
               )}
             </div>
           )}
+          </SmoothHeightContainer>
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]">

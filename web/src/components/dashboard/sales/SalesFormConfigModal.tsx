@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Plus, Save, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { CustomSelect } from '../../CustomSelect';
+import { SmoothHeightContainer } from '../../SmoothHeightContainer';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
   normalizeSalesQuoteConfigClient,
@@ -227,7 +228,8 @@ export const SalesFormConfigModal: React.FC<SalesFormConfigModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto nx-sheet-scroll flex-1 space-y-3">
+        <div className="overflow-y-auto nx-sheet-scroll flex-1">
+          <SmoothHeightContainer innerClassName="p-5 space-y-3">
           {subTab === 'standard' ? (
             <>
               <div className="p-3.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] flex items-center justify-between gap-3">
@@ -449,6 +451,7 @@ export const SalesFormConfigModal: React.FC<SalesFormConfigModalProps> = ({
               )}
             </div>
           )}
+          </SmoothHeightContainer>
         </div>
 
         {/* Footer */}

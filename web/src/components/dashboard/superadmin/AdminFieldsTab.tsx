@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { CustomSelect } from '../../CustomSelect';
+import { SmoothHeightContainer } from '../../SmoothHeightContainer';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
   normalizeSalesQuoteConfigClient,
@@ -1312,7 +1313,7 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
               </div>
 
               {/* Corpo da Prévia */}
-              <div className="p-4 space-y-2.5 bg-[var(--nx-bg)]/45">
+              <SmoothHeightContainer innerClassName="p-4 space-y-2.5 bg-[var(--nx-bg)]/45">
                 {previewStep === 'attachments' ? (
                   config.fields.attachments?.enabled === false ? (
                     <div className="py-8 px-4 text-center text-xs text-[var(--nx-muted)] border border-dashed border-[var(--nx-border)] rounded-xl">
@@ -1339,7 +1340,7 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
                     {previewEntries.map((entry) => renderPreviewField(entry))}
                   </div>
                 )}
-              </div>
+              </SmoothHeightContainer>
             </div>
           </div>
         </div>
