@@ -155,16 +155,16 @@ export const DEFAULT_SALES_QUOTE_CONFIG: SalesQuoteConfig = {
   fields: {
     customerName: { enabled: true, required: true, label: 'Nome do cliente / empresa', order: 1, width: 'two_thirds' },
     quoteDate: { enabled: true, required: false, label: 'Data', order: 2, width: 'third' },
-    customerPhone: { enabled: true, required: false, label: 'Telefone WhatsApp', order: 3, width: 'full' },
-    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'full' },
-    email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'half' },
+    customerPhone: { enabled: true, required: false, label: 'Telefone WhatsApp', order: 3, width: 'third' },
+    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'third' },
+    email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'third' },
     address: { enabled: true, required: false, label: 'Endereço completo', order: 30, width: 'full' },
     servicesChecklist: { enabled: true, required: false, label: 'Serviços', order: 10, width: 'full' },
     linearMeters: { enabled: true, required: false, label: 'Total de metros lineares', order: 20, width: 'half' },
     cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos', order: 30, width: 'half' },
     equipment: { enabled: true, required: false, label: 'Equipamentos utilizados', order: 40, width: 'full' },
     notes: { enabled: true, required: false, label: 'Observações', order: 50, width: 'full' },
-    totalAmount: { enabled: true, required: true, label: 'Valor Total (R$)', order: 1, width: 'full' },
+    totalAmount: { enabled: true, required: true, label: 'Valor Total (R$)', order: 1, width: 'half' },
     professional: { enabled: true, required: false, label: 'Profissional', order: 10, width: 'half' },
     paymentMethod: {
       enabled: true,
@@ -212,11 +212,73 @@ export const STANDARD_FIELD_STEP_MAP: Record<StandardSalesFieldKey, SalesWizardS
   attachments: 'attachments'
 };
 
+export function widthToSpanNumber(width?: SalesFieldWidth): number {
+  if (width === 'third') return 4;
+  if (width === 'half') return 6;
+  if (width === 'two_thirds') return 8;
+  return 12;
+}
+
+const COL_SPAN_CLASS_MAP: Record<number, string> = {
+  4: 'sm:col-span-4',
+  5: 'sm:col-span-5',
+  6: 'sm:col-span-6',
+  7: 'sm:col-span-7',
+  8: 'sm:col-span-8',
+  12: 'sm:col-span-12'
+};
+
+export function spanNumberToColClass(span: number): string {
+  return COL_SPAN_CLASS_MAP[span] || 'sm:col-span-12';
+}
+
 export function widthToColSpanClass(width?: SalesFieldWidth): string {
-  if (width === 'third') return 'sm:col-span-4';
-  if (width === 'half') return 'sm:col-span-6';
-  if (width === 'two_thirds') return 'sm:col-span-8';
-  return 'sm:col-span-12';
+  return spanNumberToColClass(widthToSpanNumber(width));
+}
+
+/**
+ * Balanceia automaticamente linhas incompletas na grade de 12 colunas para eliminar
+ * espaços vazios à direita (ex: 1 item de 6 cols vira 12; 4+4 vira 6+6; 6+4 vira 7+5).
+ */
+export function computeBalancedColClasses<T extends { width?: SalesFieldWidth }>(items: T[]): string[] {
+  const spans = items.map((it) => widthToSpanNumber(it.width));
+  const result = [...spans];
+  let idx = 0;
+
+  while (idx < spans.length) {
+    const rowIndices: number[] = [];
+    let sum = 0;
+    while (idx < spans.length && sum + spans[idx] <= 12) {
+      rowIndices.push(idx);
+      sum += spans[idx];
+      idx += 1;
+    }
+    if (rowIndices.length === 0) {
+      rowIndices.push(idx);
+      sum = spans[idx];
+      idx += 1;
+    }
+    if (sum < 12) {
+      if (rowIndices.length === 1) {
+        result[rowIndices[0]] = 12;
+      } else if (rowIndices.length === 2) {
+        const s0 = spans[rowIndices[0]];
+        const s1 = spans[rowIndices[1]];
+        if (s0 === s1) {
+          result[rowIndices[0]] = 6;
+          result[rowIndices[1]] = 6;
+        } else if (s0 > s1) {
+          result[rowIndices[0]] = 7;
+          result[rowIndices[1]] = 5;
+        } else {
+          result[rowIndices[0]] = 5;
+          result[rowIndices[1]] = 7;
+        }
+      }
+    }
+  }
+
+  return result.map(spanNumberToColClass);
 }
 
 export const CANONICAL_PAYMENT_KEY_TO_LABEL: Record<string, string> = {

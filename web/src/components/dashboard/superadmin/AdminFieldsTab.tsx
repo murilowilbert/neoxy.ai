@@ -34,6 +34,7 @@ import {
   SalesWizardStepKey,
   STANDARD_FIELD_STEP_MAP,
   StandardSalesFieldKey,
+  computeBalancedColClasses,
   widthToColSpanClass
 } from '../sales/types';
 
@@ -441,12 +442,28 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
   }
 
   const previewEntries = useMemo(
-    () => getStepItems(previewStep).filter((entry) => entry.enabled),
+    () =>
+      getStepItems(previewStep).filter((entry) => {
+        if (!entry.enabled) return false;
+        if (
+          entry.kind === 'standard' &&
+          entry.id === 'pixQrCode' &&
+          config.fields.paymentMethod?.enabled !== false
+        ) {
+          return false;
+        }
+        return true;
+      }),
     [config, previewStep]
   );
 
-  function renderPreviewField(entry: UnifiedFieldEntry) {
-    const colClass = widthToColSpanClass(entry.width);
+  const previewColClasses = useMemo(
+    () => computeBalancedColClasses(previewEntries),
+    [previewEntries]
+  );
+
+  function renderPreviewField(entry: UnifiedFieldEntry, colClassOverride?: string) {
+    const colClass = colClassOverride || widthToColSpanClass(entry.width);
     const reqMark = entry.required ? ' *' : '';
     const aiBadge = entry.aiQuestion.trim() ? (
       <span
@@ -1337,7 +1354,9 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                    {previewEntries.map((entry) => renderPreviewField(entry))}
+                    {previewEntries.map((entry, idx) =>
+                      renderPreviewField(entry, previewColClasses[idx])
+                    )}
                   </div>
                 )}
               </SmoothHeightContainer>

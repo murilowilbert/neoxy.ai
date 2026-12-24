@@ -79,6 +79,7 @@ import {
   SalesSelectedEquipment,
   SalesSelectedService,
   StandardSalesFieldKey,
+  computeBalancedColClasses,
   widthToColSpanClass
 } from './types';
 
@@ -770,10 +771,12 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
 
   const isPixSelected = resolveCanonicalPaymentKey(paymentMethod) === 'PIX';
 
-  function renderCustomFieldControl(cf: SalesCustomField) {
-    const colClass = widthToColSpanClass(
-      cf.width || (cf.type === 'textarea' || cf.type === 'checkbox' ? 'full' : 'half')
-    );
+  function renderCustomFieldControl(cf: SalesCustomField, colClassOverride?: string) {
+    const colClass =
+      colClassOverride ||
+      widthToColSpanClass(
+        cf.width || (cf.type === 'textarea' || cf.type === 'checkbox' ? 'full' : 'half')
+      );
     const val = customFieldsData[cf.id];
 
     if (cf.type === 'checkbox') {
@@ -870,7 +873,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       id: string;
       order: number;
       seq: number;
-      render: () => React.ReactNode;
+      width: SalesFieldWidth;
+      render: (colClass: string) => React.ReactNode;
     };
     const items: OrderedItem[] = [];
     let seq = 0;
@@ -884,8 +888,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       if (!isEnabled(key)) return;
       const f = fieldsCfg[key];
       const order = typeof f?.order === 'number' ? f.order : fallbackOrder;
-      const colClass = widthToColSpanClass(f?.width || fallbackWidth);
-      items.push({ id: `std-${key}`, order, seq: seq++, render: () => renderer(colClass) });
+      const width = f?.width || fallbackWidth;
+      items.push({ id: `std-${key}`, order, seq: seq++, width, render: renderer });
     };
 
     if (tabKey === 'client') {
@@ -1354,17 +1358,25 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     );
     enabledCustom.forEach((cf, idx) => {
       const order = typeof cf.order === 'number' ? cf.order : (idx + 1) * 10 + 100;
+      const width: SalesFieldWidth =
+        cf.width || (cf.type === 'textarea' || cf.type === 'checkbox' ? 'full' : 'half');
       items.push({
         id: `cf-${cf.id}`,
         order,
         seq: seq++,
-        render: () => renderCustomFieldControl(cf)
+        width,
+        render: (colClass) => renderCustomFieldControl(cf, colClass)
       });
     });
 
     items.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.seq - b.seq));
     if (items.length === 0) return null;
-    return <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">{items.map((it) => it.render())}</div>;
+    const balancedClasses = computeBalancedColClasses(items);
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        {items.map((it, idx) => it.render(balancedClasses[idx]))}
+      </div>
+    );
   }
 
   const stepBody = (
