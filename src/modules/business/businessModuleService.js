@@ -863,6 +863,52 @@ async function createOrUpdateClient(tenantId, data) {
     return updated;
   }
 
+  // Deduplicação automática dentro do tenant por telefone normalizado ou CPF/CNPJ
+  const docDigits = String(payload.document || '').replace(/\D/g, '');
+  const phoneKeys = new Set([
+    ...phoneMatchKeys(payload.phone),
+    ...phoneMatchKeys(payload.linkedContactPhone)
+  ]);
+  if (docDigits.length >= 11 || phoneKeys.size > 0) {
+    const existingCandidates = await prisma.client.findMany({ where: { tenantId } });
+    const matched = existingCandidates.find((cl) => {
+      if (docDigits.length >= 11 && String(cl.document || '').replace(/\D/g, '') === docDigits) {
+        return true;
+      }
+      if (phoneKeys.size > 0) {
+        for (const k of [...phoneMatchKeys(cl.phone), ...phoneMatchKeys(cl.linkedContactPhone)]) {
+          if (phoneKeys.has(k)) return true;
+        }
+      }
+      return false;
+    });
+    if (matched) {
+      const mergedData = {
+        document: matched.document || payload.document,
+        legalName: matched.legalName || payload.legalName,
+        tradeName: matched.tradeName || payload.tradeName,
+        representativeName: matched.representativeName || payload.representativeName,
+        address: payload.address || matched.address,
+        phone: matched.phone || payload.phone,
+        email: payload.email || matched.email,
+        avatarUrl: payload.avatarUrl || matched.avatarUrl,
+        whatsappLinked: Boolean(matched.whatsappLinked || payload.whatsappLinked),
+        linkedContactPhone: matched.linkedContactPhone || payload.linkedContactPhone,
+        notes: payload.notes
+          ? matched.notes && !matched.notes.includes(payload.notes)
+            ? `${matched.notes}\n${payload.notes}`
+            : payload.notes
+          : matched.notes
+      };
+      const updated = await prisma.client.update({
+        where: { id: matched.id },
+        data: mergedData
+      });
+      realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'client' });
+      return { ...updated, deduplicated: true };
+    }
+  }
+
   const created = await prisma.client.create({
     data: {
       tenantId,

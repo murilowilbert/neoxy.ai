@@ -12,6 +12,7 @@ const antiBanService = require('../whatsapp/antiBanService');
 const outboundQueueService = require('../whatsapp/outboundQueueService');
 const holidaysService = require('./holidaysService');
 const realtimeBus = require('../realtime/realtimeBus');
+const auditService = require('../audit/auditService');
 const emailService = require('../notifications/emailService');
 const {
   isValidEmail,
@@ -901,9 +902,23 @@ async function updateTenantAgendaFeatures(slug, payload = {}) {
     metaUpdates.enabledModules = [...currentModules, 'appointments'];
   }
 
+  // Mantém aiToolPolicies sincronizado quando clientSelfBooking é alterado via rota/preset legado de agenda
+  const toolGovernanceService = require('../ai/toolGovernanceService');
+  const currentPolicies = toolGovernanceService.resolveStoredToolPolicies(tenant);
+  const nextPolicies =
+    nextFeatures.clientSelfBooking !== current.clientSelfBooking
+      ? {
+          ...currentPolicies,
+          manage_appointments: nextFeatures.clientSelfBooking ? 'DIRECT' : 'OFF',
+          query_availability: nextFeatures.clientSelfBooking ? 'ON' : 'OFF',
+          send_appointment_confirmation: nextFeatures.clientSelfBooking ? 'DIRECT' : 'OFF',
+          human_handoff: 'ON'
+        }
+      : currentPolicies;
+
   const updated = await tenantService.updateTenantSettings(
     slug,
-    { agendaFeatures: nextFeatures },
+    { agendaFeatures: nextFeatures, aiToolPolicies: nextPolicies },
     metaUpdates
   );
 
@@ -933,6 +948,637 @@ async function updateTenantAgendaPreferences(slug, { almostFullThresholdPct } = 
     tenant: updated,
     agendaFeatures: getAgendaFeatures(updated)
   };
+}
+
+function createHttpError(statusCode, message, code = null) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  return err;
+}
+
+function isValidIanaTimeZone(tz) {
+  if (typeof tz !== 'string') return false;
+  const trimmed = tz.trim();
+  if (!trimmed || trimmed.length > 80) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isValidCalendarDateIso(dateStr) {
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+function buildDefaultWeeklySchedule() {
+  return {
+    '0': [],
+    '1': [{ start: '08:00', end: '18:00' }],
+    '2': [{ start: '08:00', end: '18:00' }],
+    '3': [{ start: '08:00', end: '18:00' }],
+    '4': [{ start: '08:00', end: '18:00' }],
+    '5': [{ start: '08:00', end: '18:00' }],
+    '6': [{ start: '08:00', end: '18:00' }]
+  };
+}
+
+function normalizeAdminBusinessHours(rawBh = {}) {
+  const bh = rawBh && typeof rawBh === 'object' && !Array.isArray(rawBh) ? rawBh : {};
+  const timezone = isValidIanaTimeZone(bh.timezone) ? bh.timezone.trim() : 'America/Sao_Paulo';
+  const autoNationalHolidays = bh.autoNationalHolidays !== false;
+
+  const dayKeyMap = [
+    ['0', 'domingo'],
+    ['1', 'segunda'],
+    ['2', 'terca'],
+    ['3', 'quarta'],
+    ['4', 'quinta'],
+    ['5', 'sexta'],
+    ['6', 'sabado']
+  ];
+
+  const rawSchedule = bh.schedule && typeof bh.schedule === 'object' && !Array.isArray(bh.schedule)
+    ? bh.schedule
+    : null;
+  const defaults = buildDefaultWeeklySchedule();
+  const schedule = {};
+
+  if (!rawSchedule || Object.keys(rawSchedule).length === 0) {
+    Object.assign(schedule, defaults);
+  } else {
+    for (const [numKey, legacyKey] of dayKeyMap) {
+      let rawIntervals = null;
+      if (Array.isArray(rawSchedule[numKey])) {
+        rawIntervals = rawSchedule[numKey];
+      } else if (rawSchedule[legacyKey] && typeof rawSchedule[legacyKey] === 'object') {
+        const legacyDay = rawSchedule[legacyKey];
+        if (legacyDay.closed) {
+          rawIntervals = [];
+        } else if (Array.isArray(legacyDay.periods)) {
+          rawIntervals = legacyDay.periods;
+        } else if (legacyDay.open && legacyDay.close) {
+          rawIntervals = [{ start: legacyDay.open, end: legacyDay.close }];
+        } else {
+          rawIntervals = [];
+        }
+      } else {
+        rawIntervals = defaults[numKey];
+      }
+
+      schedule[numKey] = rawIntervals
+        .map((r) => {
+          const sMin = parseTimeToMinutes(r?.start ?? r?.open);
+          const eMin = parseTimeToMinutes(r?.end ?? r?.close);
+          if (sMin === null || eMin === null || eMin <= sMin) return null;
+          return { start: minutesToTime(sMin), end: minutesToTime(eMin), _s: sMin };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a._s - b._s)
+        .map(({ start, end }) => ({ start, end }));
+    }
+  }
+
+  const rawExceptions = Array.isArray(bh.exceptions) ? bh.exceptions : [];
+  const exceptions = rawExceptions
+    .filter((ex) => ex && typeof ex === 'object' && isValidCalendarDateIso(ex.date))
+    .map((ex) => {
+      const exTypeRaw = String(ex.type || '').trim().toLowerCase();
+      const type = exTypeRaw === 'horario_especial' ? 'horario_especial' : 'closed';
+      const reason = String(ex.reason || '').trim();
+      const returnDate = ex.returnDate ? String(ex.returnDate).trim() : '';
+      if (type === 'horario_especial') {
+        const openMin = parseTimeToMinutes(ex.specialHours?.open ?? ex.open);
+        const closeMin = parseTimeToMinutes(ex.specialHours?.close ?? ex.close);
+        if (openMin === null || closeMin === null || closeMin <= openMin) return null;
+        return {
+          date: String(ex.date).trim(),
+          type,
+          reason: reason || 'Horário especial',
+          ...(returnDate ? { returnDate } : {}),
+          specialHours: { open: minutesToTime(openMin), close: minutesToTime(closeMin) }
+        };
+      }
+      return {
+        date: String(ex.date).trim(),
+        type: 'closed',
+        reason: reason || 'Fechado',
+        ...(returnDate ? { returnDate } : {})
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    timezone,
+    schedule,
+    exceptions,
+    autoNationalHolidays
+  };
+}
+
+function getTenantParsedSettingsSafe(tenant) {
+  if (tenant?.parsedSettings && typeof tenant.parsedSettings === 'object') {
+    return tenant.parsedSettings;
+  }
+  if (typeof tenant?.settings === 'string') {
+    try {
+      return JSON.parse(tenant.settings || '{}');
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+async function getAdminAgendaState(tenant) {
+  if (!tenant?.id) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+  const [services, professionals] = await Promise.all([
+    prisma.serviceItem.findMany({
+      where: { tenantId: tenant.id },
+      orderBy: { name: 'asc' }
+    }),
+    prisma.professional.findMany({
+      where: { tenantId: tenant.id },
+      orderBy: { name: 'asc' }
+    })
+  ]);
+  const settings = getTenantParsedSettingsSafe(tenant);
+  return {
+    businessHours: normalizeAdminBusinessHours(settings.businessHours),
+    agendaFeatures: getAgendaFeatures(tenant),
+    services,
+    professionals
+  };
+}
+
+async function updateAdminAgendaHours(slug, payload = {}, actor = null) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw createHttpError(400, 'Payload de horários inválido.');
+  }
+
+  const tenant = await tenantService.getTenantBySlug(slug);
+  if (!tenant) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+
+  const rawBeforeBh =
+    tenant.parsedSettings?.businessHours &&
+    typeof tenant.parsedSettings.businessHours === 'object' &&
+    !Array.isArray(tenant.parsedSettings.businessHours)
+      ? tenant.parsedSettings.businessHours
+      : {};
+  const currentNormalized = normalizeAdminBusinessHours(rawBeforeBh);
+
+  let nextTimezone = currentNormalized.timezone;
+  if (payload.timezone !== undefined) {
+    if (!isValidIanaTimeZone(payload.timezone)) {
+      throw createHttpError(400, 'Fuso horário IANA inválido.');
+    }
+    nextTimezone = payload.timezone.trim();
+  }
+
+  let nextAutoNationalHolidays = currentNormalized.autoNationalHolidays;
+  if (payload.autoNationalHolidays !== undefined) {
+    if (typeof payload.autoNationalHolidays !== 'boolean') {
+      throw createHttpError(400, 'O campo autoNationalHolidays deve ser booleano.');
+    }
+    nextAutoNationalHolidays = payload.autoNationalHolidays;
+  }
+
+  let nextSchedule = currentNormalized.schedule;
+  if (payload.schedule !== undefined) {
+    if (!payload.schedule || typeof payload.schedule !== 'object' || Array.isArray(payload.schedule)) {
+      throw createHttpError(400, 'O cronograma semanal (schedule) deve ser um objeto.');
+    }
+    const validDayKeys = new Set(['0', '1', '2', '3', '4', '5', '6']);
+    for (const k of Object.keys(payload.schedule)) {
+      if (!validDayKeys.has(String(k))) {
+        throw createHttpError(400, `Dia da semana inválido no cronograma: "${k}". Use chaves de "0" a "6".`);
+      }
+    }
+    nextSchedule = { ...currentNormalized.schedule };
+    for (const dayKey of ['0', '1', '2', '3', '4', '5', '6']) {
+      if (!Object.prototype.hasOwnProperty.call(payload.schedule, dayKey)) continue;
+      const rawDayIntervals = payload.schedule[dayKey];
+      if (!Array.isArray(rawDayIntervals)) {
+        throw createHttpError(400, `Os intervalos do dia "${dayKey}" devem ser uma lista.`);
+      }
+      if (rawDayIntervals.length > 6) {
+        throw createHttpError(400, `Máximo de 6 intervalos por dia excedido no dia "${dayKey}".`);
+      }
+      const validatedIntervals = [];
+      for (const item of rawDayIntervals) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          throw createHttpError(400, `Intervalo inválido no dia "${dayKey}".`);
+        }
+        const startMin = parseTimeToMinutes(item.start);
+        const endMin = parseTimeToMinutes(item.end);
+        if (startMin === null || endMin === null || endMin <= startMin) {
+          throw createHttpError(
+            400,
+            `Horário inválido no dia "${dayKey}": informe início e fim válidos (HH:mm) com fim posterior ao início.`
+          );
+        }
+        validatedIntervals.push({
+          start: minutesToTime(startMin),
+          end: minutesToTime(endMin),
+          _s: startMin
+        });
+      }
+      validatedIntervals.sort((a, b) => a._s - b._s);
+      nextSchedule[dayKey] = validatedIntervals.map(({ start, end }) => ({ start, end }));
+    }
+  }
+
+  let nextExceptions = currentNormalized.exceptions;
+  if (payload.exceptions !== undefined) {
+    if (!Array.isArray(payload.exceptions)) {
+      throw createHttpError(400, 'O campo exceptions deve ser uma lista.');
+    }
+    const validatedExceptions = [];
+    for (const ex of payload.exceptions) {
+      if (!ex || typeof ex !== 'object' || Array.isArray(ex)) {
+        throw createHttpError(400, 'Exceção de calendário inválida.');
+      }
+      const dateStr = String(ex.date || '').trim();
+      if (!isValidCalendarDateIso(dateStr)) {
+        throw createHttpError(400, `Data de exceção inválida: "${dateStr}". Use YYYY-MM-DD com uma data real.`);
+      }
+      const exType = String(ex.type || '').trim();
+      if (exType !== 'closed' && exType !== 'horario_especial') {
+        throw createHttpError(400, 'Tipo de exceção inválido. Use "closed" ou "horario_especial".');
+      }
+      const reason = String(ex.reason || '').trim().slice(0, 200);
+      if (!reason) {
+        throw createHttpError(400, `Informe o motivo da exceção para a data ${dateStr}.`);
+      }
+      const returnDate = ex.returnDate !== undefined && ex.returnDate !== null
+        ? String(ex.returnDate).trim().slice(0, 40)
+        : '';
+      if (returnDate && /^\d{4}-\d{2}-\d{2}$/.test(returnDate) && !isValidCalendarDateIso(returnDate)) {
+        throw createHttpError(400, `Data de retorno inválida para ${dateStr}: "${returnDate}".`);
+      }
+
+      if (exType === 'horario_especial') {
+        if (!ex.specialHours || typeof ex.specialHours !== 'object' || Array.isArray(ex.specialHours)) {
+          throw createHttpError(400, `Informe specialHours { open, close } para o horário especial de ${dateStr}.`);
+        }
+        const openMin = parseTimeToMinutes(ex.specialHours.open);
+        const closeMin = parseTimeToMinutes(ex.specialHours.close);
+        if (openMin === null || closeMin === null || closeMin <= openMin) {
+          throw createHttpError(
+            400,
+            `Horário especial inválido em ${dateStr}: fechamento deve ser posterior à abertura.`
+          );
+        }
+        validatedExceptions.push({
+          date: dateStr,
+          type: 'horario_especial',
+          reason,
+          ...(returnDate ? { returnDate } : {}),
+          specialHours: {
+            open: minutesToTime(openMin),
+            close: minutesToTime(closeMin)
+          }
+        });
+      } else {
+        validatedExceptions.push({
+          date: dateStr,
+          type: 'closed',
+          reason,
+          ...(returnDate ? { returnDate } : {})
+        });
+      }
+    }
+    nextExceptions = validatedExceptions;
+  }
+
+  const nextBusinessHours = {
+    ...rawBeforeBh,
+    timezone: nextTimezone,
+    schedule: nextSchedule,
+    exceptions: nextExceptions,
+    autoNationalHolidays: nextAutoNationalHolidays
+  };
+
+  const updated = await tenantService.updateTenantSettings(slug, {
+    businessHours: nextBusinessHours
+  });
+
+  await auditService.recordAuditLog({
+    tenantId: updated.id,
+    actorType: actor?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : actor ? 'USER' : 'SYSTEM',
+    actorId: actor?.id || null,
+    actorEmail: actor?.email || null,
+    action: 'ADMIN_UPDATE_AGENDA_HOURS',
+    entityType: 'TenantSettings',
+    entityId: updated.id,
+    before: currentNormalized,
+    after: normalizeAdminBusinessHours(updated.parsedSettings?.businessHours),
+    metadata: { tenantSlug: updated.slug }
+  });
+
+  realtimeBus.emitTenantEvent(updated.id, 'appointments_updated', { reason: 'admin_hours' });
+  realtimeBus.emitTenantEvent(updated.id, 'data_updated', { entity: 'business_hours' });
+
+  return {
+    tenant: updated,
+    businessHours: normalizeAdminBusinessHours(updated.parsedSettings?.businessHours)
+  };
+}
+
+async function updateAdminAgendaThreshold(slug, thresholdPct, actor = null) {
+  if (
+    thresholdPct === undefined ||
+    thresholdPct === null ||
+    typeof thresholdPct === 'boolean' ||
+    Array.isArray(thresholdPct) ||
+    String(thresholdPct).trim() === ''
+  ) {
+    throw createHttpError(400, 'O limite para "Quase cheio" deve ser um número entre 50% e 99%.');
+  }
+  const n = Number(thresholdPct);
+  if (!Number.isFinite(n) || n < 50 || n > 99) {
+    throw createHttpError(400, 'O limite para "Quase cheio" deve ficar entre 50% e 99%.');
+  }
+
+  const tenant = await tenantService.getTenantBySlug(slug);
+  if (!tenant) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+
+  const rawFeatures =
+    tenant.parsedSettings?.agendaFeatures &&
+    typeof tenant.parsedSettings.agendaFeatures === 'object' &&
+    !Array.isArray(tenant.parsedSettings.agendaFeatures)
+      ? tenant.parsedSettings.agendaFeatures
+      : {};
+  const beforeThreshold = getAgendaFeatures(tenant).almostFullThresholdPct;
+  const nextThreshold = Math.round(n);
+  const nextFeatures = {
+    ...getAgendaFeatures(tenant),
+    ...rawFeatures,
+    almostFullThresholdPct: nextThreshold
+  };
+
+  const updated = await tenantService.updateTenantSettings(slug, {
+    agendaFeatures: nextFeatures
+  });
+
+  await auditService.recordAuditLog({
+    tenantId: updated.id,
+    actorType: actor?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : actor ? 'USER' : 'SYSTEM',
+    actorId: actor?.id || null,
+    actorEmail: actor?.email || null,
+    action: 'ADMIN_UPDATE_AGENDA_THRESHOLD',
+    entityType: 'TenantSettings',
+    entityId: updated.id,
+    before: { almostFullThresholdPct: beforeThreshold },
+    after: { almostFullThresholdPct: nextThreshold },
+    metadata: { tenantSlug: updated.slug }
+  });
+
+  realtimeBus.emitTenantEvent(updated.id, 'appointments_updated', { reason: 'admin_threshold' });
+  realtimeBus.emitTenantEvent(updated.id, 'data_updated', { entity: 'agenda_threshold' });
+
+  return {
+    tenant: updated,
+    agendaFeatures: getAgendaFeatures(updated)
+  };
+}
+
+async function updateAdminServiceDuration(tenant, serviceId, { durationMinutes, active } = {}, actor = null) {
+  if (!tenant?.id) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+  const existing = await prisma.serviceItem.findFirst({
+    where: { id: String(serviceId || ''), tenantId: tenant.id }
+  });
+  if (!existing) {
+    throw createHttpError(404, 'Serviço não encontrado neste estabelecimento.');
+  }
+
+  if (
+    durationMinutes === undefined ||
+    durationMinutes === null ||
+    typeof durationMinutes === 'boolean' ||
+    Array.isArray(durationMinutes) ||
+    String(durationMinutes).trim() === ''
+  ) {
+    throw createHttpError(400, 'A duração padrão do serviço deve ser um inteiro entre 15 e 480 minutos.');
+  }
+  const dur = Number(durationMinutes);
+  if (!Number.isInteger(dur) || dur < 15 || dur > 480) {
+    throw createHttpError(400, 'A duração padrão do serviço deve ser um inteiro entre 15 e 480 minutos.');
+  }
+
+  if (active !== undefined && typeof active !== 'boolean') {
+    throw createHttpError(400, 'O campo active do serviço deve ser booleano.');
+  }
+
+  const updateData = {
+    durationMinutes: dur,
+    ...(typeof active === 'boolean' ? { active } : {})
+  };
+
+  const updated = await prisma.serviceItem.update({
+    where: { id: existing.id },
+    data: updateData
+  });
+
+  await auditService.recordAuditLog({
+    tenantId: tenant.id,
+    actorType: actor?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : actor ? 'USER' : 'SYSTEM',
+    actorId: actor?.id || null,
+    actorEmail: actor?.email || null,
+    action: 'ADMIN_UPDATE_SERVICE_DURATION',
+    entityType: 'ServiceItem',
+    entityId: existing.id,
+    before: {
+      id: existing.id,
+      name: existing.name,
+      durationMinutes: existing.durationMinutes,
+      active: existing.active
+    },
+    after: {
+      id: updated.id,
+      name: updated.name,
+      durationMinutes: updated.durationMinutes,
+      active: updated.active
+    },
+    metadata: { tenantSlug: tenant.slug || null }
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'service', serviceId: updated.id });
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { reason: 'admin_service_duration', serviceId: updated.id });
+
+  return updated;
+}
+
+async function upsertAdminProfessional(tenant, data = {}, actor = null) {
+  if (!tenant?.id) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw createHttpError(400, 'Dados do profissional inválidos.');
+  }
+
+  const idStr = data.id ? String(data.id).trim() : '';
+  let existing = null;
+  if (idStr) {
+    existing = await prisma.professional.findFirst({
+      where: { id: idStr, tenantId: tenant.id }
+    });
+    if (!existing) {
+      throw createHttpError(404, 'Profissional não encontrado neste estabelecimento.');
+    }
+  }
+
+  const name = String(data.name || '').trim();
+  if (name.length < 2 || name.length > 100) {
+    throw createHttpError(400, 'O nome do profissional deve ter entre 2 e 100 caracteres.');
+  }
+
+  let commissionPct = existing ? Number(existing.commissionPct ?? 30) : 30;
+  if (data.commissionPct !== undefined && data.commissionPct !== null && String(data.commissionPct).trim() !== '') {
+    if (typeof data.commissionPct === 'boolean' || Array.isArray(data.commissionPct)) {
+      throw createHttpError(400, 'A comissão deve ser um número entre 0 e 100.');
+    }
+    const pct = Number(data.commissionPct);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      throw createHttpError(400, 'A comissão deve ser um número entre 0 e 100.');
+    }
+    commissionPct = Math.round(pct * 100) / 100;
+  }
+
+  if (data.active !== undefined && typeof data.active !== 'boolean') {
+    throw createHttpError(400, 'O campo active do profissional deve ser booleano.');
+  }
+
+  const role = data.role !== undefined
+    ? String(data.role || '').trim().slice(0, 80) || 'Especialista'
+    : existing?.role || 'Especialista';
+  const specialty = data.specialty !== undefined
+    ? String(data.specialty || '').trim().slice(0, 120) || null
+    : existing?.specialty ?? null;
+  const phone = data.phone !== undefined
+    ? String(data.phone || '').trim().slice(0, 32) || null
+    : existing?.phone ?? null;
+  const active = typeof data.active === 'boolean' ? data.active : existing ? existing.active : true;
+
+  const payload = {
+    name,
+    role,
+    specialty,
+    phone,
+    commissionPct,
+    active
+  };
+
+  const saved = existing
+    ? await prisma.professional.update({
+        where: { id: existing.id },
+        data: payload
+      })
+    : await prisma.professional.create({
+        data: {
+          tenantId: tenant.id,
+          ...payload
+        }
+      });
+
+  await auditService.recordAuditLog({
+    tenantId: tenant.id,
+    actorType: actor?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : actor ? 'USER' : 'SYSTEM',
+    actorId: actor?.id || null,
+    actorEmail: actor?.email || null,
+    action: 'ADMIN_UPSERT_PROFESSIONAL',
+    entityType: 'Professional',
+    entityId: saved.id,
+    before: existing
+      ? {
+          id: existing.id,
+          name: existing.name,
+          role: existing.role,
+          specialty: existing.specialty,
+          phone: existing.phone,
+          commissionPct: existing.commissionPct,
+          active: existing.active
+        }
+      : null,
+    after: {
+      id: saved.id,
+      name: saved.name,
+      role: saved.role,
+      specialty: saved.specialty,
+      phone: saved.phone,
+      commissionPct: saved.commissionPct,
+      active: saved.active
+    },
+    metadata: { tenantSlug: tenant.slug || null }
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'professional', professionalId: saved.id });
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { reason: 'admin_professional', professionalId: saved.id });
+
+  return saved;
+}
+
+async function deleteAdminProfessional(tenant, professionalId, actor = null) {
+  if (!tenant?.id) {
+    throw createHttpError(404, 'Estabelecimento não encontrado.');
+  }
+  const existing = await prisma.professional.findFirst({
+    where: { id: String(professionalId || ''), tenantId: tenant.id }
+  });
+  if (!existing) {
+    throw createHttpError(404, 'Profissional não encontrado neste estabelecimento.');
+  }
+
+  await prisma.professional.deleteMany({
+    where: { id: existing.id, tenantId: tenant.id }
+  });
+
+  await auditService.recordAuditLog({
+    tenantId: tenant.id,
+    actorType: actor?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : actor ? 'USER' : 'SYSTEM',
+    actorId: actor?.id || null,
+    actorEmail: actor?.email || null,
+    action: 'ADMIN_DELETE_PROFESSIONAL',
+    entityType: 'Professional',
+    entityId: existing.id,
+    before: {
+      id: existing.id,
+      name: existing.name,
+      role: existing.role,
+      specialty: existing.specialty,
+      phone: existing.phone,
+      commissionPct: existing.commissionPct,
+      active: existing.active
+    },
+    after: null,
+    metadata: { tenantSlug: tenant.slug || null }
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'professional', professionalId: existing.id });
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { reason: 'admin_professional_deleted', professionalId: existing.id });
+
+  return { deleted: true, id: existing.id };
 }
 
 /**
@@ -1919,6 +2565,12 @@ async function validateAppointmentSlot(
 async function buildAvailabilityPromptContext(tenant) {
   const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
   if (!mods.includes('appointments')) return '';
+
+  const toolGovernanceService = require('../ai/toolGovernanceService');
+  const { effective } = toolGovernanceService.resolveEffectiveToolPolicies(tenant);
+  if (effective.query_availability === 'OFF' && effective.manage_appointments === 'OFF') {
+    return '';
+  }
 
   const features = getAgendaFeatures(tenant);
   const tz = getTenantTimeZone(tenant);
@@ -4163,21 +4815,48 @@ async function buildCustomerAppointmentsContext(tenant, customerPhone) {
   });
 
   const features = getAgendaFeatures(tenant);
+  const toolGovernanceService = require('../ai/toolGovernanceService');
+  const { effective } = toolGovernanceService.resolveEffectiveToolPolicies(tenant);
+  const allowManageAppt = effective.manage_appointments !== 'OFF';
+  const allowConfirmAppt = effective.send_appointment_confirmation !== 'OFF';
+
+  const actionLines = [];
+  if (allowManageAppt) {
+    actionLines.push(
+      '1. CANCELAR / DESMARCAR: Se o cliente pedir para cancelar ou desmarcar qualquer compromisso acima (mesmo que ele tenha acabado de confirmar antes, ou mesmo que você não tenha perguntado), confirme o cancelamento com empatia, pergunte se deseja remarcar para outro dia e inclua no final:',
+      '[CANCEL_APPOINTMENT:{"appointmentId":"ID_EXATO","reason":"Cancelado pelo cliente no WhatsApp"}]',
+      '   (NÃO precisa acionar [HANDOFF] só porque o cliente cancelou normalmente — só use [HANDOFF] se ele estiver irritado/reclamando.)'
+    );
+  }
+  if (allowConfirmAppt) {
+    actionLines.push(
+      '2. CONFIRMAR / RECONFIRMAR: Se o cliente confirmar um compromisso pendente ou mudar de ideia e reconfirmar um compromisso, responda de forma curta ("Perfeito, [Nome]. Qualquer coisa é só chamar por aqui!") e inclua no final:',
+      '[CONFIRM_APPOINTMENT:{"appointmentId":"ID_EXATO"}]'
+    );
+  }
+  if (allowManageAppt) {
+    actionLines.push(
+      effective.manage_appointments === 'DIRECT'
+        ? '3. REMARCAR: Se o cliente pedir para mudar o dia/horário e o novo horário estiver livre na disponibilidade acima, confirme a nova data/hora e inclua: [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Remarcado pelo cliente"}]'
+        : '3. REMARCAR: Se o cliente pedir para remarcar, pergunte primeiro qual dia/turno fica melhor (se ele ainda não disse). Quando já tiver a preferência de dia/horário, informe que vai encaminhar para a equipe analisar (NÃO diga que já está confirmado) e inclua [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Solicitação de remarcação"}] + [HANDOFF].'
+    );
+  }
+
+  if (actionLines.length === 0) {
+    return [
+      '=== AGENDAMENTOS REAIS DESTE CLIENTE NA AGENDA (SOMENTE CONSULTA) ===',
+      ...lines,
+      'Obs.: As ações de remarcar/cancelar/confirmar automaticamente estão desligadas. Apenas informe os dados do registro acima e, se o cliente quiser alterar algo, diga que vai encaminhar para a equipe.'
+    ].join('\n');
+  }
 
   return [
     '=== AGENDAMENTOS REAIS DESTE CLIENTE NA AGENDA ===',
     ...lines,
     '',
-    'AÇÕES ADAPTATIVAS DE AGENDA QUE VOCÊ PODE EXECUTAR SOZINHO (TAGS OCULTAS NO FINAL DA RESPOSTA):',
-    '1. CANCELAR / DESMARCAR: Se o cliente pedir para cancelar ou desmarcar qualquer compromisso acima (mesmo que ele tenha acabado de confirmar antes, ou mesmo que você não tenha perguntado), confirme o cancelamento com empatia, pergunte se deseja remarcar para outro dia e inclua no final:',
-    '[CANCEL_APPOINTMENT:{"appointmentId":"ID_EXATO","reason":"Cancelado pelo cliente no WhatsApp"}]',
-    '   (NÃO precisa acionar [HANDOFF] só porque o cliente cancelou normalmente — só use [HANDOFF] se ele estiver irritado/reclamando.)',
-    '2. CONFIRMAR / RECONFIRMAR: Se o cliente confirmar um compromisso pendente ou mudar de ideia e reconfirmar um compromisso, responda de forma curta ("Perfeito, [Nome]. Qualquer coisa é só chamar por aqui!") e inclua no final:',
-    '[CONFIRM_APPOINTMENT:{"appointmentId":"ID_EXATO"}]',
-    features.clientSelfBooking
-      ? '3. REMARCAR: Se o cliente pedir para mudar o dia/horário e o novo horário estiver livre na disponibilidade acima, confirme a nova data/hora e inclua: [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Remarcado pelo cliente"}]'
-      : '3. REMARCAR: Se o cliente pedir para remarcar, pergunte primeiro qual dia/turno fica melhor (se ele ainda não disse). Quando já tiver a preferência de dia/horário, informe que vai encaminhar para a equipe ajustar a rota e inclua [RESCHEDULE_APPOINTMENT:{"appointmentId":"ID_EXATO","newDate":"YYYY-MM-DD","newTime":"HH:mm","reason":"Solicitação de remarcação"}] + [HANDOFF].',
-    '4. Se o cliente tiver mais de um compromisso ativo e não deixar claro qual quer cancelar/alterar, pergunte educadamente qual deles antes de emitir a tag.'
+    'AÇÕES ADAPTATIVAS DE AGENDA (TAGS OCULTAS NO FINAL DA RESPOSTA):',
+    ...actionLines,
+    '4. Se o cliente tiver mais de um compromisso ativo e não deixar claro qual quer alterar, pergunte educadamente qual deles antes de emitir a tag.'
   ].join('\n');
 }
 
@@ -4755,6 +5434,12 @@ module.exports = {
   getAgendaFeatures,
   updateTenantAgendaFeatures,
   updateTenantAgendaPreferences,
+  getAdminAgendaState,
+  updateAdminAgendaHours,
+  updateAdminAgendaThreshold,
+  updateAdminServiceDuration,
+  upsertAdminProfessional,
+  deleteAdminProfessional,
   updateConfirmationStatus,
   checkSlotConflict,
   getDayScheduleMeta,

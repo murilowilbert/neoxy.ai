@@ -1038,8 +1038,15 @@ class MessageQueueService {
         silent: Boolean(session.hideFromInbox)
       });
 
-      // 3.35 Intercepta consulta do cliente sobre cobranças/boletos em aberto (contato ou CPF/CNPJ)
-      if (consolidatedText && activeImages.length === 0 && activeDocs.length === 0) {
+      // 3.35 Intercepta consulta do cliente sobre cobranças/boletos em aberto (respeitando governança de ferramentas)
+      const toolGovernanceService = require('../ai/toolGovernanceService');
+      const { effective: effectiveTools } = toolGovernanceService.resolveEffectiveToolPolicies(tenant);
+      if (
+        consolidatedText &&
+        activeImages.length === 0 &&
+        activeDocs.length === 0 &&
+        effectiveTools.query_catalog_prices !== 'OFF'
+      ) {
         const billingInquiry = await billingService.tryHandleCustomerBillingInquiry({
           tenant,
           customerPhone,
@@ -1142,9 +1149,9 @@ class MessageQueueService {
         customerQuotesContext,
         staffAgendaContext
       ] = await Promise.all([
-        crmExtensions.getActivePromotions(tenant.id).catch(() => []),
+        crmExtensions.getActivePromotions(tenant.id, { tenant }).catch(() => []),
         agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
-        crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone).catch(() => ''),
+        crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone, { tenant }).catch(() => ''),
         agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
         billingService.buildCustomerBillingContext(tenant, customerPhone, session.customerName || pushName || '').catch(() => ''),
         salesService.buildCustomerQuotesContext(tenant, customerPhone).catch(() => ''),
@@ -1277,6 +1284,118 @@ class MessageQueueService {
         };
       }
 
+      // 6.5 Interceptação pré-envio de tags ocultas e alucinações de pré-agendamento (ANTES de enviar no WhatsApp)
+      const auditService = require('../audit/auditService');
+      const sideEffectsMeta = aiResult.toolSideEffects || {};
+      if (sideEffectsMeta.forceHandoff) {
+        aiResult.isHandoff = true;
+      }
+
+      if (!isAgendaStaff) {
+        // Bloqueio/Aprovação para tags de agendamento emitidas diretamente no texto
+        const tagChecks = [
+          { field: 'bookAppointment', toolKey: 'manage_appointments', subAction: 'book', title: 'Agendar serviço' },
+          { field: 'cancelAppointment', toolKey: 'manage_appointments', subAction: 'cancel', title: 'Cancelar agendamento' },
+          { field: 'rescheduleAppointment', toolKey: 'manage_appointments', subAction: 'reschedule', title: 'Remarcar agendamento' },
+          { field: 'confirmAppointment', toolKey: 'send_appointment_confirmation', subAction: 'confirm', title: 'Enviar confirmação de agendamento' },
+          { field: 'sendBillingFiles', toolKey: 'send_billing', subAction: 'send', title: 'Enviar cobrança' }
+        ];
+        for (const chk of tagChecks) {
+          if (!aiResult[chk.field]) continue;
+          const mode = effectiveTools[chk.toolKey] || 'OFF';
+          if (mode === 'OFF') {
+            await auditService.recordAuditLog({
+              tenantId: tenant.id,
+              actorType: 'AI_AGENT',
+              action: 'AI_TOOL_BLOCKED',
+              entityType: 'AiTool',
+              entityId: chk.field,
+              metadata: { toolKey: chk.toolKey, customerPhone, tagPayload: aiResult[chk.field], reason: 'tag_blocked_pre_send' }
+            });
+            aiResult[chk.field] = null;
+          } else if (mode === 'APPROVAL') {
+            const payload =
+              typeof aiResult[chk.field] === 'object'
+                ? { subAction: chk.subAction, ...aiResult[chk.field] }
+                : { subAction: chk.subAction, raw: aiResult[chk.field] };
+            await toolGovernanceService.createPendingAiAction(tenant, {
+              customerPhone,
+              customerName: session.customerName || pushName || customerPhone,
+              toolKey: chk.toolKey,
+              actionTitle: chk.title,
+              payload
+            });
+            aiResult[chk.field] = null;
+            if (!Array.isArray(sideEffectsMeta.pendingApprovals)) sideEffectsMeta.pendingApprovals = [];
+            sideEffectsMeta.pendingApprovals.push({ toolKey: chk.toolKey, title: chk.title });
+          }
+        }
+
+        // Guarda anti-alucinação em Modo Triagem Estrita (quando agendamento e disponibilidade estão OFF)
+        const schedulingFullyOff =
+          effectiveTools.manage_appointments === 'OFF' && effectiveTools.query_availability === 'OFF';
+        const hallucinatedPreBooking =
+          schedulingFullyOff &&
+          /\b(pr[eé]-?agendad[oa]|visita\s+(?:t[eé]cnica\s+)?(?:agendada|marcada|confirmada)|agendad[oa]\s+para|marquei\s+para|deixei\s+marcad[oa]|hor[aá]rio\s+(?:reservado|confirmado))\b/i.test(
+            aiResult.text || ''
+          );
+        if (hallucinatedPreBooking) {
+          await auditService.recordAuditLog({
+            tenantId: tenant.id,
+            actorType: 'AI_AGENT',
+            action: 'AI_TOOL_BLOCKED',
+            entityType: 'AiTool',
+            entityId: 'pre_send_scheduling_rewrite',
+            metadata: { customerPhone, blockedSnippet: String(aiResult.text || '').slice(0, 260) }
+          });
+          const capturedParts = [];
+          if (aiResult.triageData?.serviceRequested) capturedParts.push(`serviço (${aiResult.triageData.serviceRequested})`);
+          if (aiResult.triageData?.address) capturedParts.push(`endereço (${aiResult.triageData.address})`);
+          if (aiResult.triageData?.cpfCnpj) capturedParts.push(`CPF/CNPJ (${aiResult.triageData.cpfCnpj})`);
+          const summaryStr = capturedParts.length > 0 ? ` com ${capturedParts.join(', ')}` : '';
+          aiResult.text = `Anotei certinho os seus dados${summaryStr}. Já encaminhei aqui para a nossa equipe continuar o atendimento com você!`;
+        }
+
+        // Guarda para ações "Com aprovação": impede dizer que já está confirmado antes da aprovação humana
+        if (
+          Array.isArray(sideEffectsMeta.pendingApprovals) &&
+          sideEffectsMeta.pendingApprovals.length > 0 &&
+          /\b(j[aá]\s+est[aá]\s+(?:confirmad|agendad|emitid|enviad)|confirmad[oa]\s+com\s+sucesso|agendamento\s+confirmado)\b/i.test(
+            aiResult.text || ''
+          )
+        ) {
+          aiResult.text =
+            'Registrei seu pedido e encaminhei para aprovação da nossa equipe. Assim que eles confirmarem por aqui, te avisamos!';
+        }
+      }
+
+      // 6.6 Persiste dados estruturados de triagem (tag [TRIAGE_DATA] + regex determinístico de e-mail/CPF/CNPJ)
+      let triageExtractToSave = null;
+      const incomingText = String(consolidatedText || '').trim();
+      const emailFound = incomingText.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/)?.[1]?.toLowerCase() || '';
+      const docFound =
+        incomingText.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})\b/)?.[1] ||
+        incomingText.match(/\b(\d{14})\b/)?.[1] ||
+        '';
+      if (aiResult.triageData || emailFound || docFound) {
+        triageExtractToSave = {
+          ...(aiResult.triageData || {}),
+          ...(emailFound && !aiResult.triageData?.email ? { email: emailFound } : {}),
+          ...(docFound && !aiResult.triageData?.cpfCnpj ? { cpfCnpj: docFound } : {}),
+          updatedAt: new Date().toISOString()
+        };
+        try {
+          const freshSess = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+          let curStateData = {};
+          try { curStateData = freshSess?.stateData ? JSON.parse(freshSess.stateData) : {}; } catch {}
+          const mergedTriage = { ...(curStateData.triageData || {}), ...triageExtractToSave };
+          await prisma.chatSession.update({
+            where: { id: freshSess.id },
+            data: { stateData: JSON.stringify({ ...curStateData, triageData: mergedTriage }) }
+          });
+        } catch {}
+      }
+
       // 7. Envia resposta via Evolution API com "digitando..." realista (~2s+) em TODOS os balões + Citação no 1º balão
       let aiSentResults = [];
       if (aiResult.text && instanceName) {
@@ -1384,6 +1503,8 @@ class MessageQueueService {
           sentiment: aiResult.sentiment,
           reactionEmoji: sideEffects.reactionSent,
           documentId: sideEffects.documentSaved?.id || null,
+          docExtract: aiResult.docExtract || null,
+          triageExtract: triageExtractToSave || null,
           poll: aiResult.poll || null,
           locationSent: sideEffects.locationSent,
           reviewSent: sideEffects.reviewSent,
@@ -1480,9 +1601,25 @@ class MessageQueueService {
   }
 
   /**
-   * Processa uma mensagem imediatamente para fins de teste ou API síncrona (Simulador do Dashboard).
+   * Processa uma mensagem imediatamente para fins de teste ou API síncrona (Simulador do Dashboard / Admin Efêmero).
    */
-  async processQueueItemDirect({ tenant, customerPhone, text, media, audio, document }) {
+  async processQueueItemDirect({
+    tenant,
+    customerPhone = '5551999999999',
+    customerName = '',
+    text,
+    media,
+    audio,
+    document,
+    ephemeral = false,
+    historyOverride = null
+  }) {
+    const isEphemeral = Boolean(ephemeral);
+    const aiBehaviorService = require('../ai/aiBehaviorService');
+    const toolGovernanceService = require('../ai/toolGovernanceService');
+    const auditService = require('../audit/auditService');
+    const appliedBehavior = aiBehaviorService.getTenantAiBehavior(tenant);
+
     const features = this.getBotFeatures(tenant);
 
     const rawImages = media ? (Array.isArray(media) ? media : [media]) : [];
@@ -1519,87 +1656,94 @@ class MessageQueueService {
         ? 'image'
         : null;
 
-    // Persiste áudio, imagem ou PDF recebido pelo cliente para visualização/download na aba Conversas
+    // Persiste áudio, imagem ou PDF recebido pelo cliente apenas em modo não-efêmero
     let savedMediaUrl = null;
-    if (audioItems.length > 0) {
-      savedMediaUrl = await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null);
-    } else if (documentItems.length > 0 && documentItems[0]?.inlineData?.data) {
-      const persistedDoc = await chatSessionService
-        .persistChatMedia(tenant, documentItems[0].inlineData.data, documentItems[0].inlineData.mimeType || 'application/pdf')
-        .catch(() => null);
-      savedMediaUrl = persistedDoc?.url || null;
-    } else if (mediaItems.length > 0 && mediaItems[0]?.inlineData?.data) {
-      const persistedImg = await chatSessionService
-        .persistChatMedia(tenant, mediaItems[0].inlineData.data, mediaItems[0].inlineData.mimeType || 'image/jpeg')
-        .catch(() => null);
-      savedMediaUrl = persistedImg?.url || null;
+    if (!isEphemeral) {
+      if (audioItems.length > 0) {
+        savedMediaUrl = await chatSessionService.persistChatAudio(tenant, audioItems[0]).catch(() => null);
+      } else if (documentItems.length > 0 && documentItems[0]?.inlineData?.data) {
+        const persistedDoc = await chatSessionService
+          .persistChatMedia(tenant, documentItems[0].inlineData.data, documentItems[0].inlineData.mimeType || 'application/pdf')
+          .catch(() => null);
+        savedMediaUrl = persistedDoc?.url || null;
+      } else if (mediaItems.length > 0 && mediaItems[0]?.inlineData?.data) {
+        const persistedImg = await chatSessionService
+          .persistChatMedia(tenant, mediaItems[0].inlineData.data, mediaItems[0].inlineData.mimeType || 'image/jpeg')
+          .catch(() => null);
+        savedMediaUrl = persistedImg?.url || null;
+      }
     }
     const savedAudioUrl = savedMediaUrl;
 
-    await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
+    if (!isEphemeral) {
+      await crmExtensions.touchContact(tenant.id, customerPhone).catch(() => {});
+    }
 
-    // 0.25 Comando `!agenda` / `Agenda:` e revisão/confirmação por texto ou áudio — funciona mesmo com aiBlocked=true
-    const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
-    const isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
+    // 0.25 Comando `!agenda` / `Agenda:` e revisão/confirmação por texto ou áudio — ignorado em simulação efêmera
+    let isAgendaStaff = false;
+    if (!isEphemeral) {
+      const staffOperator = await agendaService.isAuthorizedAgendaOperator(tenant.id, customerPhone);
+      isAgendaStaff = Boolean(staffOperator && agendaService.getAgendaFeatures(tenant).whatsappCommand);
 
-    if (isAgendaStaff && (text || audioItems.length > 0)) {
-      const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
-        tenant,
-        operatorPhone: customerPhone,
-        text: text || '',
-        audioParts: audioItems,
-        instanceName: null,
-        userInputLabel: userLabel,
-        userMediaUrl: savedAudioUrl,
-        logUserMessage: true
-      });
-      if (pendingRes?.handled) {
-        return {
-          text: pendingRes.text,
-          replyText: pendingRes.text,
-          isNoResponse: false,
-          isHandoff: false,
-          agendaCommand: pendingRes,
-          photoCodes: [],
-          resolvedMedia: [],
-          sentiment: 'NEUTRAL',
-          imageAnalyzed: false,
-          audioAnalyzed: audioItems.length > 0,
-          documentAnalyzed: false,
-          matchedStockCount: 0,
-          sampleMatchedStock: []
-        };
+      if (isAgendaStaff && (text || audioItems.length > 0)) {
+        const pendingRes = await agendaService.handleOperatorPendingDraftTurn({
+          tenant,
+          operatorPhone: customerPhone,
+          text: text || '',
+          audioParts: audioItems,
+          instanceName: null,
+          userInputLabel: userLabel,
+          userMediaUrl: savedAudioUrl,
+          logUserMessage: true
+        });
+        if (pendingRes?.handled) {
+          return {
+            text: pendingRes.text,
+            replyText: pendingRes.text,
+            isNoResponse: false,
+            isHandoff: false,
+            agendaCommand: pendingRes,
+            photoCodes: [],
+            resolvedMedia: [],
+            sentiment: 'NEUTRAL',
+            imageAnalyzed: false,
+            audioAnalyzed: audioItems.length > 0,
+            documentAnalyzed: false,
+            matchedStockCount: 0,
+            sampleMatchedStock: []
+          };
+        }
+      }
+
+      if (text) {
+        const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
+          tenant,
+          customerPhone,
+          text,
+          instanceName: null
+        });
+        if (agendaCmdResult?.handled) {
+          return {
+            text: agendaCmdResult.text,
+            replyText: agendaCmdResult.text,
+            isNoResponse: false,
+            isHandoff: false,
+            agendaCommand: agendaCmdResult,
+            photoCodes: [],
+            resolvedMedia: [],
+            sentiment: 'NEUTRAL',
+            imageAnalyzed: false,
+            audioAnalyzed: false,
+            documentAnalyzed: false,
+            matchedStockCount: 0,
+            sampleMatchedStock: []
+          };
+        }
       }
     }
 
-    if (text) {
-      const agendaCmdResult = await agendaService.tryHandleWhatsAppAgendaCommand({
-        tenant,
-        customerPhone,
-        text,
-        instanceName: null
-      });
-      if (agendaCmdResult?.handled) {
-        return {
-          text: agendaCmdResult.text,
-          replyText: agendaCmdResult.text,
-          isNoResponse: false,
-          isHandoff: false,
-          agendaCommand: agendaCmdResult,
-          photoCodes: [],
-          resolvedMedia: [],
-          sentiment: 'NEUTRAL',
-          imageAnalyzed: false,
-          audioAnalyzed: false,
-          documentAnalyzed: false,
-          matchedStockCount: 0,
-          sampleMatchedStock: []
-        };
-      }
-    }
-
-    // Módulo WhatsApp desativado pelo Super Admin
-    if (!features.whatsappEnabled) {
+    // Módulo WhatsApp desativado pelo Super Admin (ignorado em simulação efêmera do Admin)
+    if (!isEphemeral && !features.whatsappEnabled) {
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
         customerPhone,
@@ -1623,8 +1767,8 @@ class MessageQueueService {
       };
     }
 
-    // Chave Mestre Liga/Desliga da IA (Kill Switch)
-    if (!features.aiMasterEnabled) {
+    // Chave Mestre Liga/Desliga da IA (Kill Switch — ignorado em simulação efêmera do Admin)
+    if (!isEphemeral && !features.aiMasterEnabled) {
       if ((text || audioItems.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
         const confResult = await agendaService.tryHandleConfirmationReply({
           tenant,
@@ -1685,8 +1829,8 @@ class MessageQueueService {
       }
     }
 
-    // Modo de Teste em Contato Específico
-    if (features.testModeEnabled) {
+    // Modo de Teste em Contato Específico (ignorado em simulação efêmera do Admin)
+    if (!isEphemeral && features.testModeEnabled) {
       const isAllowedTestContact =
         Boolean(features.testModePhone) && this.phonesMatch(customerPhone, features.testModePhone);
       if (!isAllowedTestContact) {
@@ -1715,8 +1859,8 @@ class MessageQueueService {
       }
     }
 
-    // Resposta Sim/Não de confirmação da Agenda roda ANTES de isBlocked/isPaused
-    if ((text || audioItems.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
+    // Resposta Sim/Não de confirmação da Agenda (ignorada em simulação efêmera)
+    if (!isEphemeral && (text || audioItems.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
       const confEarly = await agendaService.tryHandleConfirmationReply({
         tenant,
         customerPhone,
@@ -1751,9 +1895,9 @@ class MessageQueueService {
       }
     }
 
-    // Verifica filtro de bloqueio de IA por contato
-    const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
-    if (isBlocked && !isAgendaStaff) {
+    // Verifica filtro de bloqueio de IA por contato (read-only em efêmero; sem early-exit)
+    const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone).catch(() => false);
+    if (!isEphemeral && isBlocked && !isAgendaStaff) {
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
         customerPhone,
@@ -1778,14 +1922,33 @@ class MessageQueueService {
       };
     }
 
-    // Verifica se a sessão está em pausa para atendimento humano
-    const session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+    // Verifica sessão (em modo efêmero: SOMENTE leitura, sem criar/atualizar ChatSession nem emitir SSE)
+    let session = null;
+    if (isEphemeral) {
+      const variants = chatSessionService.getBrazilianPhoneVariants(customerPhone);
+      session = await prisma.chatSession
+        .findFirst({
+          where: {
+            tenantId: tenant.id,
+            customerPhone: variants.length > 1 ? { in: variants } : customerPhone
+          },
+          orderBy: { lastInteraction: 'desc' }
+        })
+        .catch(() => null);
+      if (!session) {
+        session = { state: 'IDLE', customerName: customerName || '' };
+      }
+    } else {
+      session = await chatSessionService.getOrCreateSession(tenant.id, customerPhone);
+    }
+
     const hadExpiredHandoff = Boolean(
       (session.state === 'HUMAN_HANDOFF' || session.pausedUntil) &&
         (!session.pausedUntil || new Date(session.pausedUntil) <= new Date())
     );
-    const isPaused = await chatSessionService.isSessionPaused(session);
-    if (isPaused) {
+    const isPaused = await chatSessionService.isSessionPaused(session, { ephemeral: isEphemeral });
+
+    if (!isEphemeral && isPaused) {
       await chatSessionService.appendMessage({
         tenantId: tenant.id,
         customerPhone,
@@ -1810,19 +1973,42 @@ class MessageQueueService {
       };
     }
 
-    const history = await chatSessionService.getRecentHistory(tenant.id, customerPhone, 10);
+    const gateStatus = isEphemeral
+      ? {
+          whatsappEnabled: features.whatsappEnabled,
+          aiMasterEnabled: features.aiMasterEnabled,
+          testModeEnabled: features.testModeEnabled,
+          contactAiBlocked: Boolean(isBlocked),
+          sessionPaused: Boolean(isPaused)
+        }
+      : null;
 
-    await chatSessionService.appendMessage({
-      tenantId: tenant.id,
-      customerPhone,
-      role: 'user',
-      content: userLabel,
-      mediaType,
-      mediaUrl: savedAudioUrl
-    });
+    let history = [];
+    if (isEphemeral) {
+      if (Array.isArray(historyOverride)) {
+        history = historyOverride
+          .slice(-20)
+          .map((m) => ({
+            role: m?.role === 'user' ? 'user' : 'model',
+            content: String(m?.content || '').slice(0, 2000),
+            ...(m?.createdAt ? { createdAt: m.createdAt } : {})
+          }))
+          .filter((m) => m.content.trim().length > 0);
+      }
+    } else {
+      history = await chatSessionService.getRecentHistory(tenant.id, customerPhone, 10);
+      await chatSessionService.appendMessage({
+        tenantId: tenant.id,
+        customerPhone,
+        role: 'user',
+        content: userLabel,
+        mediaType,
+        mediaUrl: savedAudioUrl
+      });
+    }
 
-    // Intercepta consulta do cliente sobre cobranças/boletos em aberto (por contato ou CPF/CNPJ)
-    if (text && mediaItems.length === 0 && documentItems.length === 0) {
+    // Intercepta consulta do cliente sobre cobranças/boletos em aberto (apenas não-efêmero)
+    if (!isEphemeral && text && mediaItems.length === 0 && documentItems.length === 0) {
       const billingInquiry = await billingService.tryHandleCustomerBillingInquiry({
         tenant,
         customerPhone,
@@ -1849,25 +2035,59 @@ class MessageQueueService {
       }
     }
 
-    // Verifica gatilhos automáticos de respostas rápidas
+    // Verifica gatilhos automáticos de respostas rápidas (dryRun em efêmero)
     if (features.quickRepliesEnabled && text && mediaItems.length === 0 && audioItems.length === 0 && documentItems.length === 0) {
-      const autoReply = await crmExtensions.matchAutoQuickReply(tenant, text, '');
+      const autoReply = await crmExtensions.matchAutoQuickReply(
+        tenant,
+        text,
+        customerName || session?.customerName || '',
+        { dryRun: isEphemeral }
+      );
       if (autoReply) {
-        await chatSessionService.appendMessage({
-          tenantId: tenant.id,
-          customerPhone,
-          role: 'model',
-          content: autoReply.renderedText,
-          metadata: { quickReplyShortcut: autoReply.quickReply.shortcut, isHandoff: autoReply.triggerHandoff }
-        });
-        if (autoReply.triggerHandoff) {
-          const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
-          await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
-            reason: 'quick_reply_handoff',
-            timezone
+        if (!isEphemeral) {
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'model',
+            content: autoReply.renderedText,
+            metadata: { quickReplyShortcut: autoReply.quickReply.shortcut, isHandoff: autoReply.triggerHandoff }
           });
+          if (autoReply.triggerHandoff) {
+            const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+            await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+              reason: 'quick_reply_handoff',
+              timezone
+            });
+          }
         }
-        return {
+        const simulatedTagsQr = {
+          isHandoff: Boolean(autoReply.triggerHandoff),
+          isNoResponse: false,
+          sentiment: 'NEUTRAL',
+          missedDemands: [],
+          photoCodes: [],
+          triageData: null,
+          docExtract: null,
+          bookAppointment: null,
+          sendLocation: false,
+          sendVcard: false,
+          poll: null,
+          sendReview: false,
+          sendBillingFiles: false,
+          sendQuotePdf: null,
+          simulatedActions: isEphemeral
+            ? [
+                {
+                  tool: 'auto_quick_reply',
+                  shortcut: autoReply.quickReply.shortcut,
+                  triggerHandoff: Boolean(autoReply.triggerHandoff),
+                  simulated: true
+                }
+              ]
+            : [],
+          ...(gateStatus ? { gateStatus } : {})
+        };
+        const qrPayload = {
           text: autoReply.renderedText,
           replyText: autoReply.renderedText,
           isHandoff: autoReply.triggerHandoff,
@@ -1882,17 +2102,28 @@ class MessageQueueService {
           matchedStockCount: 0,
           sampleMatchedStock: []
         };
+        return {
+          ...qrPayload,
+          toolsEvaluated: { declared: [], executed: [] },
+          blockedTools: [],
+          simulatedTags: simulatedTagsQr,
+          appliedBehavior,
+          response: { ...qrPayload }
+        };
       }
     }
 
     let stockContext = [];
     if (text) {
       stockContext = await stockService.searchProduct(tenant, text);
-      await this.trackMatchedDemands(tenant.id, stockContext);
+      if (!isEphemeral) {
+        await this.trackMatchedDemands(tenant.id, stockContext);
+      }
     } else if (mediaItems.length > 0 || audioItems.length > 0) {
       stockContext = await stockService.searchProduct(tenant, 'a');
     }
 
+    const effectiveCustomerName = customerName || session?.customerName || '';
     const [
       activePromotions,
       availabilityContext,
@@ -1902,11 +2133,11 @@ class MessageQueueService {
       customerQuotesContext,
       staffAgendaContext
     ] = await Promise.all([
-      crmExtensions.getActivePromotions(tenant.id).catch(() => []),
+      crmExtensions.getActivePromotions(tenant.id, { tenant }).catch(() => []),
       agendaService.buildAvailabilityPromptContext(tenant).catch(() => ''),
-      crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone).catch(() => ''),
+      crmExtensions.buildCustomerProfileContext(tenant.id, customerPhone, { tenant }).catch(() => ''),
       agendaService.buildCustomerAppointmentsContext(tenant, customerPhone).catch(() => ''),
-      billingService.buildCustomerBillingContext(tenant, customerPhone, session?.customerName || '').catch(() => ''),
+      billingService.buildCustomerBillingContext(tenant, customerPhone, effectiveCustomerName).catch(() => ''),
       salesService.buildCustomerQuotesContext(tenant, customerPhone).catch(() => ''),
       isAgendaStaff ? agendaService.buildStaffAgendaContext(tenant).catch(() => '') : Promise.resolve('')
     ]);
@@ -1925,7 +2156,7 @@ class MessageQueueService {
       tenant,
       customerText: promptText,
       customerPhone,
-      customerName: session?.customerName || '',
+      customerName: effectiveCustomerName,
       chatHistory: history,
       stockContext,
       imageParts: mediaItems,
@@ -1939,10 +2170,12 @@ class MessageQueueService {
       customerQuotesContext,
       staffAgendaContext,
       isAgendaStaff,
-      resumedFromPreviousDayHandoff: hadExpiredHandoff
+      resumedFromPreviousDayHandoff: hadExpiredHandoff,
+      ephemeral: isEphemeral,
+      toolContext: { ephemeral: isEphemeral }
     });
 
-    if (isAgendaStaff && aiResult.editAppointment) {
+    if (!isEphemeral && isAgendaStaff && aiResult.editAppointment) {
       const editRes = await agendaService.createOrUpdateOperatorEditDraft({
         tenant,
         operatorPhone: customerPhone,
@@ -1967,7 +2200,7 @@ class MessageQueueService {
       }
     }
 
-    if (isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
+    if (!isEphemeral && isAgendaStaff && (aiResult.draftAppointment || aiResult.bookAppointment)) {
       const draftBooking = aiResult.draftAppointment || aiResult.bookAppointment;
       const draftRes = await agendaService.createOrUpdateOperatorDraft({
         tenant,
@@ -1992,66 +2225,261 @@ class MessageQueueService {
       };
     }
 
+    // Paridade com `processQueueItem`: guarda pré-envio de tags ocultas e alucinações de pré-agendamento
+    const { effective: effectiveTools } = toolGovernanceService.resolveEffectiveToolPolicies(tenant);
+    if (!aiResult.toolSideEffects || typeof aiResult.toolSideEffects !== 'object') {
+      aiResult.toolSideEffects = {
+        quotePdfSent: null,
+        billingFilesSent: [],
+        blockedTools: [],
+        pendingApprovals: [],
+        simulatedActions: []
+      };
+    }
+    const sideEffectsMeta = aiResult.toolSideEffects;
+    if (!Array.isArray(sideEffectsMeta.blockedTools)) sideEffectsMeta.blockedTools = [];
+    if (!Array.isArray(sideEffectsMeta.pendingApprovals)) sideEffectsMeta.pendingApprovals = [];
+    if (!Array.isArray(sideEffectsMeta.simulatedActions)) sideEffectsMeta.simulatedActions = [];
+
+    if (sideEffectsMeta.forceHandoff) {
+      aiResult.isHandoff = true;
+    }
+
+    if (!isAgendaStaff) {
+      const tagChecks = [
+        { field: 'bookAppointment', toolKey: 'manage_appointments', subAction: 'book', title: 'Agendar serviço' },
+        { field: 'cancelAppointment', toolKey: 'manage_appointments', subAction: 'cancel', title: 'Cancelar agendamento' },
+        { field: 'rescheduleAppointment', toolKey: 'manage_appointments', subAction: 'reschedule', title: 'Remarcar agendamento' },
+        { field: 'confirmAppointment', toolKey: 'send_appointment_confirmation', subAction: 'confirm', title: 'Enviar confirmação de agendamento' },
+        { field: 'sendBillingFiles', toolKey: 'send_billing', subAction: 'send', title: 'Enviar cobrança' }
+      ];
+      for (const chk of tagChecks) {
+        if (!aiResult[chk.field]) continue;
+        const mode = effectiveTools[chk.toolKey] || 'OFF';
+        if (mode === 'OFF') {
+          if (!isEphemeral) {
+            await auditService.recordAuditLog({
+              tenantId: tenant.id,
+              actorType: 'AI_AGENT',
+              action: 'AI_TOOL_BLOCKED',
+              entityType: 'AiTool',
+              entityId: chk.field,
+              metadata: { toolKey: chk.toolKey, customerPhone, tagPayload: aiResult[chk.field], reason: 'tag_blocked_pre_send' }
+            });
+          }
+          sideEffectsMeta.blockedTools.push(chk.field);
+          aiResult[chk.field] = null;
+        } else if (mode === 'APPROVAL') {
+          const payload =
+            typeof aiResult[chk.field] === 'object'
+              ? { subAction: chk.subAction, ...aiResult[chk.field] }
+              : { subAction: chk.subAction, raw: aiResult[chk.field] };
+          if (!isEphemeral) {
+            await toolGovernanceService.createPendingAiAction(tenant, {
+              customerPhone,
+              customerName: effectiveCustomerName || customerPhone,
+              toolKey: chk.toolKey,
+              actionTitle: chk.title,
+              payload
+            });
+          } else {
+            sideEffectsMeta.simulatedActions.push({
+              simulated: true,
+              toolKey: chk.toolKey,
+              actionTitle: chk.title,
+              tag: chk.field,
+              payload
+            });
+          }
+          aiResult[chk.field] = null;
+          sideEffectsMeta.pendingApprovals.push({
+            toolKey: chk.toolKey,
+            title: chk.title,
+            ...(isEphemeral ? { simulated: true } : {})
+          });
+        }
+      }
+
+      const schedulingFullyOff =
+        effectiveTools.manage_appointments === 'OFF' && effectiveTools.query_availability === 'OFF';
+      const hallucinatedPreBooking =
+        schedulingFullyOff &&
+        /\b(pr[eé]-?agendad[oa]|visita\s+(?:t[eé]cnica\s+)?(?:agendada|marcada|confirmada)|agendad[oa]\s+para|marquei\s+para|deixei\s+marcad[oa]|hor[aá]rio\s+(?:reservado|confirmado))\b/i.test(
+          aiResult.text || ''
+        );
+      if (hallucinatedPreBooking) {
+        if (!isEphemeral) {
+          await auditService.recordAuditLog({
+            tenantId: tenant.id,
+            actorType: 'AI_AGENT',
+            action: 'AI_TOOL_BLOCKED',
+            entityType: 'AiTool',
+            entityId: 'pre_send_scheduling_rewrite',
+            metadata: { customerPhone, blockedSnippet: String(aiResult.text || '').slice(0, 260) }
+          });
+        } else {
+          sideEffectsMeta.blockedTools.push('pre_send_scheduling_rewrite');
+        }
+        const capturedParts = [];
+        if (aiResult.triageData?.serviceRequested) capturedParts.push(`serviço (${aiResult.triageData.serviceRequested})`);
+        if (aiResult.triageData?.address) capturedParts.push(`endereço (${aiResult.triageData.address})`);
+        if (aiResult.triageData?.cpfCnpj) capturedParts.push(`CPF/CNPJ (${aiResult.triageData.cpfCnpj})`);
+        const summaryStr = capturedParts.length > 0 ? ` com ${capturedParts.join(', ')}` : '';
+        aiResult.text = `Anotei certinho os seus dados${summaryStr}. Já encaminhei aqui para a nossa equipe continuar o atendimento com você!`;
+      }
+
+      if (
+        Array.isArray(sideEffectsMeta.pendingApprovals) &&
+        sideEffectsMeta.pendingApprovals.length > 0 &&
+        /\b(j[aá]\s+est[aá]\s+(?:confirmad|agendad|emitid|enviad)|confirmad[oa]\s+com\s+sucesso|agendamento\s+confirmado)\b/i.test(
+          aiResult.text || ''
+        )
+      ) {
+        aiResult.text =
+          'Registrei seu pedido e encaminhei para aprovação da nossa equipe. Assim que eles confirmarem por aqui, te avisamos!';
+      }
+    }
+
     const resolvedMedia = features.catalogMediaSendEnabled
-      ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes)
+      ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes).catch(() => [])
       : [];
 
-    const sideEffects = await this.executeAiSideEffects({
-      tenant,
-      customerPhone,
-      customerName: session.customerName || customerPhone,
-      aiResult,
-      instanceName: null,
-      lastMessageKey: null,
-      messageSnippet: userLabel,
-      allowStaffOverride: isAgendaStaff,
-      savedMediaUrl
-    });
+    let sideEffects;
+    if (isEphemeral) {
+      const agendaFeatures = agendaService.getAgendaFeatures(tenant);
+      const isTeamManagedServices =
+        tenant.businessType === 'SERVICES' && !agendaFeatures.clientSelfBooking;
+      let sentimentAlertTriggered = false;
+      if (
+        features.sentimentAlertEnabled &&
+        (aiResult.sentiment === 'FRUSTRATED' ||
+          (aiResult.sentiment === 'URGENT' && !isTeamManagedServices))
+      ) {
+        sentimentAlertTriggered = true;
+        aiResult.isHandoff = true;
+      } else if (features.sentimentAlertEnabled && aiResult.sentiment === 'URGENT') {
+        sentimentAlertTriggered = true;
+      }
 
-    if (isAgendaStaff && sideEffects.appointmentBooked?.created) {
-      aiResult.isHandoff = false;
-    }
-
-    if (!aiResult.isNoResponse) {
-      await chatSessionService.appendMessage({
-        tenantId: tenant.id,
+      sideEffects = {
+        simulated: true,
+        documentSaved: null,
+        reactionSent:
+          aiResult.reactionEmoji || (aiResult.docExtract && features.pdfReadingEnabled ? '👍' : null),
+        locationSent: Boolean(aiResult.sendLocation && features.locationPinEnabled),
+        vcardSent: Boolean(aiResult.sendVcard && features.locationPinEnabled),
+        pollSent: Boolean(features.pollsEnabled && aiResult.poll?.name),
+        reviewSent: Boolean(aiResult.sendReview && features.postServiceReviewEnabled),
+        sentimentAlertTriggered,
+        appointmentBooked: null,
+        appointmentCancelled: null,
+        appointmentConfirmed: null,
+        appointmentRescheduled: null,
+        staffAppointmentCancelled: null,
+        billingFilesSent: sideEffectsMeta.billingFilesSent || [],
+        quotePdfSent: sideEffectsMeta.quotePdfSent || null
+      };
+    } else {
+      sideEffects = await this.executeAiSideEffects({
+        tenant,
         customerPhone,
-        role: 'model',
-        content: aiResult.text,
-        metadata: {
-          isHandoff: aiResult.isHandoff,
-          photoCodes: aiResult.photoCodes,
-          resolvedMediaCount: resolvedMedia.length,
-          sentiment: aiResult.sentiment,
-          reactionEmoji: sideEffects.reactionSent,
-          documentId: sideEffects.documentSaved?.id || null,
-          poll: aiResult.poll || null,
-          locationSent: sideEffects.locationSent,
-          reviewSent: sideEffects.reviewSent
-        }
+        customerName: effectiveCustomerName || customerPhone,
+        aiResult,
+        instanceName: null,
+        lastMessageKey: null,
+        messageSnippet: userLabel,
+        allowStaffOverride: isAgendaStaff,
+        savedMediaUrl
       });
+
+      if (isAgendaStaff && sideEffects.appointmentBooked?.created) {
+        aiResult.isHandoff = false;
+      }
+
+      if (!aiResult.isNoResponse) {
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'model',
+          content: aiResult.text,
+          metadata: {
+            isHandoff: aiResult.isHandoff,
+            photoCodes: aiResult.photoCodes,
+            resolvedMediaCount: resolvedMedia.length,
+            sentiment: aiResult.sentiment,
+            reactionEmoji: sideEffects.reactionSent,
+            documentId: sideEffects.documentSaved?.id || null,
+            docExtract: aiResult.docExtract || null,
+            triageExtract: aiResult.triageData || null,
+            poll: aiResult.poll || null,
+            locationSent: sideEffects.locationSent,
+            reviewSent: sideEffects.reviewSent
+          }
+        });
+      }
+
+      if (aiResult.isHandoff) {
+        const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
+        await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
+          reason: aiResult.sentiment === 'FRUSTRATED' ? 'sentiment_frustrated' : 'ai_handoff',
+          timezone
+        });
+      }
     }
 
-    if (aiResult.isHandoff) {
-      const timezone = tenant.parsedSettings?.businessHours?.timezone || 'America/Sao_Paulo';
-      await chatSessionService.pauseSessionUntilEndOfDay(tenant.id, customerPhone, {
-        reason: aiResult.sentiment === 'FRUSTRATED' ? 'sentiment_frustrated' : 'ai_handoff',
-        timezone
-      });
-    }
+    const replyText = aiResult.isNoResponse
+      ? '[Silêncio inteligente ativado: cliente encerrou a conversa]'
+      : aiResult.text;
 
-    return {
+    const declaredTools = Array.isArray(aiResult.declaredTools) ? aiResult.declaredTools : [];
+    const executedTools = Array.isArray(aiResult.executedTools)
+      ? aiResult.executedTools
+      : Array.isArray(aiResult.toolCallsExecuted)
+      ? aiResult.toolCallsExecuted
+      : [];
+    const blockedTools = Array.from(new Set(sideEffectsMeta.blockedTools || []));
+
+    const simulatedTags = {
+      isHandoff: Boolean(aiResult.isHandoff),
+      isNoResponse: Boolean(aiResult.isNoResponse),
+      sentiment: aiResult.sentiment || 'NEUTRAL',
+      missedDemands: Array.isArray(aiResult.missedDemands) ? aiResult.missedDemands : [],
+      photoCodes: Array.isArray(aiResult.photoCodes) ? aiResult.photoCodes : [],
+      triageData: aiResult.triageData || null,
+      docExtract: aiResult.docExtract || null,
+      bookAppointment: aiResult.bookAppointment || null,
+      sendLocation: Boolean(aiResult.sendLocation),
+      sendVcard: Boolean(aiResult.sendVcard),
+      poll: aiResult.poll || null,
+      sendReview: Boolean(aiResult.sendReview),
+      sendBillingFiles: Boolean(aiResult.sendBillingFiles),
+      sendQuotePdf: aiResult.sendQuotePdf || null,
+      simulatedActions: Array.isArray(sideEffectsMeta.simulatedActions) ? sideEffectsMeta.simulatedActions : [],
+      ...(gateStatus ? { gateStatus } : {})
+    };
+
+    const responsePayload = {
       ...aiResult,
       sideEffects,
       resolvedMedia,
-      replyText: aiResult.isNoResponse
-        ? '[Silêncio inteligente ativado: cliente encerrou a conversa]'
-        : aiResult.text,
+      replyText,
       imageAnalyzed: mediaItems.length > 0,
       audioAnalyzed: audioItems.length > 0,
       documentAnalyzed: documentItems.length > 0,
       matchedStockCount: stockContext.length,
       sampleMatchedStock: stockContext.slice(0, 3)
+    };
+
+    return {
+      ...responsePayload,
+      toolsEvaluated: {
+        declared: declaredTools,
+        executed: executedTools
+      },
+      blockedTools,
+      simulatedTags,
+      appliedBehavior,
+      response: { ...responsePayload }
     };
   }
 

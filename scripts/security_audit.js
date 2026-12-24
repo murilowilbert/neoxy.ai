@@ -286,7 +286,16 @@ async function runAudit() {
       const adminUser = await prisma.user.findFirst({ where: { role: 'SUPER_ADMIN' } });
       assert(adminUser, 'Super Admin não encontrado no banco');
       const authService = require('../src/modules/auth/authService');
-      const adminToken = authService.generateToken(adminUser);
+      const superAdminService = require('../src/modules/auth/superAdminService');
+      // Token comum de login (/api/auth/login) NÃO pode acessar rotas /api/admin/*
+      const plainToken = authService.generateToken(adminUser);
+      const deniedRes = await requestJson(baseUrl, 'POST', '/api/admin/notifications', {
+        token: plainToken,
+        body: { title: 'Tentativa', message: 'Bloqueada', category: 'NEWS' }
+      });
+      assert.strictEqual(deniedRes.status, 403, 'Token sem escopo super_admin deve receber 403 em /api/admin/*');
+
+      const adminToken = superAdminService.generateSuperAdminToken(adminUser);
 
       // Admin cria notificação direcionada apenas ao Tenant A
       const createRes = await requestJson(baseUrl, 'POST', '/api/admin/notifications', {

@@ -547,7 +547,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
         },
         businessHours: {
           ...(currentSettings.businessHours || {}),
-          timezone: 'America/Sao_Paulo',
+          timezone: currentSettings.businessHours?.timezone || 'America/Sao_Paulo',
           schedule,
           exceptions
         }

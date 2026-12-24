@@ -14,7 +14,8 @@ function generateToken(user) {
       id: user.id,
       email: user.email,
       name: user.name,
-      role: user.role
+      role: user.role,
+      tokenScope: 'tenant_user'
     },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }

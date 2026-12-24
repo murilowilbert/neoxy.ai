@@ -1,4 +1,5 @@
 const authService = require('./authService');
+const superAdminService = require('./superAdminService');
 const tenantService = require('../tenants/tenantService');
 const prisma = require('../../database/prisma');
 const { isValidSlug } = require('../../middleware/security');
@@ -11,7 +12,12 @@ function requireAuth(req, res, next) {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = authService.verifyToken(token);
+    let decoded = null;
+    try {
+      decoded = superAdminService.verifySuperAdminToken(token);
+    } catch {
+      decoded = authService.verifyToken(token);
+    }
     req.user = decoded;
     next();
   } catch (err) {
@@ -20,10 +26,15 @@ function requireAuth(req, res, next) {
 }
 
 function requireSuperAdmin(req, res, next) {
-  if (!req.user || req.user.role !== 'SUPER_ADMIN') {
+  if (
+    !req.user ||
+    req.user.role !== 'SUPER_ADMIN' ||
+    req.user.tokenScope !== 'super_admin' ||
+    req.user.superAdminVerified !== true
+  ) {
     return res.status(403).json({
       success: false,
-      error: 'Acesso restrito ao administrador global da plataforma.'
+      error: 'Acesso restrito ao administrador global autenticado pelo servidor.'
     });
   }
   next();

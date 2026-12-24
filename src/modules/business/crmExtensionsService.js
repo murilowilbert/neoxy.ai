@@ -959,7 +959,38 @@ async function deletePromotion(tenantId, promoId) {
   });
 }
 
-async function getActivePromotions(tenantId) {
+function isCrmDisabledForContext(tenantOrContext) {
+  const t = tenantOrContext?.tenant || tenantOrContext;
+  if (!t || typeof t !== 'object') return false;
+  if (Array.isArray(t.parsedModules)) {
+    return !t.parsedModules.includes('crm');
+  }
+  if (Array.isArray(t.enabledModules)) {
+    return !t.enabledModules.includes('crm');
+  }
+  if (typeof t.enabledModules === 'string') {
+    try {
+      const mods = JSON.parse(t.enabledModules);
+      if (Array.isArray(mods)) return !mods.includes('crm');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function getActivePromotions(tenantIdOrTenant, options = {}) {
+  const contextTenant =
+    typeof tenantIdOrTenant === 'object' && tenantIdOrTenant !== null
+      ? tenantIdOrTenant
+      : options?.tenant;
+  if (isCrmDisabledForContext(contextTenant)) return [];
+  const tenantId =
+    typeof tenantIdOrTenant === 'object' && tenantIdOrTenant !== null
+      ? tenantIdOrTenant.id
+      : tenantIdOrTenant;
+  if (!tenantId) return [];
+
   const promos = await prisma.promotion.findMany({
     where: { tenantId, active: true },
     orderBy: { createdAt: 'desc' }
@@ -1090,8 +1121,10 @@ function renderQuickReplyVariables(content, tenant, customerName = '') {
     .replace(/\{\{instagram\}\}/gi, storeInfo.socialLinks?.instagram || '');
 }
 
-async function matchAutoQuickReply(tenant, incomingText, customerName = '') {
+async function matchAutoQuickReply(tenant, incomingText, customerName = '', options = {}) {
+  if (!tenant?.id || isCrmDisabledForContext(tenant)) return null;
   if (!incomingText || !incomingText.trim()) return null;
+  const dryRun = Boolean(options?.dryRun);
   const normalized = incomingText
     .toLowerCase()
     .normalize('NFD')
@@ -1116,17 +1149,20 @@ async function matchAutoQuickReply(tenant, incomingText, customerName = '') {
       .filter((k) => k.length >= 2);
 
     if (keywords.some((kw) => normalized.includes(kw))) {
-      await prisma.quickReply
-        .update({
-          where: { id: qr.id },
-          data: { usageCount: { increment: 1 } }
-        })
-        .catch(() => {});
+      if (!dryRun) {
+        await prisma.quickReply
+          .update({
+            where: { id: qr.id },
+            data: { usageCount: { increment: 1 } }
+          })
+          .catch(() => {});
+      }
 
       return {
         quickReply: qr,
         renderedText: renderQuickReplyVariables(qr.content, tenant, customerName),
-        triggerHandoff: Boolean(qr.triggerHandoff)
+        triggerHandoff: Boolean(qr.triggerHandoff),
+        ...(dryRun ? { dryRun: true } : {})
       };
     }
   }
@@ -1433,7 +1469,16 @@ async function getDemandInsights(tenantId, { scope = 'products', days = '30', q 
  * Monta contexto enxuto do cliente cadastrado no CRM (Client / WhatsAppContact)
  * para que a IA reconheça clientes recorrentes, nome e endereço salvo automaticamente.
  */
-async function buildCustomerProfileContext(tenantId, customerPhone) {
+async function buildCustomerProfileContext(tenantIdOrTenant, customerPhone, options = {}) {
+  const contextTenant =
+    typeof tenantIdOrTenant === 'object' && tenantIdOrTenant !== null
+      ? tenantIdOrTenant
+      : options?.tenant;
+  if (isCrmDisabledForContext(contextTenant)) return '';
+  const tenantId =
+    typeof tenantIdOrTenant === 'object' && tenantIdOrTenant !== null
+      ? tenantIdOrTenant.id
+      : tenantIdOrTenant;
   if (!tenantId || !customerPhone) return '';
   const variants = phoneVariantsBr(customerPhone);
   if (variants.length === 0) return '';

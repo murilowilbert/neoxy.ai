@@ -49,7 +49,18 @@ const TARGET_FILES = [
   'web/src/components/dashboard/linkhub/LinkHubBlocksEditor.tsx',
   'web/src/pages/PublicLinkHubPage.tsx',
   'web/src/components/WhatsAppContactPickerPopover.tsx',
-  'web/src/pages/DashboardPage.tsx'
+  'web/src/pages/DashboardPage.tsx',
+  'web/src/components/dashboard/superadmin/SuperAdminConsole.tsx',
+  'web/src/components/dashboard/superadmin/AdminAiBehaviorTab.tsx',
+  'web/src/components/dashboard/superadmin/AdminModulesTab.tsx',
+  'web/src/components/dashboard/superadmin/AdminFieldsTab.tsx',
+  'web/src/components/dashboard/superadmin/AdminAgendaTab.tsx',
+  'web/src/components/dashboard/prospecting/ProspectingTab.tsx',
+  'web/src/components/dashboard/prospecting/ProspectMapPicker.tsx',
+  'web/src/components/dashboard/prospecting/ProspectSearchModal.tsx',
+  'web/src/components/dashboard/prospecting/ProspectConfigModal.tsx',
+  'web/src/components/dashboard/prospecting/ProspectLeadDetailDrawer.tsx',
+  'web/src/components/dashboard/prospecting/ProspectOutreachPreviewModal.tsx'
 ];
 
 const RULES = [

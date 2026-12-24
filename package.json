@@ -17,6 +17,8 @@
     "test:billing": "node scripts/test_billing_module.js",
     "test:sales": "node scripts/test_sales_module.js",
     "test:prospecting": "node scripts/test_prospecting_module.js",
+    "test:stage1": "node scripts/test_stage1_admin_tools_triage.js",
+    "test:stages2_5": "node scripts/test_stages2_5_admin_panel.js",
     "test:links": "node scripts/test_linkhub_module.js",
     "test:email": "node scripts/test_email_service.js",
     "test:uiux": "node scripts/ui_ux_audit.js",

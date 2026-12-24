@@ -60,16 +60,25 @@ import {
   SalesAttachmentLightboxModal
 } from './AttachmentCardAndViewer';
 import {
+  CANONICAL_PAYMENT_KEY_TO_LABEL,
+  DEFAULT_PAYMENT_METHOD_OPTIONS,
+  DEFAULT_REFERRAL_SOURCE_OPTIONS,
   DEFAULT_SALES_QUOTE_CONFIG,
   EquipmentItem,
+  normalizePaymentMethodValue,
+  normalizeSalesQuoteConfigClient,
   PaymentMethodKey,
   QuoteStatusKey,
+  resolveCanonicalPaymentKey,
   SalesAttachment,
   SalesCustomField,
+  SalesFieldWidth,
   SalesQuoteConfig,
   SalesQuoteItem,
   SalesSelectedEquipment,
-  SalesSelectedService
+  SalesSelectedService,
+  StandardSalesFieldKey,
+  widthToColSpanClass
 } from './types';
 
 interface SaleQuoteModalProps {
@@ -89,7 +98,14 @@ interface SaleQuoteModalProps {
 
 type WizardStepKey = 'client' | 'service' | 'payment' | 'attachments';
 
-const REFERRAL_SOURCES = ['Facebook', 'Instagram', 'Google', 'Cartão/Panfleto', 'Indicação'];
+const PAYMENT_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  TO_DEFINE: Clock,
+  CASH: Banknote,
+  PIX: QrCode,
+  CREDIT_CARD: CreditCard,
+  DEBIT_CARD: WalletCards,
+  BOLETO: Barcode
+};
 
 const FacebookBrandIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" className={`${className} shrink-0 text-current`} fill="currentColor" aria-hidden="true">
@@ -126,19 +142,6 @@ function shortenServiceChipLabel(raw: string): string {
   }
   return trimmed;
 }
-
-const PAYMENT_OPTIONS: Array<{
-  key: PaymentMethodKey;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { key: 'TO_DEFINE', label: 'A definir', icon: Clock },
-  { key: 'CASH', label: 'Dinheiro', icon: Banknote },
-  { key: 'PIX', label: 'PIX', icon: QrCode },
-  { key: 'CREDIT_CARD', label: 'Cartão de Crédito', icon: CreditCard },
-  { key: 'DEBIT_CARD', label: 'Cartão de Débito', icon: WalletCards },
-  { key: 'BOLETO', label: 'Boleto', icon: Barcode }
-];
 
 function getTodayIsoBrt(): string {
   try {
@@ -221,10 +224,12 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
   onSaved,
   onNotify
 }) => {
-  const cfg = salesConfig || DEFAULT_SALES_QUOTE_CONFIG;
-  const fieldsCfg = cfg.fields || DEFAULT_SALES_QUOTE_CONFIG.fields;
-  const isEnabled = (key: keyof SalesQuoteConfig['fields']) => fieldsCfg[key]?.enabled !== false;
-  const labelFor = (key: keyof SalesQuoteConfig['fields'], fallback: string) =>
+  const cfg = useMemo(() => normalizeSalesQuoteConfigClient(salesConfig), [salesConfig]);
+  const fieldsCfg = cfg.fields;
+  const isEnabled = (key: StandardSalesFieldKey) => fieldsCfg[key]?.enabled !== false;
+  const isRequired = (key: StandardSalesFieldKey) =>
+    fieldsCfg[key]?.enabled !== false && Boolean(fieldsCfg[key]?.required);
+  const labelFor = (key: StandardSalesFieldKey, fallback: string) =>
     fieldsCfg[key]?.label || fallback;
 
   const [isMobile, setIsMobile] = useState(() =>
@@ -338,7 +343,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       setSelectedEquipment(Array.isArray(editingQuote.selectedEquipment) ? editingQuote.selectedEquipment : []);
       setNotes(editingQuote.notes || '');
       setTotalAmount(formatCurrencyFromNumberBrl(editingQuote.totalAmount));
-      setPaymentMethod((editingQuote.paymentMethod as PaymentMethodKey) || 'TO_DEFINE');
+      setPaymentMethod(normalizePaymentMethodValue(editingQuote.paymentMethod));
       setProfessionalId(editingQuote.professionalId || '');
       setProfessionalName(editingQuote.professionalName || '');
       setSignatureUrl(editingQuote.signatureUrl || '');
@@ -437,11 +442,19 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     return list;
   }, [cfg]);
 
+  useEffect(() => {
+    if (step === 'attachments' && !isEnabled('attachments')) {
+      setStep('client');
+    }
+  }, [step, cfg]);
+
   if (!open) return null;
 
   const currentStepIdx = Math.max(0, visibleSteps.findIndex((s) => s.key === step));
   const progressPct = Math.round(((currentStepIdx + 1) / visibleSteps.length) * 100);
   const parsedAmountNum = totalAmount.trim() ? parseDecimalNumber(totalAmount) : null;
+  const parsedLinearMetersNum = linearMeters.trim() ? parseDecimalNumber(linearMeters) : null;
+  const parsedCubicMetersNum = cubicMeters.trim() ? parseDecimalNumber(cubicMeters) : null;
   const activeServices = services.filter((s) => s.active !== false);
   const activeProfessionals = professionals.filter((p) => p.active !== false);
   const activeEquipment = equipment.filter((e) => e.active !== false);
@@ -454,27 +467,53 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
   if (parsedAmountNum === null || !Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0) {
     missingEssentialItems.push({ label: 'Valor total', step: 'payment' });
   }
-  if (fieldsCfg.cpfCnpj?.enabled && fieldsCfg.cpfCnpj?.required && !customerDocument.trim()) {
+  if (isRequired('cpfCnpj') && !customerDocument.trim()) {
     missingEssentialItems.push({ label: labelFor('cpfCnpj', 'CPF/CNPJ'), step: 'client' });
   }
-  if (fieldsCfg.email?.enabled && fieldsCfg.email?.required && !customerEmail.trim()) {
+  if (isRequired('email') && !customerEmail.trim()) {
     missingEssentialItems.push({ label: labelFor('email', 'E-mail'), step: 'client' });
   }
-  if (fieldsCfg.address?.enabled && fieldsCfg.address?.required && !addressStreet.trim()) {
-    missingEssentialItems.push({ label: 'Endereço', step: 'client' });
+  if (isRequired('address') && !addressStreet.trim()) {
+    missingEssentialItems.push({ label: labelFor('address', 'Endereço'), step: 'client' });
   }
-  if (
-    fieldsCfg.servicesChecklist?.enabled &&
-    fieldsCfg.servicesChecklist?.required &&
-    selectedServices.length === 0
-  ) {
+  if (isRequired('servicesChecklist') && selectedServices.length === 0) {
     missingEssentialItems.push({ label: labelFor('servicesChecklist', 'Serviços'), step: 'service' });
   }
-  if (fieldsCfg.professional?.enabled && fieldsCfg.professional?.required && !professionalName.trim()) {
+  if (
+    isRequired('linearMeters') &&
+    (parsedLinearMetersNum === null || !Number.isFinite(parsedLinearMetersNum) || parsedLinearMetersNum <= 0)
+  ) {
+    missingEssentialItems.push({ label: labelFor('linearMeters', 'Total de metros lineares'), step: 'service' });
+  }
+  if (
+    isRequired('cubicMeters') &&
+    (parsedCubicMetersNum === null || !Number.isFinite(parsedCubicMetersNum) || parsedCubicMetersNum <= 0)
+  ) {
+    missingEssentialItems.push({ label: labelFor('cubicMeters', 'Total de metros cúbicos'), step: 'service' });
+  }
+  if (isRequired('equipment') && selectedEquipment.length === 0) {
+    missingEssentialItems.push({ label: labelFor('equipment', 'Equipamentos utilizados'), step: 'service' });
+  }
+  if (isRequired('notes') && !notes.trim()) {
+    missingEssentialItems.push({ label: labelFor('notes', 'Observações'), step: 'service' });
+  }
+  if (isRequired('professional') && !professionalName.trim()) {
     missingEssentialItems.push({ label: labelFor('professional', 'Profissional'), step: 'payment' });
   }
+  if (isRequired('paymentMethod') && (!paymentMethod || paymentMethod === 'TO_DEFINE')) {
+    missingEssentialItems.push({ label: labelFor('paymentMethod', 'Forma de pagamento'), step: 'payment' });
+  }
+  if (isRequired('clientSignature') && !signatureUrl && !signatureDataUrl) {
+    missingEssentialItems.push({ label: labelFor('clientSignature', 'Assinatura do contratante'), step: 'payment' });
+  }
+  if (isRequired('referralSource') && !referralSource.trim()) {
+    missingEssentialItems.push({ label: labelFor('referralSource', 'Como você nos encontrou?'), step: 'payment' });
+  }
+  if (isRequired('attachments') && attachments.length === 0) {
+    missingEssentialItems.push({ label: labelFor('attachments', 'Anexos'), step: 'attachments' });
+  }
   for (const cf of cfg.customFields || []) {
-    if (cf.required) {
+    if (cf.enabled !== false && cf.required) {
       const val = customFieldsData[cf.id];
       if (val === undefined || val === null || String(val).trim() === '' || val === false) {
         missingEssentialItems.push({ label: cf.label, step: cf.tab });
@@ -664,92 +703,564 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     }
   }
 
-  function renderCustomFields(tabKey: 'client' | 'service' | 'payment') {
-    const list: SalesCustomField[] = (cfg.customFields || []).filter((f) => f.tab === tabKey);
-    if (list.length === 0) return null;
+  const paymentSelectOptions = (() => {
+    const rawOpts =
+      fieldsCfg.paymentMethod?.options && fieldsCfg.paymentMethod.options.length > 0
+        ? fieldsCfg.paymentMethod.options
+        : DEFAULT_PAYMENT_METHOD_OPTIONS;
+    const seen = new Set<string>();
+    const list: Array<{ value: string; label: string; icon: React.ReactNode }> = [];
+
+    for (const rawOpt of rawOpts) {
+      const text = String(rawOpt || '').trim();
+      if (!text) continue;
+      const canonical = resolveCanonicalPaymentKey(text);
+      const value = canonical || text;
+      if (seen.has(value)) continue;
+      seen.add(value);
+      const displayLabel =
+        canonical && text.toUpperCase() === canonical
+          ? CANONICAL_PAYMENT_KEY_TO_LABEL[canonical] || text
+          : text;
+      const Icon = (canonical && PAYMENT_ICON_MAP[canonical]) || WalletCards;
+      list.push({
+        value,
+        label: displayLabel,
+        icon: <Icon className="w-4 h-4 text-current" />
+      });
+    }
+
+    if (paymentMethod && !seen.has(paymentMethod)) {
+      const canonical = resolveCanonicalPaymentKey(paymentMethod);
+      const Icon = (canonical && PAYMENT_ICON_MAP[canonical]) || WalletCards;
+      list.push({
+        value: paymentMethod,
+        label: CANONICAL_PAYMENT_KEY_TO_LABEL[paymentMethod] || paymentMethod,
+        icon: <Icon className="w-4 h-4 text-current" />
+      });
+    }
+    return list;
+  })();
+
+  const referralSelectOptions = (() => {
+    const rawOpts =
+      fieldsCfg.referralSource?.options && fieldsCfg.referralSource.options.length > 0
+        ? fieldsCfg.referralSource.options
+        : DEFAULT_REFERRAL_SOURCE_OPTIONS;
+    const seen = new Set<string>();
+    const list: Array<{ value: string; label: string; icon?: React.ReactNode }> = [
+      { value: '', label: 'Não informado' }
+    ];
+    for (const rawOpt of rawOpts) {
+      const text = String(rawOpt || '').trim();
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      list.push({ value: text, label: text, icon: renderReferralIcon(text) });
+    }
+    if (referralSource && !seen.has(referralSource)) {
+      list.push({
+        value: referralSource,
+        label: referralSource,
+        icon: renderReferralIcon(referralSource)
+      });
+    }
+    return list;
+  })();
+
+  const isPixSelected = resolveCanonicalPaymentKey(paymentMethod) === 'PIX';
+
+  function renderCustomFieldControl(cf: SalesCustomField) {
+    const colClass = widthToColSpanClass(
+      cf.width || (cf.type === 'textarea' || cf.type === 'checkbox' ? 'full' : 'half')
+    );
+    const val = customFieldsData[cf.id];
+
+    if (cf.type === 'checkbox') {
+      return (
+        <label
+          key={`cf-${cf.id}`}
+          data-testid={`sales-custom-field-${cf.id}`}
+          className={`${colClass} flex items-center justify-between p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] cursor-pointer`}
+        >
+          <span className="text-xs font-medium text-[var(--nx-text)]">
+            {cf.label}
+            {cf.required ? ' *' : ''}
+          </span>
+          <input
+            type="checkbox"
+            checked={Boolean(val)}
+            onChange={(e) =>
+              setCustomFieldsData((prev) => ({ ...prev, [cf.id]: e.target.checked }))
+            }
+            className="w-4 h-4 accent-[#0A0A0B] dark:accent-[#D4FF00]"
+          />
+        </label>
+      );
+    }
+
+    if (cf.type === 'textarea') {
+      return (
+        <div key={`cf-${cf.id}`} className={`${colClass} nx-field !mb-0`}>
+          <textarea
+            rows={3}
+            placeholder=" "
+            title={cf.placeholder || undefined}
+            data-testid={`sales-custom-field-${cf.id}`}
+            value={String(val || '')}
+            onChange={(e) =>
+              setCustomFieldsData((prev) => ({ ...prev, [cf.id]: e.target.value }))
+            }
+          />
+          <label>
+            {cf.label}
+            {cf.required ? ' *' : ''}
+          </label>
+        </div>
+      );
+    }
+
+    if (cf.type === 'select') {
+      const opts = (cf.options || []).map((o) => ({ value: o, label: o }));
+      if (val && !opts.some((o) => o.value === String(val))) {
+        opts.push({ value: String(val), label: String(val) });
+      }
+      return (
+        <CustomSelect
+          key={`cf-${cf.id}`}
+          label={`${cf.label}${cf.required ? ' *' : ''}`}
+          className={`${colClass} !mb-0`}
+          testId={`sales-custom-field-${cf.id}`}
+          value={String(val || '')}
+          onChange={(v) => setCustomFieldsData((prev) => ({ ...prev, [cf.id]: v }))}
+          options={[{ value: '', label: cf.placeholder || 'Selecionar...' }, ...opts]}
+        />
+      );
+    }
 
     return (
-      <div className="pt-3 border-t border-[var(--nx-border)] space-y-3">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-subtle)]">
-          Campos Personalizados
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {list.map((cf) => {
-            const val = customFieldsData[cf.id];
-            if (cf.type === 'checkbox') {
-              return (
-                <label
-                  key={cf.id}
-                  className="sm:col-span-2 flex items-center justify-between p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] cursor-pointer"
-                >
-                  <span className="text-xs font-medium text-[var(--nx-text)]">
-                    {cf.label}{cf.required ? ' *' : ''}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(val)}
-                    onChange={(e) =>
-                      setCustomFieldsData((prev) => ({ ...prev, [cf.id]: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-[#0A0A0B] dark:accent-[#D4FF00]"
-                  />
-                </label>
-              );
-            }
-            if (cf.type === 'textarea') {
-              return (
-                <div key={cf.id} className="sm:col-span-2 nx-field !mb-0">
-                  <textarea
-                    rows={3}
-                    placeholder=" "
-                    value={String(val || '')}
-                    onChange={(e) =>
-                      setCustomFieldsData((prev) => ({ ...prev, [cf.id]: e.target.value }))
-                    }
-                  />
-                  <label>{cf.label}{cf.required ? ' *' : ''}</label>
-                </div>
-              );
-            }
-            if (cf.type === 'select') {
-              return (
-                <CustomSelect
-                  key={cf.id}
-                  label={`${cf.label}${cf.required ? ' *' : ''}`}
-                  className="!mb-0"
-                  value={String(val || '')}
-                  onChange={(v) => setCustomFieldsData((prev) => ({ ...prev, [cf.id]: v }))}
-                  options={[
-                    { value: '', label: 'Selecionar...' },
-                    ...(cf.options || []).map((o) => ({ value: o, label: o }))
-                  ]}
-                />
-              );
-            }
-            return (
-              <div key={cf.id} className="nx-field !mb-0">
-                <input
-                  type="text"
-                  inputMode={cf.type === 'number' ? 'decimal' : undefined}
-                  placeholder=" "
-                  value={String(val || '')}
-                  onChange={(e) =>
-                    setCustomFieldsData((prev) => ({
-                      ...prev,
-                      [cf.id]:
-                        cf.type === 'number'
-                          ? e.target.value.replace(/[^\d.,-]/g, '')
-                          : e.target.value
-                    }))
-                  }
-                />
-                <label>{cf.label}{cf.required ? ' *' : ''}</label>
-              </div>
-            );
-          })}
-        </div>
+      <div key={`cf-${cf.id}`} className={`${colClass} nx-field !mb-0`}>
+        <input
+          type="text"
+          inputMode={cf.type === 'number' ? 'decimal' : undefined}
+          placeholder=" "
+          title={cf.placeholder || undefined}
+          data-testid={`sales-custom-field-${cf.id}`}
+          value={String(val || '')}
+          onChange={(e) =>
+            setCustomFieldsData((prev) => ({
+              ...prev,
+              [cf.id]:
+                cf.type === 'number'
+                  ? e.target.value.replace(/[^\d.,-]/g, '')
+                  : e.target.value
+            }))
+          }
+        />
+        <label>
+          {cf.label}
+          {cf.required ? ' *' : ''}
+        </label>
       </div>
     );
+  }
+
+  function renderOrderedStepItems(tabKey: 'client' | 'service' | 'payment') {
+    type OrderedItem = {
+      id: string;
+      order: number;
+      seq: number;
+      render: () => React.ReactNode;
+    };
+    const items: OrderedItem[] = [];
+    let seq = 0;
+
+    const pushStandard = (
+      key: StandardSalesFieldKey,
+      fallbackOrder: number,
+      fallbackWidth: SalesFieldWidth,
+      renderer: (colClass: string) => React.ReactNode
+    ) => {
+      if (!isEnabled(key)) return;
+      const f = fieldsCfg[key];
+      const order = typeof f?.order === 'number' ? f.order : fallbackOrder;
+      const colClass = widthToColSpanClass(f?.width || fallbackWidth);
+      items.push({ id: `std-${key}`, order, seq: seq++, render: () => renderer(colClass) });
+    };
+
+    if (tabKey === 'client') {
+      pushStandard('cpfCnpj', 10, 'full', (colClass) => (
+        <CnpjLookupField
+          key="std-cpfCnpj"
+          className={colClass}
+          value={customerDocument}
+          onChange={setCustomerDocument}
+          label={labelFor('cpfCnpj', 'CPF / CNPJ')}
+          required={isRequired('cpfCnpj')}
+          clients={clients}
+          selectedClientId={clientId || null}
+          onApplyRegisteredClient={applyRegisteredClient}
+          onApplyCnpjData={applyCnpjLookup}
+          onPreviewChange={setCnpjPreview}
+          testId="sales-cnpj-input"
+        />
+      ));
+
+      pushStandard('email', 20, 'half', (colClass) => (
+        <EmailAutocompleteField
+          key="std-email"
+          label={`${labelFor('email', 'E-mail')}${isRequired('email') ? ' *' : ''}`}
+          required={isRequired('email')}
+          value={customerEmail}
+          onChange={setCustomerEmail}
+          ghostValue={cnpjPreview?.email}
+          testId="sales-email-input"
+          suggestionsTestId="sales-email-suggestions"
+          className={`${colClass} !mb-0`}
+        />
+      ));
+
+      pushStandard('address', 30, 'full', (colClass) => (
+        <div key="std-address" className={`${colClass} space-y-3`}>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressCep && cnpjPreview?.cep ? 'nx-field--ghost' : ''}`}>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder=" "
+                value={addressCep}
+                data-testid="sales-cep-input"
+                onChange={(e) => setAddressCep(formatCep(e.target.value))}
+              />
+              {!addressCep && cnpjPreview?.cep && (
+                <span className="nx-ghost-value !right-3">{formatCep(cnpjPreview.cep)}</span>
+              )}
+              <label>CEP</label>
+              {cepLoading && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--nx-primary)] absolute right-3 top-1/2 -translate-y-1/2" />
+              )}
+            </div>
+
+            <div className={`sm:col-span-5 nx-field !mb-0 relative ${!addressCity && cnpjPreview?.city ? 'nx-field--ghost' : ''}`}>
+              <input
+                type="text"
+                placeholder=" "
+                value={addressCity}
+                data-testid="sales-city-input"
+                onChange={(e) => setAddressCity(e.target.value)}
+              />
+              {!addressCity && cnpjPreview?.city && (
+                <span className="nx-ghost-value !right-3">{cnpjPreview.city}</span>
+              )}
+              <label>Cidade</label>
+            </div>
+
+            <div className={`sm:col-span-3 ${!addressState && cnpjPreview?.state ? 'nx-field--ghost' : ''}`}>
+              <UfSelectField
+                value={addressState}
+                onChange={setAddressState}
+                ghostValue={cnpjPreview?.state}
+                testId="sales-uf-select"
+                className="!mb-0"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className={`sm:col-span-6 nx-field !mb-0 relative ${!addressStreet && cnpjPreview?.street ? 'nx-field--ghost' : ''}`}>
+              <input
+                type="text"
+                placeholder=" "
+                value={addressStreet}
+                data-testid="sales-street-input"
+                onChange={(e) => setAddressStreet(e.target.value)}
+              />
+              {!addressStreet && cnpjPreview?.street && (
+                <span className="nx-ghost-value !right-3">{cnpjPreview.street}</span>
+              )}
+              <label>Endereço (Rua / Av.){isRequired('address') ? ' *' : ''}</label>
+            </div>
+
+            <div className={`sm:col-span-2 nx-field !mb-0 relative ${!addressNumber && cnpjPreview?.number ? 'nx-field--ghost' : ''}`}>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder=" "
+                value={addressNumber}
+                data-testid="sales-number-input"
+                onChange={(e) => setAddressNumber(e.target.value)}
+              />
+              {!addressNumber && cnpjPreview?.number && (
+                <span className="nx-ghost-value !right-2">{cnpjPreview.number}</span>
+              )}
+              <label>Nº</label>
+            </div>
+
+            <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressDistrict && cnpjPreview?.district ? 'nx-field--ghost' : ''}`}>
+              <input
+                type="text"
+                placeholder=" "
+                value={addressDistrict}
+                data-testid="sales-district-input"
+                onChange={(e) => setAddressDistrict(e.target.value)}
+              />
+              {!addressDistrict && cnpjPreview?.district && (
+                <span className="nx-ghost-value !right-3">{cnpjPreview.district}</span>
+              )}
+              <label>Bairro</label>
+            </div>
+          </div>
+        </div>
+      ));
+    }
+
+    if (tabKey === 'service') {
+      pushStandard('servicesChecklist', 10, 'full', (colClass) => (
+        <div key="std-servicesChecklist" className={colClass}>
+          <MultiSelectDropdown
+            label={`${labelFor('servicesChecklist', 'Serviços')}${isRequired('servicesChecklist') ? ' *' : ''}`}
+            placeholder="Selecionar serviços"
+            singularNoun="serviço"
+            pluralNoun="serviços"
+            formatChipLabel={shortenServiceChipLabel}
+            onClearAll={() => setSelectedServices([])}
+            testId="sales-services-dropdown"
+            emptyText="Nenhum serviço cadastrado na Grade de Serviços."
+            options={activeServices.map((svc) => ({
+              id: svc.id,
+              label: svc.name
+            }))}
+            selectedIds={selectedServices.map((s) => s.id || '').filter(Boolean)}
+            selectedLabels={selectedServices.map((s) => s.name)}
+            onToggle={(opt) => {
+              const found = activeServices.find((s) => s.id === opt.id);
+              if (found) toggleService(found);
+            }}
+          />
+        </div>
+      ));
+
+      pushStandard('linearMeters', 20, 'half', (colClass) => (
+        <NumberField
+          key="std-linearMeters"
+          label={`${labelFor('linearMeters', 'Total de metros lineares')}${isRequired('linearMeters') ? ' *' : ''}`}
+          required={isRequired('linearMeters')}
+          value={linearMeters}
+          onChange={setLinearMeters}
+          step={0.5}
+          min={0}
+          className={`${colClass} !mb-0`}
+        />
+      ));
+
+      pushStandard('cubicMeters', 30, 'half', (colClass) => (
+        <NumberField
+          key="std-cubicMeters"
+          label={`${labelFor('cubicMeters', 'Total de metros cúbicos')}${isRequired('cubicMeters') ? ' *' : ''}`}
+          required={isRequired('cubicMeters')}
+          value={cubicMeters}
+          onChange={setCubicMeters}
+          step={0.5}
+          min={0}
+          className={`${colClass} !mb-0`}
+        />
+      ));
+
+      pushStandard('equipment', 40, 'full', (colClass) => (
+        <div key="std-equipment" className={colClass}>
+          <MultiSelectDropdown
+            label={`${labelFor('equipment', 'Equipamentos utilizados')}${isRequired('equipment') ? ' *' : ''}`}
+            placeholder="Selecionar equipamentos"
+            singularNoun="equipamento"
+            pluralNoun="equipamentos"
+            onClearAll={() => setSelectedEquipment([])}
+            testId="sales-equipment-dropdown"
+            emptyText="Cadastre equipamentos em Pessoas → Equipe → Equipamentos."
+            options={activeEquipment.map((eq) => ({
+              id: eq.id,
+              label: eq.name,
+              subtitle: eq.category || undefined
+            }))}
+            selectedIds={selectedEquipment.map((e) => e.id || '').filter(Boolean)}
+            selectedLabels={selectedEquipment.map((e) => e.name)}
+            onToggle={(opt) => {
+              const found = activeEquipment.find((e) => e.id === opt.id);
+              if (found) toggleEquipmentItem(found);
+            }}
+          />
+        </div>
+      ));
+
+      pushStandard('notes', 50, 'full', (colClass) => (
+        <div key="std-notes" className={`${colClass} nx-field !mb-0`}>
+          <textarea
+            rows={3}
+            placeholder=" "
+            value={notes}
+            data-testid="sales-notes-input"
+            onChange={(e) => setNotes(e.target.value)}
+          />
+          <label>{labelFor('notes', 'Observações')}{isRequired('notes') ? ' *' : ''}</label>
+        </div>
+      ));
+    }
+
+    if (tabKey === 'payment') {
+      pushStandard('professional', 10, 'half', (colClass) => (
+        <CustomSelect
+          key="std-professional"
+          label={`${labelFor('professional', 'Profissional')}${isRequired('professional') ? ' *' : ''}`}
+          className={`${colClass} !mb-0`}
+          value={professionalId}
+          onChange={(val) => {
+            setProfessionalId(val);
+            const found = activeProfessionals.find((p) => p.id === val);
+            setProfessionalName(found ? found.name : '');
+          }}
+          options={[
+            { value: '', label: 'Selecionar profissional...' },
+            ...activeProfessionals.map((p) => ({
+              value: p.id,
+              label: p.role ? `${p.name} (${p.role})` : p.name
+            }))
+          ]}
+        />
+      ));
+
+      pushStandard('paymentMethod', 20, 'full', (colClass) => (
+        <div key="std-paymentMethod" className={`${colClass} flex items-center gap-3 transition-all`}>
+          <CustomSelect
+            label={`${labelFor('paymentMethod', 'Forma de pagamento')}${isRequired('paymentMethod') ? ' *' : ''}`}
+            testId="sales-payment-method-select"
+            className="flex-1 min-w-0 !mb-0"
+            value={paymentMethod}
+            onChange={(val) => setPaymentMethod(val as PaymentMethodKey)}
+            options={paymentSelectOptions}
+          />
+
+          {isPixSelected && isEnabled('pixQrCode') && (
+            <button
+              type="button"
+              data-testid="sales-show-pix-qr-btn"
+              onClick={() => setPixModalOpen(true)}
+              title="Mostrar QR Code e Chave PIX na tela"
+              aria-label="Mostrar QR Code e Chave PIX na tela"
+              className="h-[52px] w-[52px] md:h-[46px] md:w-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-white dark:bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[var(--nx-text)] inline-flex items-center justify-center shrink-0 transition-all active:scale-95 animate-fade-up shadow-2xs"
+            >
+              <QrCode className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+      ));
+
+      if (!isEnabled('paymentMethod') && isEnabled('pixQrCode')) {
+        pushStandard('pixQrCode', 30, 'full', (colClass) => (
+          <div key="std-pixQrCode" className={colClass}>
+            <button
+              type="button"
+              data-testid="sales-show-pix-qr-btn"
+              onClick={() => setPixModalOpen(true)}
+              className="w-full h-11 px-4 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.99]"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>{labelFor('pixQrCode', 'Mostrar QR Code PIX')}</span>
+            </button>
+          </div>
+        ));
+      }
+
+      pushStandard('clientSignature', 40, 'full', (colClass) => (
+        <div key="std-clientSignature" className={`${colClass} space-y-2`}>
+          <span className="text-xs font-bold text-[var(--nx-text)] block">
+            {labelFor('clientSignature', 'Assinatura do contratante')}
+            {isRequired('clientSignature') ? ' *' : ''}
+          </span>
+
+          {signatureDataUrl || signatureUrl ? (
+            <div className="relative p-3.5 rounded-xl border-2 border-dashed border-[var(--nx-border-strong)] bg-white flex items-center justify-center min-h-[112px]">
+              <div className="absolute top-2 right-2 flex items-center gap-1.5 z-10">
+                <button
+                  type="button"
+                  data-testid="sales-open-signature-btn"
+                  onClick={() => setSignatureModalOpen(true)}
+                  title="Refazer assinatura"
+                  aria-label="Refazer assinatura"
+                  className="w-8 h-8 rounded-lg border border-zinc-200 bg-white/95 hover:bg-zinc-100 text-zinc-700 inline-flex items-center justify-center transition-colors active:scale-95 shadow-xs"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="sales-remove-signature-btn"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Remover assinatura?',
+                      message: 'Deseja realmente apagar a assinatura capturada deste orçamento?',
+                      confirmLabel: 'Remover',
+                      variant: 'danger'
+                    });
+                    if (!ok) return;
+                    setSignatureDataUrl('');
+                    setSignatureUrl('');
+                  }}
+                  title="Remover assinatura"
+                  aria-label="Remover assinatura"
+                  className="w-8 h-8 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center transition-colors active:scale-95 shadow-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <img
+                src={signatureDataUrl || signatureUrl}
+                alt="Assinatura do contratante"
+                className="w-auto max-w-full max-h-24 object-contain mx-auto block"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="sales-open-signature-btn"
+              onClick={() => setSignatureModalOpen(true)}
+              className="w-full h-24 rounded-xl border-2 border-dashed border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] bg-[var(--nx-bg)] flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors active:scale-[0.99]"
+            >
+              <PenTool className="w-5 h-5" />
+              <span>Toque para coletar assinatura do contratante</span>
+            </button>
+          )}
+        </div>
+      ));
+
+      pushStandard('referralSource', 50, 'full', (colClass) => (
+        <CustomSelect
+          key="std-referralSource"
+          label={`${labelFor('referralSource', 'Como você nos encontrou?')}${
+            isRequired('referralSource') ? ' *' : ' (opcional)'
+          }`}
+          testId="sales-referral-select"
+          className={`${colClass} !mb-0`}
+          value={referralSource}
+          onChange={setReferralSource}
+          options={referralSelectOptions}
+        />
+      ));
+    }
+
+    const enabledCustom = (cfg.customFields || []).filter(
+      (f) => f.tab === tabKey && f.enabled !== false
+    );
+    enabledCustom.forEach((cf, idx) => {
+      const order = typeof cf.order === 'number' ? cf.order : (idx + 1) * 10 + 100;
+      items.push({
+        id: `cf-${cf.id}`,
+        order,
+        seq: seq++,
+        render: () => renderCustomFieldControl(cf)
+      });
+    });
+
+    items.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.seq - b.seq));
+    if (items.length === 0) return null;
+    return <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">{items.map((it) => it.render())}</div>;
   }
 
   const stepBody = (
@@ -759,7 +1270,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'client' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-client">
-          {/* Nome + Botão Buscar Clientes Cadastrados + Data */}
+          {/* Âncoras fixas do cliente: Nome + Data + Telefone WhatsApp */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className={`sm:col-span-8 nx-field !mb-0 relative ${!customerName && cnpjPreview?.name ? 'nx-field--ghost' : ''}`}>
               <input
@@ -807,27 +1318,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 ariaLabel="Data do orçamento"
               />
             </div>
-          </div>
 
-          {/* CPF/CNPJ com busca automática + preview ghost + confirmação compacta */}
-          {isEnabled('cpfCnpj') && (
-            <CnpjLookupField
-              value={customerDocument}
-              onChange={setCustomerDocument}
-              label={labelFor('cpfCnpj', 'CPF / CNPJ')}
-              required={fieldsCfg.cpfCnpj?.required}
-              clients={clients}
-              selectedClientId={clientId || null}
-              onApplyRegisteredClient={applyRegisteredClient}
-              onApplyCnpjData={applyCnpjLookup}
-              onPreviewChange={setCnpjPreview}
-              testId="sales-cnpj-input"
-            />
-          )}
-
-          {/* Contato: Telefone WhatsApp + E-mail */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className={`nx-field !mb-0 relative ${!customerPhone && cnpjPreview?.phone ? 'nx-field--ghost' : ''}`}>
+            <div className={`sm:col-span-12 nx-field !mb-0 relative ${!customerPhone && cnpjPreview?.phone ? 'nx-field--ghost' : ''}`}>
               <input
                 type="tel"
                 inputMode="tel"
@@ -848,115 +1340,9 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 />
               </div>
             </div>
-
-            {isEnabled('email') && (
-              <EmailAutocompleteField
-                label={`${labelFor('email', 'E-mail')}${fieldsCfg.email?.required ? ' *' : ''}`}
-                value={customerEmail}
-                onChange={setCustomerEmail}
-                ghostValue={cnpjPreview?.email}
-                testId="sales-email-input"
-                suggestionsTestId="sales-email-suggestions"
-                className="!mb-0"
-              />
-            )}
           </div>
 
-          {/* Endereço completo: CEP (auto Cidade/UF), Cidade, UF, Endereço, Nº, Bairro */}
-          {isEnabled('address') && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressCep && cnpjPreview?.cep ? 'nx-field--ghost' : ''}`}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder=" "
-                    value={addressCep}
-                    data-testid="sales-cep-input"
-                    onChange={(e) => setAddressCep(formatCep(e.target.value))}
-                  />
-                  {!addressCep && cnpjPreview?.cep && (
-                    <span className="nx-ghost-value !right-3">{formatCep(cnpjPreview.cep)}</span>
-                  )}
-                  <label>CEP</label>
-                  {cepLoading && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--nx-primary)] absolute right-3 top-1/2 -translate-y-1/2" />
-                  )}
-                </div>
-
-                <div className={`sm:col-span-5 nx-field !mb-0 relative ${!addressCity && cnpjPreview?.city ? 'nx-field--ghost' : ''}`}>
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={addressCity}
-                    data-testid="sales-city-input"
-                    onChange={(e) => setAddressCity(e.target.value)}
-                  />
-                  {!addressCity && cnpjPreview?.city && (
-                    <span className="nx-ghost-value !right-3">{cnpjPreview.city}</span>
-                  )}
-                  <label>Cidade</label>
-                </div>
-
-                <div className={`sm:col-span-3 ${!addressState && cnpjPreview?.state ? 'nx-field--ghost' : ''}`}>
-                  <UfSelectField
-                    value={addressState}
-                    onChange={setAddressState}
-                    ghostValue={cnpjPreview?.state}
-                    testId="sales-uf-select"
-                    className="!mb-0"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className={`sm:col-span-6 nx-field !mb-0 relative ${!addressStreet && cnpjPreview?.street ? 'nx-field--ghost' : ''}`}>
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={addressStreet}
-                    data-testid="sales-street-input"
-                    onChange={(e) => setAddressStreet(e.target.value)}
-                  />
-                  {!addressStreet && cnpjPreview?.street && (
-                    <span className="nx-ghost-value !right-3">{cnpjPreview.street}</span>
-                  )}
-                  <label>Endereço (Rua / Av.)</label>
-                </div>
-
-                <div className={`sm:col-span-2 nx-field !mb-0 relative ${!addressNumber && cnpjPreview?.number ? 'nx-field--ghost' : ''}`}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder=" "
-                    value={addressNumber}
-                    data-testid="sales-number-input"
-                    onChange={(e) => setAddressNumber(e.target.value)}
-                  />
-                  {!addressNumber && cnpjPreview?.number && (
-                    <span className="nx-ghost-value !right-2">{cnpjPreview.number}</span>
-                  )}
-                  <label>Nº</label>
-                </div>
-
-                <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressDistrict && cnpjPreview?.district ? 'nx-field--ghost' : ''}`}>
-                  <input
-                    type="text"
-                    placeholder=" "
-                    value={addressDistrict}
-                    data-testid="sales-district-input"
-                    onChange={(e) => setAddressDistrict(e.target.value)}
-                  />
-                  {!addressDistrict && cnpjPreview?.district && (
-                    <span className="nx-ghost-value !right-3">{cnpjPreview.district}</span>
-                  )}
-                  <label>Bairro</label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {renderCustomFields('client')}
+          {renderOrderedStepItems('client')}
         </div>
       )}
 
@@ -965,95 +1351,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'service' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-service">
-          {/* Serviços (Dropdown Multi-Select mobile-first) */}
-          {isEnabled('servicesChecklist') && (
-            <MultiSelectDropdown
-              label={labelFor('servicesChecklist', 'Serviços')}
-              placeholder="Selecionar serviços"
-              singularNoun="serviço"
-              pluralNoun="serviços"
-              formatChipLabel={shortenServiceChipLabel}
-              onClearAll={() => setSelectedServices([])}
-              testId="sales-services-dropdown"
-              emptyText="Nenhum serviço cadastrado na Grade de Serviços."
-              options={activeServices.map((svc) => ({
-                id: svc.id,
-                label: svc.name
-              }))}
-              selectedIds={selectedServices.map((s) => s.id || '').filter(Boolean)}
-              selectedLabels={selectedServices.map((s) => s.name)}
-              onToggle={(opt) => {
-                const found = activeServices.find((s) => s.id === opt.id);
-                if (found) toggleService(found);
-              }}
-            />
-          )}
-
-          {/* Metragens: Total de metros lineares + Total de metros cúbicos */}
-          {(isEnabled('linearMeters') || isEnabled('cubicMeters')) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {isEnabled('linearMeters') && (
-                <NumberField
-                  label={labelFor('linearMeters', 'Total de metros lineares')}
-                  value={linearMeters}
-                  onChange={setLinearMeters}
-                  step={0.5}
-                  min={0}
-                  className="!mb-0"
-                />
-              )}
-              {isEnabled('cubicMeters') && (
-                <NumberField
-                  label={labelFor('cubicMeters', 'Total de metros cúbicos')}
-                  value={cubicMeters}
-                  onChange={setCubicMeters}
-                  step={0.5}
-                  min={0}
-                  className="!mb-0"
-                />
-              )}
-            </div>
-          )}
-
-          {/* Equipamentos utilizados (Dropdown Multi-Select mobile-first) */}
-          {isEnabled('equipment') && (
-            <MultiSelectDropdown
-              label={labelFor('equipment', 'Equipamentos utilizados')}
-              placeholder="Selecionar equipamentos"
-              singularNoun="equipamento"
-              pluralNoun="equipamentos"
-              onClearAll={() => setSelectedEquipment([])}
-              testId="sales-equipment-dropdown"
-              emptyText="Cadastre equipamentos em Pessoas → Equipe → Equipamentos."
-              options={activeEquipment.map((eq) => ({
-                id: eq.id,
-                label: eq.name,
-                subtitle: eq.category || undefined
-              }))}
-              selectedIds={selectedEquipment.map((e) => e.id || '').filter(Boolean)}
-              selectedLabels={selectedEquipment.map((e) => e.name)}
-              onToggle={(opt) => {
-                const found = activeEquipment.find((e) => e.id === opt.id);
-                if (found) toggleEquipmentItem(found);
-              }}
-            />
-          )}
-
-          {/* Observações */}
-          {isEnabled('notes') && (
-            <div className="nx-field !mb-0">
-              <textarea
-                rows={3}
-                placeholder=" "
-                value={notes}
-                data-testid="sales-notes-input"
-                onChange={(e) => setNotes(e.target.value)}
-              />
-              <label>{labelFor('notes', 'Observações')}</label>
-            </div>
-          )}
-
-          {renderCustomFields('service')}
+          {renderOrderedStepItems('service')}
         </div>
       )}
 
@@ -1062,9 +1360,9 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'payment' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-payment">
-          {/* Valor Total + Profissional */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="nx-field !mb-0">
+          {/* Âncora fixa do pagamento: Valor Total */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-12 nx-field !mb-0">
               <input
                 type="text"
                 inputMode="numeric"
@@ -1074,146 +1372,11 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 data-testid="sales-total-amount-input"
                 onChange={(e) => setTotalAmount(formatCurrencyMaskBrl(e.target.value))}
               />
-              <label>Valor Total (R$)</label>
+              <label>Valor Total (R$) *</label>
             </div>
-
-            {isEnabled('professional') && (
-              <CustomSelect
-                label={labelFor('professional', 'Profissional')}
-                className="!mb-0"
-                value={professionalId}
-                onChange={(val) => {
-                  setProfessionalId(val);
-                  const found = activeProfessionals.find((p) => p.id === val);
-                  setProfessionalName(found ? found.name : '');
-                }}
-                options={[
-                  { value: '', label: 'Selecionar profissional...' },
-                  ...activeProfessionals.map((p) => ({
-                    value: p.id,
-                    label: p.role ? `${p.name} (${p.role})` : p.name
-                  }))
-                ]}
-              />
-            )}
           </div>
 
-          {/* Forma de pagamento (Dropdown único com ícones monocromáticos + botão inline de QR Code branco ao escolher PIX) */}
-          {isEnabled('paymentMethod') && (
-            <div className="flex items-center gap-3 transition-all">
-              <CustomSelect
-                label={labelFor('paymentMethod', 'Forma de pagamento')}
-                testId="sales-payment-method-select"
-                className="flex-1 min-w-0 !mb-0"
-                value={paymentMethod}
-                onChange={(val) => setPaymentMethod(val as PaymentMethodKey)}
-                options={PAYMENT_OPTIONS.map((opt) => {
-                  const Icon = opt.icon;
-                  return {
-                    value: opt.key,
-                    label: opt.label,
-                    icon: <Icon className="w-4 h-4 text-current" />
-                  };
-                })}
-              />
-
-              {paymentMethod === 'PIX' && isEnabled('pixQrCode') && (
-                <button
-                  type="button"
-                  data-testid="sales-show-pix-qr-btn"
-                  onClick={() => setPixModalOpen(true)}
-                  title="Mostrar QR Code e Chave PIX na tela"
-                  aria-label="Mostrar QR Code e Chave PIX na tela"
-                  className="h-[52px] w-[52px] md:h-[46px] md:w-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-white dark:bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-[var(--nx-text)] inline-flex items-center justify-center shrink-0 transition-all active:scale-95 animate-fade-up shadow-2xs"
-                >
-                  <QrCode className="w-5 h-5" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Assinatura do contratante */}
-          {isEnabled('clientSignature') && (
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[var(--nx-text)] block">
-                {labelFor('clientSignature', 'Assinatura do contratante')}
-              </span>
-
-              {signatureDataUrl || signatureUrl ? (
-                <div className="relative p-3.5 rounded-xl border-2 border-dashed border-[var(--nx-border-strong)] bg-white flex items-center justify-center min-h-[112px]">
-                  <div className="absolute top-2 right-2 flex items-center gap-1.5 z-10">
-                    <button
-                      type="button"
-                      data-testid="sales-open-signature-btn"
-                      onClick={() => setSignatureModalOpen(true)}
-                      title="Refazer assinatura"
-                      aria-label="Refazer assinatura"
-                      className="w-8 h-8 rounded-lg border border-zinc-200 bg-white/95 hover:bg-zinc-100 text-zinc-700 inline-flex items-center justify-center transition-colors active:scale-95 shadow-xs"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sales-remove-signature-btn"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: 'Remover assinatura?',
-                          message: 'Deseja realmente apagar a assinatura capturada deste orçamento?',
-                          confirmLabel: 'Remover',
-                          variant: 'danger'
-                        });
-                        if (!ok) return;
-                        setSignatureDataUrl('');
-                        setSignatureUrl('');
-                      }}
-                      title="Remover assinatura"
-                      aria-label="Remover assinatura"
-                      className="w-8 h-8 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center transition-colors active:scale-95 shadow-xs"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <img
-                    src={signatureDataUrl || signatureUrl}
-                    alt="Assinatura do contratante"
-                    className="w-auto max-w-full max-h-24 object-contain mx-auto block"
-                  />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="sales-open-signature-btn"
-                  onClick={() => setSignatureModalOpen(true)}
-                  className="w-full h-24 rounded-xl border-2 border-dashed border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] bg-[var(--nx-bg)] flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors active:scale-[0.99]"
-                >
-                  <PenTool className="w-5 h-5" />
-                  <span>Toque para coletar assinatura do contratante</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Como você nos encontrou? (Lista estilizada com ícones sociais/marca) */}
-          {isEnabled('referralSource') && (
-            <CustomSelect
-              label={`${labelFor('referralSource', 'Como você nos encontrou?')} (opcional)`}
-              testId="sales-referral-select"
-              className="!mb-0"
-              value={referralSource}
-              onChange={setReferralSource}
-              options={[
-                { value: '', label: 'Não informado' },
-                ...REFERRAL_SOURCES.map((src) => ({
-                  value: src,
-                  label: src,
-                  icon: renderReferralIcon(src)
-                }))
-              ]}
-            />
-          )}
-
-          {renderCustomFields('payment')}
+          {renderOrderedStepItems('payment')}
         </div>
       )}
 
@@ -1222,6 +1385,12 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'attachments' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-attachments">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[var(--nx-text)]">
+              {labelFor('attachments', 'Anexos')}
+              {isRequired('attachments') ? ' *' : ''}
+            </span>
+          </div>
           {/* Inputs ocultos */}
           <input
             ref={desktopFileRef}

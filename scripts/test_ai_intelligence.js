@@ -173,11 +173,21 @@ async function main() {
       'Pergunta explicativa deve ser atendida pela IA com ferramentas completas'
     );
 
-    // 4. enviar_orcamento_pdf prepara PDF por code e por amount, bloqueando terceiros (Anti-IDOR)
+    // 4. enviar_orcamento_pdf prepara PDF por code e por amount quando create_quote='DIRECT', bloqueando terceiros (Anti-IDOR)
+    const guriDirectQuote = {
+      ...guri,
+      parsedSettings: {
+        ...(guri.parsedSettings || {}),
+        aiToolPolicies: {
+          ...(guri.parsedSettings?.aiToolPolicies || {}),
+          create_quote: 'DIRECT'
+        }
+      }
+    };
     const sendByCode = await aiToolsService.executeToolCall(
       'enviar_orcamento_pdf',
       { code: 'Q2PH', channel: 'whatsapp' },
-      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+      { tenant: guriDirectQuote, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
     );
     assert.strictEqual(sendByCode.prepared, true);
     assert.strictEqual(sendByCode.quoteCode, 'Q2PH');
@@ -186,7 +196,7 @@ async function main() {
     const sendByAmount = await aiToolsService.executeToolCall(
       'enviar_orcamento_pdf',
       { amount: 1230, channel: 'whatsapp' },
-      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+      { tenant: guriDirectQuote, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
     );
     assert.strictEqual(sendByAmount.prepared, true);
     assert.strictEqual(sendByAmount.quoteCode, 'Q2PH', 'Valor R$ 1.230 com 2 orçamentos deve priorizar o em andamento (#Q2PH)');
@@ -194,16 +204,26 @@ async function main() {
     const idorSend = await aiToolsService.executeToolCall(
       'enviar_orcamento_pdf',
       { code: 'Q2PH', channel: 'whatsapp' },
-      { tenant: guri, customerPhone: otherPhone, customerName: 'Terceiro', instanceName: null }
+      { tenant: guriDirectQuote, customerPhone: otherPhone, customerName: 'Terceiro', instanceName: null }
     );
     assert.strictEqual(idorSend.sent, false);
     assert.strictEqual(idorSend.prepared, undefined, 'Anti-IDOR: terceiro não pode disparar orçamento Q2PH');
 
-    // 5. enviar_documentos_cobranca para cobrança sem PDF de NF/Boleto informa vínculo Q2PH
+    // 5. enviar_documentos_cobranca para cobrança sem PDF de NF/Boleto informa vínculo Q2PH (quando send_billing='DIRECT')
+    const guriDirectBilling = {
+      ...guri,
+      parsedSettings: {
+        ...(guri.parsedSettings || {}),
+        aiToolPolicies: {
+          ...(guri.parsedSettings?.aiToolPolicies || {}),
+          send_billing: 'DIRECT'
+        }
+      }
+    };
     const noPdfRes = await aiToolsService.executeToolCall(
       'enviar_documentos_cobranca',
       { billingId: b1230.id, channel: 'whatsapp' },
-      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+      { tenant: guriDirectBilling, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
     );
     assert.strictEqual(noPdfRes.sent, false);
     assert.strictEqual(noPdfRes.reason, 'no_billing_pdfs');
@@ -355,17 +375,39 @@ async function main() {
     }
   });
 
-  await runTest('AI Tools: verificar_disponibilidade_dia (feriado/quase cheio), buscar_proximos_dias e Anti-IDOR em cobranças', async () => {
-    const decls = aiToolsService.getToolDeclarations(guri, { isAgendaStaff: false });
-    assert.ok(decls.some((d) => d.name === 'verificar_disponibilidade_dia'), 'Tool verificar_disponibilidade_dia deve estar declarada');
-    assert.ok(decls.some((d) => d.name === 'buscar_proximos_dias_disponiveis'), 'Tool buscar_proximos_dias_disponiveis deve estar declarada');
-    assert.ok(decls.some((d) => d.name === 'cancelar_agendamento'), 'Tool cancelar_agendamento deve estar declarada');
+  await runTest('AI Tools: Desentupidora Guri omite agenda (Dono controla), Clínica declara e Anti-IDOR em cobranças', async () => {
+    const guriDecls = aiToolsService.getToolDeclarations(guri, { isAgendaStaff: false });
+    assert.ok(!guriDecls.some((d) => d.name === 'verificar_disponibilidade_dia'), 'Guri não deve declarar verificar_disponibilidade_dia');
+    assert.ok(!guriDecls.some((d) => d.name === 'buscar_proximos_dias_disponiveis'), 'Guri não deve declarar buscar_proximos_dias_disponiveis');
+    assert.ok(!guriDecls.some((d) => d.name === 'agendar_servico'), 'Guri não deve declarar agendar_servico');
+    assert.ok(guriDecls.some((d) => d.name === 'transferir_para_humano'), 'transferir_para_humano deve estar sempre ligada');
 
-    // Testa feriado (Natal 2027-12-25) -> deve retornar fechado + próximos dias disponíveis
+    const clinicTenant = {
+      ...guri,
+      parsedSettings: {
+        ...(guri.parsedSettings || {}),
+        aiToolPolicies: {
+          manage_appointments: 'DIRECT',
+          send_appointment_confirmation: 'DIRECT',
+          create_quote: 'APPROVAL',
+          create_sale: 'APPROVAL',
+          send_billing: 'APPROVAL',
+          query_catalog_prices: 'ON',
+          query_availability: 'ON',
+          human_handoff: 'ON'
+        }
+      }
+    };
+    const clinicDecls = aiToolsService.getToolDeclarations(clinicTenant, { isAgendaStaff: false });
+    assert.ok(clinicDecls.some((d) => d.name === 'verificar_disponibilidade_dia'), 'Clínica deve declarar verificar_disponibilidade_dia');
+    assert.ok(clinicDecls.some((d) => d.name === 'buscar_proximos_dias_disponiveis'), 'Clínica deve declarar buscar_proximos_dias_disponiveis');
+    assert.ok(clinicDecls.some((d) => d.name === 'cancelar_agendamento'), 'Clínica deve declarar cancelar_agendamento');
+
+    // Testa feriado (Natal 2027-12-25) -> deve retornar fechado + próximos dias disponíveis (modo Clínica)
     const natalRes = await aiToolsService.executeToolCall(
       'verificar_disponibilidade_dia',
       { date: '2027-12-25', durationMinutes: 60 },
-      { tenant: guri, customerPhone: '5551999000111' }
+      { tenant: clinicTenant, customerPhone: '5551999000111' }
     );
     assert.strictEqual(natalRes.status, 'closed');
     assert.strictEqual(natalRes.holidayName, 'Natal');
@@ -463,9 +505,19 @@ async function main() {
 
     await runTest('Gemini ao vivo: consulta orçamento real do cliente e aciona enviar_orcamento_pdf automaticamente', async () => {
       const ownerPhone = '555135452377';
-      const quotesCtx = await salesService.buildCustomerQuotesContext(guri, ownerPhone);
+      const guriDirectQuote = {
+        ...guri,
+        parsedSettings: {
+          ...(guri.parsedSettings || {}),
+          aiToolPolicies: {
+            ...(guri.parsedSettings?.aiToolPolicies || {}),
+            create_quote: 'DIRECT'
+          }
+        }
+      };
+      const quotesCtx = await salesService.buildCustomerQuotesContext(guriDirectQuote, ownerPhone);
       const res = await aiService.generateResponse({
-        tenant: guri,
+        tenant: guriDirectQuote,
         customerPhone: ownerPhone,
         customerText: 'pode me mandar o PDF do meu orçamento 39KJ? qual era o valor total mesmo?',
         chatHistory: [],
@@ -515,8 +567,28 @@ async function main() {
       });
 
       try {
+        const clinicCancelTenant = {
+          ...guri,
+          parsedSettings: {
+            ...(guri.parsedSettings || {}),
+            aiToolPolicies: {
+              manage_appointments: 'DIRECT',
+              send_appointment_confirmation: 'DIRECT',
+              create_quote: 'APPROVAL',
+              create_sale: 'APPROVAL',
+              send_billing: 'APPROVAL',
+              query_catalog_prices: 'ON',
+              query_availability: 'ON',
+              human_handoff: 'ON'
+            },
+            agendaFeatures: {
+              ...(guri.parsedSettings?.agendaFeatures || {}),
+              clientSelfBooking: true
+            }
+          }
+        };
         const res = await messageQueueService.processQueueItemDirect({
-          tenant: guri,
+          tenant: clinicCancelTenant,
           customerPhone: aiTestPhone,
           text: 'Oi, surgiu um imprevisto aqui, preciso cancelar meu agendamento de amanhã da caixa de gordura por favor'
         });

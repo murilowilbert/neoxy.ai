@@ -19,8 +19,11 @@ skills/
 └── proprias/                          ← Skills autorais criadas para a operação da Neoxy.ai
     ├── prospeccao-clientes-regional/
     │   └── SKILL.md                   ← Encontrar e pontuar melhores candidatos a clientes por região
-    └── story-motion-design/
-        └── SKILL.md                   ← Criar Stories/Reels (9:16) e Carrosséis com Motion Design
+    ├── story-motion-design/
+    │   └── SKILL.md                   ← Criar Stories/Reels (9:16) e Carrosséis com Motion Design
+    └── ui-ux-judge/
+        ├── SKILL.md                   ← Juiz rigoroso de UI/UX com olhar humano (read-only)
+        └── scripts/dom_layout_probe.js ← Sonda DOM de espaçamento, blocos vazios, contraste e cortes
 ```
 
 ---
@@ -47,3 +50,4 @@ skills/
 | **Security Audit (OWASP)** | Externa adaptada | Auditar XSS, IDOR, SSRF, Auth, Uploads e Headers | `skills/externas/security-audit/SKILL.md` |
 | **Prospecção Regional de Clientes** | Própria | Mapear, pontuar e abordar leads ideais por cidade/região | `skills/proprias/prospeccao-clientes-regional/SKILL.md` |
 | **Story & Carrossel Motion Design** | Própria | Gerar roteiros e specs de vídeo 9:16 usando branding do Vault | `skills/proprias/story-motion-design/SKILL.md` |
+| **NEO UI/UX Judge (Olhar Humano)** | Própria | Auditar UI/UX como usuário real (espaçamento, blocos vazios, cortes, contraste, Claro/Escuro e Mobile) | `skills/proprias/ui-ux-judge/SKILL.md` |

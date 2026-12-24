@@ -89,6 +89,7 @@ import { ClientsTab, ClientItem, ClientOpenRequest } from '../components/dashboa
 import { BillingTab } from '../components/dashboard/BillingTab';
 import { SalesTab } from '../components/dashboard/SalesTab';
 import { ProspectingTab } from '../components/dashboard/prospecting/ProspectingTab';
+import { SuperAdminConsole } from '../components/dashboard/superadmin/SuperAdminConsole';
 import { SalesFormConfigModal } from '../components/dashboard/sales/SalesFormConfigModal';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
@@ -209,6 +210,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     tenants.find((t) => t.businessType === 'SERVICES') || tenants[0] || null;
 
   const [selectedTenant, setSelectedTenant] = useState<any>(initialTenant);
+  const selectedTenantRef = useRef<any>(selectedTenant);
+  selectedTenantRef.current = selectedTenant;
+  const onRefreshSessionRef = useRef(onRefreshSession);
+  onRefreshSessionRef.current = onRefreshSession;
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [collapsedFlyout, setCollapsedFlyout] = useState<{
@@ -578,7 +583,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           bf.reviewMode || (s.storeInfo?.googleReviewUrl ? 'google_review' : 'poll_csat')
       });
     }
-  }, [selectedTenant?.slug]);
+  }, [selectedTenant?.slug, selectedTenant?.settings, selectedTenant?.updatedAt]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -627,7 +632,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   async function loadTenantData(slug: string) {
     setLoading(true);
     try {
-      const mods: string[] = parseModules(selectedTenant?.enabledModules);
+      const currentTenant =
+        selectedTenantRef.current?.slug === slug ? selectedTenantRef.current : selectedTenant;
+      const mods: string[] = parseModules(currentTenant?.enabledModules);
       const [mRes, inboxRes, anRes, ctRes, cliRes, prRes, qrRes, rdRes, waRes] = await Promise.all([
         apiFetch(`/api/tenants/${slug}/metrics`),
         apiFetch(`/api/tenants/${slug}/inbox`),
@@ -923,7 +930,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           } else if (evtType === 'prospecting_updated') {
             setProspectingTick((n) => n + 1);
           } else if (evtType === 'data_updated') {
-            loadTenantData(slug);
+            void (async () => {
+              await onRefreshSessionRef.current();
+              await loadTenantData(slug);
+            })();
           }
         } catch {}
       };
@@ -952,7 +962,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       if (debounceAppts) clearTimeout(debounceAppts);
       if (debounceContacts) clearTimeout(debounceContacts);
     };
-  }, [selectedTenant?.slug]);
+  }, [selectedTenant?.slug, selectedTenant?.settings, selectedTenant?.updatedAt]);
 
   // Fallback automático de 10s quando SSE estiver offline (apenas com a aba visível)
   useEffect(() => {
@@ -6763,10 +6773,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
         {/* ABA 10: CONSOLE SUPER ADMIN */}
         {activeTab === 'superadmin' && user.role === 'SUPER_ADMIN' && (
-          <div className="space-y-4 animate-fade-up">
+          <div className="space-y-6 animate-fade-up">
+            <SuperAdminConsole
+              tenants={tenants}
+              defaultTenantSlug={selectedTenant?.slug}
+              onNotify={(msg) => showToast(msg)}
+              onRefreshSession={() => onRefreshSession()}
+            />
+
             <div>
               <h2 className="text-base font-bold text-[var(--nx-text)]">
-                Console Super Admin / Controle de Módulos (Feature Flags)
+                Visão Geral de Empresas e Feature Flags
               </h2>
             </div>
 

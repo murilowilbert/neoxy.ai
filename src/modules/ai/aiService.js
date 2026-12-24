@@ -8,9 +8,14 @@ class AIService {
   constructor() {
     this.cachedKey = null;
     this.genAI = null;
+    this.modelFactoryOverride = null;
     this.maxConcurrent = Math.max(1, parseInt(process.env.GEMINI_MAX_CONCURRENCY || '15', 10) || 15);
     this.activeCalls = 0;
     this.waitQueue = [];
+  }
+
+  setModelFactory(factoryOrNull) {
+    this.modelFactoryOverride = typeof factoryOrNull === 'function' ? factoryOrNull : null;
   }
 
   async withConcurrencyLimit(fn) {
@@ -28,6 +33,10 @@ class AIService {
   }
 
   getModel(tenant) {
+    if (typeof this.modelFactoryOverride === 'function') {
+      return this.modelFactoryOverride(tenant);
+    }
+
     const activeKey = process.env.GEMINI_API_KEY || process.env.API_KEY || geminiApiKey;
     if (!activeKey || activeKey === 'sua_chave_gemini_aqui') {
       throw new Error('GEMINI_API_KEY não configurada. Informe sua chave em Configurações → Módulos & IA.');
@@ -75,8 +84,11 @@ class AIService {
     instanceName = null,
     overrideCfg = null,
     activeProspectLead = null,
-    prospectingContext = ''
+    prospectingContext = '',
+    ephemeral = false,
+    toolContext = null
   }) {
+    const isEphemeral = Boolean(ephemeral || toolContext?.ephemeral);
     const MAX_RETRIES = 3;
     let delay = 1500;
 
@@ -176,8 +188,15 @@ class AIService {
         ? aiToolsService.getToolDeclarations(tenant, { isAgendaStaff, activeProspectLead })
         : [];
     const useTools = toolDeclarations.length > 0;
+    const declaredTools = toolDeclarations.map((d) => d.name);
     const toolCallsExecuted = [];
-    const toolSideEffects = { quotePdfSent: null, billingFilesSent: [] };
+    const toolSideEffects = {
+      quotePdfSent: null,
+      billingFilesSent: [],
+      blockedTools: [],
+      pendingApprovals: [],
+      simulatedActions: []
+    };
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
@@ -224,7 +243,9 @@ class AIService {
                 instanceName,
                 overrideCfg,
                 toolSideEffects,
-                activeProspectLead
+                activeProspectLead,
+                ephemeral: isEphemeral,
+                toolContext
               });
               toolCallsExecuted.push({ name: call.name, args: call.args || {}, result: toolOutput });
               responseParts.push({
@@ -246,6 +267,8 @@ class AIService {
         });
 
         const parsed = this.parseModelResponse(rawText);
+        parsed.declaredTools = declaredTools;
+        parsed.executedTools = toolCallsExecuted;
         parsed.toolCallsExecuted = toolCallsExecuted;
         parsed.toolSideEffects = toolSideEffects;
         return parsed;
@@ -479,6 +502,27 @@ class AIService {
       if (term.length >= 2) missedDemands.push(term);
     }
 
+    // Captura tag opcional [TRIAGE_DATA:{...}] emitida pela IA
+    let triageData = null;
+    const triageMatch = rawText.match(/\[TRIAGE_DATA\s*:\s*(\{[\s\S]*?\})\s*\]/i);
+    if (triageMatch && triageMatch[1]) {
+      try {
+        const parsedTriage = JSON.parse(triageMatch[1]);
+        if (parsedTriage && typeof parsedTriage === 'object' && !Array.isArray(parsedTriage)) {
+          triageData = {};
+          for (const key of ['customerName', 'cpfCnpj', 'email', 'address', 'serviceRequested', 'urgency', 'summary']) {
+            const v = parsedTriage[key];
+            if (typeof v === 'string' && v.trim()) {
+              triageData[key] = v.trim().slice(0, 300);
+            }
+          }
+          if (Object.keys(triageData).length === 0) triageData = null;
+        }
+      } catch {
+        triageData = null;
+      }
+    }
+
     // Limpa todas as tags internas do texto final (incluindo catch-all para typos de tags JSON como [DRAFT_APPOINTnement:{...}])
     let cleanText = rawText
       .replace(/\[NO_RESPONSE\]/gi, '')
@@ -490,6 +534,7 @@ class AIService {
       .replace(/\[SENTIMENT:[^\]]+\]/gi, '')
       .replace(/\[REACT:[^\]]+\]/gi, '')
       .replace(/\[POLL:[^\]]+\]/gi, '')
+      .replace(/\[TRIAGE_DATA\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[DOC_EXTRACT\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[DRAFT_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[EDIT_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
@@ -532,7 +577,8 @@ class AIService {
       confirmAppointment,
       rescheduleAppointment,
       sendBillingFiles,
-      sendQuotePdf
+      sendQuotePdf,
+      triageData
     };
   }
 

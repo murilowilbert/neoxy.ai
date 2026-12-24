@@ -52,6 +52,12 @@ module.exports = {
     clientWhatsAppDelayMaxMs: parseInt(process.env.LEAD_WA_DELAY_MAX_MS || '5000', 10)
   },
   webhookSecret: process.env.NEOXY_WEBHOOK_SECRET || 'neoxy-super-secret',
+  superAdmin: {
+    email: String(process.env.SUPER_ADMIN_EMAIL || 'admin@neoxy.ai').trim().toLowerCase(),
+    passwordHash: String(process.env.SUPER_ADMIN_PASSWORD_HASH || '').trim(),
+    password: String(process.env.SUPER_ADMIN_PASSWORD || ''),
+    jwtSecret: String(process.env.SUPER_ADMIN_JWT_SECRET || '').trim()
+  },
   prospecting: {
     scraperUrl: String(process.env.PROSPECTING_SCRAPER_URL || '').replace(/\/+$/, ''),
     scraperTimeoutMs: parseInt(process.env.PROSPECTING_SCRAPER_TIMEOUT_MS || '180000', 10),

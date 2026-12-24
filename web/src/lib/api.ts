@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'neoxy_auth_token';
+const ADMIN_TOKEN_KEY = 'neoxy_admin_token';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -9,7 +10,28 @@ export function setToken(token: string | null) {
     localStorage.setItem(TOKEN_KEY, token);
   } else {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
   }
+}
+
+export function getAdminToken(): string | null {
+  return localStorage.getItem(ADMIN_TOKEN_KEY);
+}
+
+export function setAdminToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(ADMIN_TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+  }
+}
+
+function resolveBearerToken(endpoint: string): string | null {
+  const isAdminEndpoint = String(endpoint || '').startsWith('/api/admin/');
+  if (isAdminEndpoint) {
+    return getAdminToken() || getToken();
+  }
+  return getToken();
 }
 
 export async function apiFetch(
@@ -17,7 +39,7 @@ export async function apiFetch(
   options: RequestInit & { timeoutMs?: number } = {}
 ) {
   const { timeoutMs = 10000, ...fetchOptions } = options;
-  const token = getToken();
+  const token = resolveBearerToken(endpoint);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((fetchOptions.headers as Record<string, string>) || {})
@@ -58,7 +80,7 @@ export async function apiDownloadBlob(
   fallbackFilename = 'arquivo.bin'
 ) {
   const { timeoutMs = 25000, ...fetchOptions } = options;
-  const token = getToken();
+  const token = resolveBearerToken(endpoint);
   const headers: Record<string, string> = {
     ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
     ...((fetchOptions.headers as Record<string, string>) || {})

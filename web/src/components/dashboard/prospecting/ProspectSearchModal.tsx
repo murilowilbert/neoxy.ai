@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Loader2, MapPin, Radar, Search, X } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
@@ -52,6 +52,15 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
   const [geocoding, setGeocoding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !submitting) onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, submitting, onClose]);
 
   if (!open) return null;
 
@@ -122,13 +131,17 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Nova busca regional"
       className="fixed inset-0 z-[1200] flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]">
+      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl overflow-hidden">
+        {/* Cabeçalho fixo */}
+        <div className="shrink-0 z-20 flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]">
           <div className="flex items-center gap-3 min-w-0">
             <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
               <Radar className="w-4 h-4" />
@@ -144,20 +157,21 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] transition-colors"
+            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        {/* Corpo rolável */}
+        <form id="prospect-search-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
           {scraperOffline && (
             <div className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-300/70 bg-amber-50/90 dark:border-amber-500/40 dark:bg-amber-500/10 text-[11.5px] text-amber-900 dark:text-amber-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <div className="font-semibold">Extrator de mapas (gmaps-scraper) desconectado</div>
+                <div className="font-semibold">Busca regional temporariamente indisponível</div>
                 <p className="opacity-90 mt-0.5">
-                  {usage?.scraper?.error || 'Configure PROSPECTING_SCRAPER_URL apontando para o container gosom/google-maps-scraper para disparar buscas automáticas.'}
+                  O serviço de coleta de mapas não respondeu agora. Tente novamente em instantes ou avise o suporte.
                 </p>
               </div>
             </div>
@@ -171,17 +185,17 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
           )}
 
           <div className="space-y-2">
-            <label className="text-[11px] font-semibold text-[var(--nx-text)]">
+            <label className="block text-[11px] font-semibold text-[var(--nx-text)]">
               Nicho ou tipo de estabelecimento *
             </label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={niche}
                 onChange={(e) => setNiche(e.target.value)}
                 placeholder="Ex: Condomínios, restaurantes, clínicas..."
-                className="w-full h-10 pl-9 pr-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
+                className="w-full h-11 sm:h-10 pl-9 pr-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -190,7 +204,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   key={item}
                   type="button"
                   onClick={() => setNiche(item)}
-                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium border transition-colors ${
+                  className={`h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors ${
                     niche === item
                       ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
                       : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-text)]/40'
@@ -202,28 +216,29 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-4 space-y-1.5">
-              <label className="text-[11px] font-semibold text-[var(--nx-text)]">Cidade *</label>
+              <label className="block text-[11px] font-semibold text-[var(--nx-text)]">Cidade *</label>
               <input
                 type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Ex: Gramado"
-                className="w-full h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
               />
             </div>
             <div className="sm:col-span-3 space-y-1.5">
+              <label className="block text-[11px] font-semibold text-[var(--nx-text)]">UF</label>
               <UfSelectField
                 value={state}
                 onChange={setState}
-                label="UF"
-                variant="field"
+                variant="compact"
                 allowEmpty={false}
+                buttonClassName="w-full h-11 sm:h-10 rounded-xl"
               />
             </div>
             <div className="sm:col-span-5 space-y-1.5">
-              <label className="text-[11px] font-semibold text-[var(--nx-text)]">
+              <label className="block text-[11px] font-semibold text-[var(--nx-text)]">
                 Bairro (opcional)
               </label>
               <div className="flex gap-2">
@@ -232,26 +247,27 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
                   placeholder="Ex: Centro"
-                  className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                  className="flex-1 min-w-0 h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
                 />
                 <button
                   type="button"
                   onClick={handleLocateOnMap}
                   disabled={geocoding}
                   title="Centralizar mapa nesta região"
-                  className="h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  aria-label="Centralizar mapa nesta região"
+                  className="h-11 w-11 sm:h-10 sm:w-10 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center justify-center shrink-0 transition-colors"
                 >
                   {geocoding ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <MapPin className="w-3.5 h-3.5" />
+                    <MapPin className="w-4 h-4" />
                   )}
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <ProspectMapPicker
               latitude={lat}
               longitude={lng}
@@ -262,7 +278,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
               }}
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="space-y-1.5">
+              <div className="space-y-2 pb-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--nx-text)]">Raio de busca</span>
                   <span className="font-bold text-[var(--nx-text)] tabular-data">{radiusKm} km</span>
@@ -277,46 +293,51 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   className="w-full accent-[#84CC16] cursor-pointer"
                 />
               </div>
-              <div>
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-[var(--nx-text)]">
+                  Quantidade máxima
+                </label>
                 <CustomSelect
-                  variant="field"
-                  label="Quantidade máxima"
+                  variant="compact"
                   value={maxResults}
                   onChange={setMaxResults}
                   options={MAX_RESULTS_OPTIONS}
+                  buttonClassName="w-full h-11 sm:h-10 rounded-xl"
                 />
               </div>
             </div>
           </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--nx-border)]">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="h-9 px-4 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="h-9 px-5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-2 hover:brightness-95 transition-all disabled:opacity-60"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Iniciando...</span>
-                </>
-              ) : (
-                <>
-                  <Radar className="w-3.5 h-3.5" />
-                  <span>Buscar empresas</span>
-                </>
-              )}
-            </button>
-          </div>
         </form>
+
+        {/* Rodapé fixo */}
+        <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="h-11 sm:h-10 px-4 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="prospect-search-form"
+            disabled={submitting}
+            className="h-11 sm:h-10 px-5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-2 hover:brightness-95 transition-all disabled:opacity-60"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Iniciando...</span>
+              </>
+            ) : (
+              <>
+                <Radar className="w-3.5 h-3.5" />
+                <span>Buscar empresas</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>,
     document.body

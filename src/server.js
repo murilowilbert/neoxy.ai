@@ -8,6 +8,11 @@ const whatsappSyncService = require('./modules/whatsapp/whatsappSyncService');
 const tenantService = require('./modules/tenants/tenantService');
 const messageQueueService = require('./modules/queue/messageQueueService');
 const authService = require('./modules/auth/authService');
+const superAdminService = require('./modules/auth/superAdminService');
+const auditService = require('./modules/audit/auditService');
+const toolGovernanceService = require('./modules/ai/toolGovernanceService');
+const aiBehaviorService = require('./modules/ai/aiBehaviorService');
+const triageReportService = require('./modules/business/triageReportService');
 const {
   requireAuth,
   requireSuperAdmin,
@@ -447,47 +452,406 @@ app.put('/api/tenants/:slug/settings', requireAuth, requireTenantAccess, async (
 // =========================================================================
 // 4. PAINEL SUPER ADMIN (CONTROLE GLOBAL DE FEATURE FLAGS E PERFIS)
 // =========================================================================
-app.patch('/api/admin/tenants/:slug/modules', requireAuth, requireSuperAdmin, async (req, res) => {
+// Login exclusivo do Administrador da Plataforma (credencial definida no servidor)
+app.post('/api/admin/auth/login', validateLoginPayload, loginBruteForceGuard.middleware, async (req, res) => {
   try {
-    const { businessType, enabledModules, active } = req.body;
-    const updated = await tenantService.updateTenantSettings(
-      req.params.slug,
-      {},
-      { businessType, enabledModules, active }
+    const { email, password } = req.body;
+    const result = await superAdminService.loginSuperAdmin(email, password);
+    loginBruteForceGuard.recordSuccess(req, email);
+    await auditService.recordAuditLog({
+      actorType: 'SUPER_ADMIN',
+      actorId: result.admin.id,
+      actorEmail: result.admin.email,
+      action: 'ADMIN_LOGIN',
+      entityType: 'SuperAdminSession',
+      entityId: result.admin.id
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    loginBruteForceGuard.recordFailure(req, req.body?.email);
+    res.status(401).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/auth/session', requireAuth, requireSuperAdmin, (req, res) => {
+  res.json({
+    success: true,
+    admin: {
+      id: req.user.id,
+      email: req.user.email,
+      name: req.user.name,
+      role: req.user.role
+    }
+  });
+});
+
+// Aba 1: Governança de Ferramentas da IA & Modelos Prontos por Empresa
+app.get('/api/admin/tenants/:slug/ai-tools', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const resolved = toolGovernanceService.resolveEffectiveToolPolicies(req.tenant);
+    const auditRecent = await auditService.listAuditLogs({ tenantId: req.tenant.id, limit: 30 });
+    res.json({
+      success: true,
+      tenant: {
+        id: req.tenant.id,
+        slug: req.tenant.slug,
+        name: req.tenant.name,
+        enabledModules: req.tenant.parsedModules || []
+      },
+      policies: resolved.stored,
+      effectivePolicies: resolved.effective,
+      details: resolved.details,
+      presets: toolGovernanceService.AI_TOOL_PRESETS,
+      definitions: toolGovernanceService.AI_TOOL_DEFINITIONS,
+      auditRecent
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/ai-tools', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const result = await toolGovernanceService.updateTenantToolPolicies(
+      req.tenant.slug,
+      {
+        preset: req.body?.preset || null,
+        policies: req.body?.policies || null
+      },
+      req.user
     );
-    res.json({ success: true, tenant: updated });
+    res.json({
+      success: true,
+      policies: result.policies,
+      effectivePolicies: result.effectivePolicies,
+      details: result.details,
+      presets: result.presets,
+      tenant: result.tenant
+    });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
-app.patch('/api/admin/tenants/:slug/whatsapp-capabilities', requireAuth, requireSuperAdmin, async (req, res) => {
+app.get('/api/admin/tenants/:slug/audit-logs', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
   try {
-    const result = await tenantService.updateTenantWhatsAppCapabilities(
-      req.params.slug,
-      req.body || {}
+    const logs = await auditService.listAuditLogs({
+      tenantId: req.tenant.id,
+      action: req.query.action ? String(req.query.action) : null,
+      limit: Number(req.query.limit) || 80
+    });
+    res.json({ success: true, logs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Aba 2 (Stage 2): Comportamento da IA & Chat de Teste Efêmero (0 gravações, 0 envios)
+app.get('/api/admin/tenants/:slug/ai-behavior', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const behavior = aiBehaviorService.getTenantAiBehavior(req.tenant);
+    const businessHours = aiBehaviorService.getTenantBusinessHours(req.tenant);
+    const auditRecent = await auditService.listAuditLogs({
+      tenantId: req.tenant.id,
+      action: 'ADMIN_UPDATE_AI_BEHAVIOR',
+      limit: 20
+    });
+    res.json({
+      success: true,
+      tenant: {
+        id: req.tenant.id,
+        slug: req.tenant.slug,
+        name: req.tenant.name
+      },
+      behavior,
+      businessHours,
+      auditRecent
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/ai-behavior', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const result = await aiBehaviorService.updateTenantAiBehavior(req.tenant.slug, req.body || {}, req.user);
+    res.json({
+      success: true,
+      behavior: result.behavior,
+      businessHours: result.businessHours,
+      tenant: result.tenant
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/tenants/:slug/test-chat', requireAuth, requireSuperAdmin, requireTenantAccess, chatSimRateLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+    if (!body) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para simulação.' });
+    }
+    const {
+      message,
+      media,
+      audio,
+      document,
+      customerPhone = '5551999999999',
+      customerName = 'Simulação Admin',
+      history = null,
+      draftBehavior = null
+    } = body;
+
+    if (!message && !media && !audio && !document) {
+      return res.status(400).json({ success: false, error: 'Envie uma mensagem, foto, áudio ou documento.' });
+    }
+    if (history !== null && history !== undefined && !Array.isArray(history)) {
+      return res.status(400).json({ success: false, error: 'O histórico da conversa deve ser um array de mensagens.' });
+    }
+
+    const effectiveTenant =
+      draftBehavior !== null && draftBehavior !== undefined
+        ? aiBehaviorService.applyDraftBehaviorOverlay(req.tenant, draftBehavior)
+        : req.tenant;
+
+    const result = await messageQueueService.processQueueItemDirect({
+      tenant: effectiveTenant,
+      customerPhone: String(customerPhone || '5551999999999'),
+      customerName: String(customerName || 'Simulação Admin'),
+      text: message,
+      media,
+      audio,
+      document,
+      ephemeral: true,
+      historyOverride: Array.isArray(history) ? history : null
+    });
+
+    res.json({
+      success: true,
+      ephemeral: true,
+      tenant: {
+        slug: req.tenant.slug,
+        name: req.tenant.name
+      },
+      replyText: result.replyText,
+      toolsEvaluated: result.toolsEvaluated || { declared: [], executed: [] },
+      blockedTools: result.blockedTools || [],
+      simulatedTags: result.simulatedTags || {},
+      appliedBehavior: result.appliedBehavior || aiBehaviorService.getTenantAiBehavior(effectiveTenant),
+      response: result.response || result
+    });
+  } catch (err) {
+    logger.error({ err: err.message }, 'Erro no endpoint admin de test-chat efêmero');
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Fila de Aprovações Pendentes da IA ("Com aprovação")
+app.get('/api/tenants/:slug/ai-approvals', requireAuth, requireTenantAccess, enforceQuoteOnlyGuard, async (req, res) => {
+  try {
+    const approvals = await toolGovernanceService.listPendingAiActions(req.tenant.id, {
+      status: req.query.status ? String(req.query.status) : 'PENDING',
+      limit: Number(req.query.limit) || 50
+    });
+    res.json({ success: true, approvals });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/ai-approvals/:actionId/approve', requireAuth, requireTenantAccess, enforceQuoteOnlyGuard, async (req, res) => {
+  try {
+    const result = await toolGovernanceService.approvePendingAiAction(req.tenant, req.params.actionId, req.user);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message, action: err.action || undefined });
+  }
+});
+
+app.post('/api/tenants/:slug/ai-approvals/:actionId/reject', requireAuth, requireTenantAccess, enforceQuoteOnlyGuard, async (req, res) => {
+  try {
+    const result = await toolGovernanceService.rejectPendingAiAction(
+      req.tenant,
+      req.params.actionId,
+      req.user,
+      req.body?.reason || ''
     );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+// Relatório de Dados Coletados na Triagem da Conversa (WhatsApp -> Conversas)
+app.get('/api/tenants/:slug/inbox/:phone/triage-report', requireAuth, requireTenantAccess, enforceQuoteOnlyGuard, async (req, res) => {
+  try {
+    const report = await triageReportService.buildConversationTriageReport(
+      req.tenant.id,
+      decodeURIComponent(String(req.params.phone || ''))
+    );
+    res.json({ success: true, report });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Aba 3 (Stage 3): Módulos, Perfil de Negócio & Capacidades WhatsApp
+app.get('/api/admin/tenants/:slug/modules', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const resolved = toolGovernanceService.resolveEffectiveToolPolicies(req.tenant);
+    const whatsappCapabilities = tenantService.getTenantWhatsAppCapabilities(req.tenant);
+    res.json({
+      success: true,
+      tenant: {
+        id: req.tenant.id,
+        slug: req.tenant.slug,
+        name: req.tenant.name,
+        businessType: req.tenant.businessType,
+        enabledModules: req.tenant.parsedModules || [],
+        active: req.tenant.active !== false
+      },
+      availableModules: tenantService.AVAILABLE_MODULES,
+      validBusinessTypes: tenantService.VALID_BUSINESS_TYPES,
+      businessTypePresets: tenantService.BUSINESS_TYPE_PRESETS,
+      whatsappCapabilities,
+      whatsappCapabilityPresets: tenantService.WHATSAPP_CAPABILITY_PRESETS,
+      moduleToToolKeys: toolGovernanceService.MODULE_TO_TOOL_KEYS,
+      effectivePolicies: resolved.effective,
+      toolDetails: resolved.details
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/modules', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para atualização de módulos.' });
+    }
+    const before = {
+      businessType: req.tenant.businessType,
+      enabledModules: req.tenant.parsedModules || [],
+      active: req.tenant.active !== false
+    };
+    const updated = await tenantService.updateTenantModules(req.tenant.slug, req.body);
+    const resolved = toolGovernanceService.resolveEffectiveToolPolicies(updated);
+    const after = {
+      businessType: updated.businessType,
+      enabledModules: updated.parsedModules || [],
+      active: updated.active !== false
+    };
+
+    await auditService.recordAuditLog({
+      tenantId: updated.id,
+      actorType: 'SUPER_ADMIN',
+      actorId: req.user?.id || null,
+      actorEmail: req.user?.email || null,
+      action: 'ADMIN_UPDATE_MODULES',
+      entityType: 'Tenant',
+      entityId: updated.id,
+      before,
+      after,
+      metadata: { tenantSlug: req.tenant.slug }
+    });
+
+    realtimeBus.emitTenantEvent(updated.id, 'data_updated', { modulesUpdated: true });
+
+    res.json({
+      success: true,
+      tenant: updated,
+      effectivePolicies: resolved.effective,
+      details: resolved.details
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/whatsapp-capabilities', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para capacidades do WhatsApp.' });
+    }
+    if (req.body.preset && !tenantService.WHATSAPP_CAPABILITY_PRESETS[String(req.body.preset)]) {
+      return res.status(400).json({ success: false, error: `Preset "${req.body.preset}" inválido.` });
+    }
+    const before = tenantService.getTenantWhatsAppCapabilities(req.tenant);
+    const result = await tenantService.updateTenantWhatsAppCapabilities(req.tenant.slug, req.body);
+
+    await auditService.recordAuditLog({
+      tenantId: result.tenant.id,
+      actorType: 'SUPER_ADMIN',
+      actorId: req.user?.id || null,
+      actorEmail: req.user?.email || null,
+      action: 'ADMIN_UPDATE_WHATSAPP_CAPABILITIES',
+      entityType: 'TenantSettings',
+      entityId: result.tenant.id,
+      before,
+      after: result.whatsappCapabilities,
+      metadata: { preset: req.body.preset || null, tenantSlug: req.tenant.slug }
+    });
+
+    realtimeBus.emitTenantEvent(result.tenant.id, 'data_updated', { whatsappCapabilitiesUpdated: true });
+
     res.json({
       success: true,
       whatsappCapabilities: result.whatsappCapabilities,
       tenant: result.tenant
     });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
   }
 });
 
-// Personalização Modular do Formulário de Orçamento / Vendas por Empresa (Super Admin)
-app.patch('/api/admin/tenants/:slug/sales-config', requireAuth, requireSuperAdmin, async (req, res) => {
+// Aba 4 (Stage 4): Personalização Modular do Formulário de Orçamento / Vendas por Empresa (Super Admin)
+app.get('/api/admin/tenants/:slug/sales-config', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
   try {
-    const result = await tenantService.updateTenantSalesConfig(req.params.slug, req.body || {});
+    res.json({
+      success: true,
+      salesQuoteConfig: salesService.getSalesQuoteConfig(req.tenant),
+      tenant: {
+        id: req.tenant.id,
+        slug: req.tenant.slug,
+        name: req.tenant.name
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/sales-config', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para configuração de campos de vendas.' });
+    }
+    const before = salesService.getSalesQuoteConfig(req.tenant);
+    const result = await tenantService.updateTenantSalesConfig(req.tenant.slug, req.body);
+
+    await auditService.recordAuditLog({
+      tenantId: result.tenant.id,
+      actorType: 'SUPER_ADMIN',
+      actorId: req.user?.id || null,
+      actorEmail: req.user?.email || null,
+      action: 'ADMIN_UPDATE_SALES_FIELDS',
+      entityType: 'TenantSettings',
+      entityId: result.tenant.id,
+      before,
+      after: result.salesQuoteConfig,
+      metadata: { tenantSlug: req.tenant.slug }
+    });
+
+    realtimeBus.emitTenantEvent(result.tenant.id, 'data_updated', { entity: 'sales_config' });
+
     res.json({
       success: true,
       salesQuoteConfig: result.salesQuoteConfig,
       tenant: result.tenant
     });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
   }
 });
 
@@ -2270,6 +2634,19 @@ app.get('/api/tenants/:slug/clients', requireAuth, requireTenantAccess, async (r
 app.post('/api/tenants/:slug/clients', requireAuth, requireTenantAccess, async (req, res) => {
   try {
     const client = await businessModuleService.createOrUpdateClient(req.tenant.id, req.body || {});
+    if (req.body?.source === 'inbox_triage') {
+      await auditService.recordAuditLog({
+        tenantId: req.tenant.id,
+        actorType: req.user?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'USER',
+        actorId: req.user?.id || null,
+        actorEmail: req.user?.email || null,
+        action: 'INBOX_ADD_CLIENT',
+        entityType: 'Client',
+        entityId: client.id,
+        after: { tradeName: client.tradeName, phone: client.phone, email: client.email, document: client.document },
+        metadata: { deduplicated: Boolean(client.deduplicated) }
+      });
+    }
     res.json({ success: true, client });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -2474,10 +2851,30 @@ app.patch('/api/tenants/:slug/agenda/preferences', requireAuth, requireTenantAcc
   }
 });
 
-// Super Admin: Feature Flags granulares do módulo de Agenda por estabelecimento
-app.patch('/api/admin/tenants/:slug/agenda-features', requireAuth, requireSuperAdmin, async (req, res) => {
+// Super Admin: Feature Flags granulares & Administração completa da Agenda por estabelecimento (Stage 5)
+app.patch('/api/admin/tenants/:slug/agenda-features', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
   try {
-    const result = await agendaService.updateTenantAgendaFeatures(req.params.slug, req.body || {});
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para recursos de agenda.' });
+    }
+    const before = agendaService.getAgendaFeatures(req.tenant);
+    const result = await agendaService.updateTenantAgendaFeatures(req.tenant.slug, req.body);
+
+    await auditService.recordAuditLog({
+      tenantId: result.tenant.id,
+      actorType: 'SUPER_ADMIN',
+      actorId: req.user?.id || null,
+      actorEmail: req.user?.email || null,
+      action: 'ADMIN_UPDATE_AGENDA_FEATURES',
+      entityType: 'TenantSettings',
+      entityId: result.tenant.id,
+      before,
+      after: result.agendaFeatures,
+      metadata: { preset: req.body.preset || null, tenantSlug: req.tenant.slug }
+    });
+
+    realtimeBus.emitTenantEvent(result.tenant.id, 'data_updated', { agendaFeaturesUpdated: true });
+
     res.json({
       success: true,
       agendaFeatures: result.agendaFeatures,
@@ -2490,7 +2887,99 @@ app.patch('/api/admin/tenants/:slug/agenda-features', requireAuth, requireSuperA
       }
     });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/tenants/:slug/agenda', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const state = await agendaService.getAdminAgendaState(req.tenant);
+    res.json({
+      success: true,
+      tenant: {
+        id: req.tenant.id,
+        slug: req.tenant.slug,
+        name: req.tenant.name
+      },
+      ...state
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/agenda/hours', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para horários de agenda.' });
+    }
+    const result = await agendaService.updateAdminAgendaHours(req.tenant.slug, req.body, req.user);
+    res.json({
+      success: true,
+      businessHours: result.businessHours,
+      tenant: result.tenant
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/agenda/threshold', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const result = await agendaService.updateAdminAgendaThreshold(
+      req.tenant.slug,
+      req.body?.almostFullThresholdPct,
+      req.user
+    );
+    res.json({
+      success: true,
+      agendaFeatures: result.agendaFeatures,
+      tenant: result.tenant
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/tenants/:slug/agenda/services/:serviceId', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para atualização de serviço.' });
+    }
+    const service = await agendaService.updateAdminServiceDuration(
+      req.tenant,
+      req.params.serviceId,
+      req.body,
+      req.user
+    );
+    res.json({ success: true, service });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/tenants/:slug/agenda/professionals', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Payload inválido para profissional.' });
+    }
+    const professional = await agendaService.upsertAdminProfessional(req.tenant, req.body, req.user);
+    res.json({ success: true, professional });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/tenants/:slug/agenda/professionals/:professionalId', requireAuth, requireSuperAdmin, requireTenantAccess, async (req, res) => {
+  try {
+    const result = await agendaService.deleteAdminProfessional(
+      req.tenant,
+      req.params.professionalId,
+      req.user
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
   }
 });
 
@@ -2772,26 +3261,42 @@ app.delete('/api/tenants/:slug/documents/:documentId', requireAuth, requireTenan
 // =========================================================================
 app.post('/api/tenants/:slug/test-chat', requireAuth, requireTenantAccess, chatSimRateLimiter, async (req, res) => {
   try {
-    const { message, customerPhone = '5551999999999', media, audio, document } = req.body;
+    const {
+      message,
+      customerPhone = '5551999999999',
+      customerName = '',
+      media,
+      audio,
+      document,
+      ephemeral = false,
+      history = null
+    } = req.body || {};
     const tenant = req.tenant;
 
     if (!message && !media && !audio && !document) {
       return res.status(400).json({ success: false, error: 'Envie uma mensagem, foto, áudio ou documento.' });
     }
+    if (history !== null && history !== undefined && !Array.isArray(history)) {
+      return res.status(400).json({ success: false, error: 'O histórico da conversa deve ser um array.' });
+    }
 
     const aiResult = await messageQueueService.processQueueItemDirect({
       tenant,
       customerPhone,
+      customerName,
       text: message,
       media,
       audio,
-      document
+      document,
+      ephemeral: Boolean(ephemeral),
+      historyOverride: Array.isArray(history) ? history : null
     });
 
     res.json({
       success: true,
       tenant: tenant.name,
       customerPhone,
+      ephemeral: Boolean(ephemeral),
       response: aiResult
     });
   } catch (err) {

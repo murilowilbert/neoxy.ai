@@ -10,9 +10,21 @@ interface ProspectMapPickerProps {
   className?: string;
 }
 
+const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+
+function isDocumentDark(): boolean {
+  if (typeof document === 'undefined') return false;
+  return (
+    document.documentElement.classList.contains('dark') ||
+    document.documentElement.getAttribute('data-theme') === 'dark'
+  );
+}
+
 /**
- * Mini-mapa interativo empacotado localmente via Vite (100% compatível com CSP `script-src 'self'`).
- * Usa pin SVG inline (`L.divIcon`) para evitar URLs de ícones quebradas no build de produção.
+ * Mini-mapa interativo minimalista empacotado localmente via Vite (100% compatível com CSP `script-src 'self'`).
+ * Usa CartoDB Voyager (Claro) e CartoDB Dark Matter (Escuro) para visual limpo estilo Google Maps,
+ * sem excesso de ícones/POIs e sem inversão artificial de cores no modo escuro.
  */
 export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
   latitude,
@@ -23,6 +35,7 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const circleRef = useRef<L.Circle | null>(null);
   const onChangeRef = useRef(onChange);
@@ -39,14 +52,17 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
       attributionControl: true
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const initialDark = isDocumentDark();
+    const tileLayer = L.tileLayer(initialDark ? DARK_TILE_URL : LIGHT_TILE_URL, {
+      subdomains: 'abcd',
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+      attribution: '&copy; OpenStreetMap &copy; CARTO'
     }).addTo(map);
+    tileLayerRef.current = tileLayer;
 
     const pinIcon = L.divIcon({
       className: 'nx-prospect-map-pin',
-      html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0A0A0B;border:3px solid #D4FF00;box-shadow:0 6px 18px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;">
+      html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0A0A0B;border:3px solid #D4FF00;box-shadow:0 6px 18px rgba(0,0,0,0.32);display:flex;align-items:center;justify-content:center;">
         <div style="width:8px;height:8px;border-radius:9999px;background:#D4FF00;"></div>
       </div>`,
       iconSize: [28, 28],
@@ -60,10 +76,10 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
 
     const circle = L.circle([latitude, longitude], {
       radius: Math.max(1000, radiusKm * 1000),
-      color: '#65A30D',
+      color: initialDark ? '#D4FF00' : '#65A30D',
       weight: 2,
       fillColor: '#D4FF00',
-      fillOpacity: 0.16
+      fillOpacity: initialDark ? 0.14 : 0.18
     }).addTo(map);
 
     marker.on('dragend', () => {
@@ -89,6 +105,25 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
     markerRef.current = marker;
     circleRef.current = circle;
 
+    // Atualiza tiles automaticamente ao alternar Modo Claro / Escuro
+    const observer = new MutationObserver(() => {
+      const darkNow = isDocumentDark();
+      const nextUrl = darkNow ? DARK_TILE_URL : LIGHT_TILE_URL;
+      if (tileLayerRef.current) {
+        tileLayerRef.current.setUrl(nextUrl);
+      }
+      if (circleRef.current) {
+        circleRef.current.setStyle({
+          color: darkNow ? '#D4FF00' : '#65A30D',
+          fillOpacity: darkNow ? 0.14 : 0.18
+        });
+      }
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme']
+    });
+
     // Garante cálculo correto do container dentro de modais animados
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
@@ -100,9 +135,11 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
     }, 180);
 
     return () => {
+      observer.disconnect();
       window.clearTimeout(resizeTimer);
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
       markerRef.current = null;
       circleRef.current = null;
     };
@@ -139,14 +176,15 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
 
   return (
     <div
-      className={`relative rounded-xl overflow-hidden border border-[var(--nx-border)] bg-[var(--nx-bg)] ${className}`}
+      className={`isolate relative z-0 rounded-xl overflow-hidden border border-[var(--nx-border)] bg-[var(--nx-bg)] ${className}`}
     >
       <div
         ref={containerRef}
-        className="w-full h-56 sm:h-64 z-0 [&_.leaflet-tile-pane]:dark:invert [&_.leaflet-tile-pane]:dark:hue-rotate-180 [&_.leaflet-tile-pane]:dark:brightness-90 [&_.leaflet-tile-pane]:dark:contrast-95 [&_.leaflet-bar]:dark:border-[var(--nx-border)] [&_.leaflet-bar_a]:dark:bg-[#141417] [&_.leaflet-bar_a]:dark:text-[#E4E4E7] [&_.leaflet-bar_a]:dark:border-[var(--nx-border)] [&_.leaflet-bar_a:hover]:dark:bg-[#222227] [&_.leaflet-control-attribution]:dark:bg-[#0A0A0B]/85 [&_.leaflet-control-attribution]:dark:text-zinc-400 [&_.leaflet-control-attribution_a]:dark:text-zinc-300"
+        className="w-full h-56 sm:h-64 z-0 [&_.leaflet-bar]:dark:border-[var(--nx-border)] [&_.leaflet-bar_a]:dark:bg-[#141417] [&_.leaflet-bar_a]:dark:text-[#E4E4E7] [&_.leaflet-bar_a]:dark:border-[var(--nx-border)] [&_.leaflet-bar_a:hover]:dark:bg-[#222227] [&_.leaflet-control-attribution]:text-[10px] [&_.leaflet-control-attribution]:dark:bg-[#0A0A0B]/85 [&_.leaflet-control-attribution]:dark:text-zinc-400 [&_.leaflet-control-attribution_a]:dark:text-zinc-300"
       />
-      <div className="pointer-events-none absolute bottom-2 left-2 z-[400] px-2.5 py-1 rounded-lg bg-[var(--nx-surface)]/92 backdrop-blur-sm border border-[var(--nx-border)] text-[10.5px] font-medium text-[var(--nx-muted)] tabular-data">
-        Clique ou arraste o pino · Raio: <strong className="text-[var(--nx-text)]">{radiusKm} km</strong>
+      <div className="px-3 py-2 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--nx-muted)] tabular-data">
+        <span>Clique no mapa ou arraste o pino para ajustar o centro</span>
+        <span className="font-semibold text-[var(--nx-text)]">Raio: {radiusKm} km</span>
       </div>
     </div>
   );

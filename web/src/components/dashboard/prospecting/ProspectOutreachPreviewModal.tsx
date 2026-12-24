@@ -77,6 +77,15 @@ export const ProspectOutreachPreviewModal: React.FC<ProspectOutreachPreviewModal
     }
   }, [open, tenantSlug, leadIds.join(',')]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !launching) onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, launching, onClose]);
+
   if (!open) return null;
 
   const selectedItems = items.filter(
@@ -121,6 +130,9 @@ export const ProspectOutreachPreviewModal: React.FC<ProspectOutreachPreviewModal
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Revisar e disparar prospecção"
       className="fixed inset-0 z-[1200] flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !launching) onClose();
@@ -183,7 +195,7 @@ export const ProspectOutreachPreviewModal: React.FC<ProspectOutreachPreviewModal
                   type="checkbox"
                   checked={ignoreQuietHours}
                   onChange={(e) => setIgnoreQuietHours(e.target.checked)}
-                  className="accent-[#0A0A0B]"
+                  className="nx-checkbox"
                 />
                 <span>Permitir envio agora</span>
               </label>
@@ -220,7 +232,7 @@ export const ProspectOutreachPreviewModal: React.FC<ProspectOutreachPreviewModal
                           onChange={(e) =>
                             setIncluded((p) => ({ ...p, [item.lead.id]: e.target.checked }))
                           }
-                          className="w-4 h-4 accent-[#0A0A0B] shrink-0"
+                          className="nx-checkbox shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-[var(--nx-text)] truncate">

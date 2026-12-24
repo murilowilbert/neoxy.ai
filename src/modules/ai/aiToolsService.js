@@ -13,6 +13,9 @@ const agendaService = require('../business/agendaService');
 const stockService = require('../stock/stockService');
 const billingService = require('../business/billingService');
 const salesService = require('../business/salesService');
+const addressLookupService = require('../business/addressLookupService');
+const toolGovernanceService = require('./toolGovernanceService');
+const auditService = require('../audit/auditService');
 const { logger } = require('../../config');
 
 function normalizeText(raw) {
@@ -68,6 +71,20 @@ async function resolveProfessional(tenantId, professionalName) {
   );
 }
 
+function parseCustomFieldsArg(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
 /**
  * Declarações de ferramentas filtradas pelos módulos ativos do estabelecimento.
  */
@@ -78,6 +95,7 @@ function getToolDeclarations(tenant, { isAgendaStaff = false, activeProspectLead
   const hasStock = mods.includes('stock');
   const hasBilling = mods.includes('documents');
   const hasSales = mods.includes('sales');
+  const hasProspecting = mods.includes('prospecting');
 
   const declarations = [];
 
@@ -324,7 +342,7 @@ function getToolDeclarations(tenant, { isAgendaStaff = false, activeProspectLead
     });
   }
 
-  if (activeProspectLead?.id) {
+  if (hasProspecting && activeProspectLead?.id) {
     declarations.push({
       name: 'classificar_lead_prospeccao',
       description:
@@ -350,7 +368,126 @@ function getToolDeclarations(tenant, { isAgendaStaff = false, activeProspectLead
     });
   }
 
-  return declarations;
+  // Ferramentas adicionais governadas por política (Stage 1)
+  if (hasAppointments) {
+    declarations.push({
+      name: 'enviar_confirmacao_agendamento',
+      description: 'Envia ou dispara confirmação de agendamento existente para o cliente.',
+      parameters: {
+        type: SchemaType.OBJECT,
+        properties: {
+          appointmentId: { type: SchemaType.STRING, description: 'ID do compromisso.' }
+        },
+        required: ['appointmentId']
+      }
+    });
+  }
+
+  if (hasSales) {
+    declarations.push(
+      {
+        name: 'criar_orcamento',
+        description: 'Cria uma solicitação/registro de orçamento com os dados coletados do cliente.',
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            customerName: { type: SchemaType.STRING, description: 'Nome ou empresa do cliente.' },
+            customerDocument: { type: SchemaType.STRING, description: 'CPF ou CNPJ (opcional).' },
+            customerEmail: { type: SchemaType.STRING, description: 'E-mail (opcional).' },
+            address: { type: SchemaType.STRING, description: 'Endereço completo do serviço (opcional).' },
+            serviceDescription: { type: SchemaType.STRING, description: 'Descrição do serviço solicitado.' },
+            paymentMethod: { type: SchemaType.STRING, description: 'Forma de pagamento preferida (opcional).' },
+            referralSource: { type: SchemaType.STRING, description: 'Como o cliente nos encontrou (opcional).' },
+            customFieldsData: { type: SchemaType.STRING, description: 'JSON opcional com respostas de campos personalizados do orçamento.' },
+            notes: { type: SchemaType.STRING, description: 'Observações extras (opcional).' }
+          },
+          required: ['serviceDescription']
+        }
+      },
+      {
+        name: 'criar_venda',
+        description: 'Registra/finaliza uma venda para o cliente a partir de um orçamento ou pedido.',
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            quoteId: { type: SchemaType.STRING, description: 'ID do orçamento existente (opcional).' },
+            serviceDescription: { type: SchemaType.STRING, description: 'Descrição do item/serviço.' },
+            amount: { type: SchemaType.NUMBER, description: 'Valor total em reais (opcional).' },
+            paymentMethod: { type: SchemaType.STRING, description: 'Forma de pagamento (opcional).' }
+          }
+        }
+      }
+    );
+  }
+
+  if (hasBilling) {
+    declarations.push({
+      name: 'enviar_cobranca',
+      description: 'Envia cobrança (boleto/NF/aviso) para o próprio cliente.',
+      parameters: {
+        type: SchemaType.OBJECT,
+        properties: {
+          billingId: { type: SchemaType.STRING, description: 'ID da cobrança (opcional).' },
+          query: { type: SchemaType.STRING, description: 'Termo ou código da cobrança (opcional).' },
+          channel: { type: SchemaType.STRING, description: '"whatsapp" ou "email".' }
+        }
+      }
+    });
+  }
+
+  // Consulta regional de endereço por rua/número: auxiliar de triagem somente leitura (sempre disponível)
+  declarations.push({
+    name: 'buscar_endereco_regiao',
+    description:
+      'Busca automaticamente o bairro, cidade, UF e CEP na região de atuação da empresa quando o cliente informa apenas o nome da rua e o número (por texto ou áudio) sem dizer bairro ou cidade. Se existir mais de uma cidade/bairro na região com essa mesma rua, retorna status AMBIGUOUS com a lista de opções para você perguntar ao cliente.',
+    parameters: {
+      type: SchemaType.OBJECT,
+      properties: {
+        street: {
+          type: SchemaType.STRING,
+          description: 'Nome da rua/avenida informado pelo cliente (ex: "Rua Osvaldo Cruz").'
+        },
+        number: {
+          type: SchemaType.STRING,
+          description: 'Número do imóvel, se informado pelo cliente (ex: "417").'
+        },
+        hintCity: {
+          type: SchemaType.STRING,
+          description: 'Cidade, caso o cliente já tenha citado (opcional).'
+        },
+        hintState: {
+          type: SchemaType.STRING,
+          description: 'Sigla do estado/UF, se informada (opcional, ex: "RS").'
+        }
+      },
+      required: ['street']
+    }
+  });
+
+  // Transferir para humano: SEMPRE ligada (não pode ser desativada)
+  declarations.push({
+    name: 'transferir_para_humano',
+    description:
+      'Encaminha a conversa para um atendente humano da equipe. Use após concluir a triagem ou sempre que o cliente pedir para falar com alguém.',
+    parameters: {
+      type: SchemaType.OBJECT,
+      properties: {
+        reason: { type: SchemaType.STRING, description: 'Motivo resumido da transferência.' },
+        summary: { type: SchemaType.STRING, description: 'Resumo curto dos dados já coletados.' }
+      }
+    }
+  });
+
+  // Filtro estrito pela matriz de governança (`aiToolPolicies` + cascata de módulos)
+  return declarations.filter((decl) => {
+    if (decl.name === 'transferir_para_humano' || decl.name === 'buscar_endereco_regiao') return true;
+    // Operadores internos autorizados (!agenda) mantêm acesso independente às ferramentas de agenda somente se o módulo appointments estiver ativo
+    if (isAgendaStaff && hasAppointments && ['verificar_disponibilidade_dia', 'buscar_proximos_dias_disponiveis', 'listar_agendamentos_cliente', 'agendar_servico', 'remarcar_agendamento', 'cancelar_agendamento'].includes(decl.name)) {
+      return true;
+    }
+    const mode = toolGovernanceService.getEffectiveModeForGeminiTool(tenant, decl.name);
+    return mode !== 'OFF';
+  });
 }
 
 /**
@@ -367,14 +504,209 @@ async function executeToolCall(
     instanceName = null,
     overrideCfg = null,
     toolSideEffects = null,
-    activeProspectLead = null
+    activeProspectLead = null,
+    ephemeral = false,
+    toolContext = null
   } = {}
 ) {
   if (!tenant?.id) {
     return { error: 'Tenant não identificado.' };
   }
+  const isEphemeral = Boolean(ephemeral || toolContext?.ephemeral);
   const safeArgs = args && typeof args === 'object' ? args : {};
   const tz = agendaService.getTenantTimeZone(tenant);
+
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  const hasAppointments = mods.includes('appointments');
+  const hasServices = mods.includes('services');
+  const hasStock = mods.includes('stock');
+  const hasBilling = mods.includes('documents');
+  const hasSales = mods.includes('sales');
+  const hasProspecting = mods.includes('prospecting');
+
+  // Guarda central de governança no servidor (impede execução mesmo se o modelo tentar chamar ferramenta desligada)
+  const toolKey = toolGovernanceService.getToolKeyForGeminiTool(name);
+  const staffExemptTools = new Set([
+    'verificar_disponibilidade_dia',
+    'buscar_proximos_dias_disponiveis',
+    'listar_agendamentos_cliente',
+    'agendar_servico',
+    'remarcar_agendamento',
+    'cancelar_agendamento'
+  ]);
+  const isStaffExempt = Boolean(isAgendaStaff && hasAppointments && staffExemptTools.has(name));
+
+  const recordBlockedTool = async (reason, errorMsg) => {
+    if (!isEphemeral) {
+      await auditService.recordAuditLog({
+        tenantId: tenant.id,
+        actorType: 'AI_AGENT',
+        action: 'AI_TOOL_BLOCKED',
+        entityType: 'AiTool',
+        entityId: name,
+        metadata: { toolKey, customerPhone, args: safeArgs, reason }
+      });
+    }
+    if (toolSideEffects) {
+      if (!Array.isArray(toolSideEffects.blockedTools)) toolSideEffects.blockedTools = [];
+      toolSideEffects.blockedTools.push(name);
+    }
+    return {
+      blocked: true,
+      ...(isEphemeral ? { simulated: true } : {}),
+      tool: name,
+      error: errorMsg
+    };
+  };
+
+  const recordSimulatedAction = (extra = {}) => {
+    if (toolSideEffects) {
+      if (!Array.isArray(toolSideEffects.simulatedActions)) toolSideEffects.simulatedActions = [];
+      toolSideEffects.simulatedActions.push({
+        tool: name,
+        args: safeArgs,
+        simulated: true,
+        ...extra
+      });
+    }
+  };
+
+  // Cascata estrita por módulo (inclui sub-ferramentas de query_catalog_prices, prospecting e override !agenda sem appointments)
+  if (
+    !hasAppointments &&
+    [
+      'verificar_disponibilidade_dia',
+      'buscar_proximos_dias_disponiveis',
+      'listar_agendamentos_cliente',
+      'agendar_servico',
+      'confirmar_agendamento',
+      'cancelar_agendamento',
+      'remarcar_agendamento',
+      'enviar_confirmacao_agendamento'
+    ].includes(name)
+  ) {
+    return recordBlockedTool(
+      'module_appointments_disabled',
+      'O módulo de agenda está desativado para esta empresa.'
+    );
+  }
+  if (name === 'listar_servicos_e_duracoes' && !hasServices && !hasAppointments) {
+    return recordBlockedTool(
+      'module_services_disabled',
+      'O módulo de serviços está desativado para esta empresa.'
+    );
+  }
+  if (name === 'consultar_catalogo_estoque' && !hasStock && !hasServices) {
+    return recordBlockedTool(
+      'module_stock_services_disabled',
+      'Os módulos de estoque e serviços estão desativados para esta empresa.'
+    );
+  }
+  if (name === 'consultar_cobrancas_e_orcamentos' && !hasBilling && !hasSales) {
+    return recordBlockedTool(
+      'module_documents_sales_disabled',
+      'Os módulos de cobranças e vendas estão desativados para esta empresa.'
+    );
+  }
+  if (name === 'classificar_lead_prospeccao' && !hasProspecting) {
+    return recordBlockedTool(
+      'module_prospecting_disabled',
+      'O módulo de prospecção está desativado para esta empresa.'
+    );
+  }
+
+  if (toolKey && !isStaffExempt && toolKey !== 'human_handoff') {
+    const effectiveMode = toolGovernanceService.getEffectiveModeForToolKey(tenant, toolKey);
+    if (effectiveMode === 'OFF') {
+      return recordBlockedTool(
+        'policy_off_or_module_disabled',
+        'Esta função está desligada para esta empresa. Não mencione agendamento, disponibilidade ou confirmação; apenas anote os dados de triagem do cliente e encaminhe para a equipe.'
+      );
+    }
+
+    if (effectiveMode === 'APPROVAL') {
+      let approvalPayload = { ...safeArgs, rawTool: name };
+      let actionTitle = name;
+      if (name === 'agendar_servico') {
+        approvalPayload = { subAction: 'book', ...safeArgs };
+        actionTitle = `Agendar ${safeArgs.serviceName || 'serviço'} (${safeArgs.date || ''} ${safeArgs.time || ''})`.trim();
+      } else if (name === 'remarcar_agendamento') {
+        approvalPayload = { subAction: 'reschedule', ...safeArgs };
+        actionTitle = `Remarcar para ${safeArgs.newDate || safeArgs.date || ''} ${safeArgs.newTime || safeArgs.time || ''}`.trim();
+      } else if (name === 'cancelar_agendamento') {
+        approvalPayload = { subAction: 'cancel', ...safeArgs };
+        actionTitle = 'Cancelar agendamento';
+      } else if (name === 'enviar_confirmacao_agendamento' || name === 'confirmar_agendamento') {
+        actionTitle = 'Enviar confirmação de agendamento';
+      } else if (name === 'criar_orcamento' || name === 'enviar_orcamento_pdf') {
+        actionTitle = name === 'criar_orcamento' ? 'Criar orçamento' : 'Enviar PDF de orçamento';
+        const parsedCf = parseCustomFieldsArg(safeArgs.customFieldsData);
+        approvalPayload = {
+          customerName: safeArgs.customerName || customerName,
+          customerPhone,
+          customerDocument: safeArgs.customerDocument || '',
+          customerEmail: safeArgs.customerEmail || '',
+          address: safeArgs.address || '',
+          services: safeArgs.serviceDescription ? [{ name: safeArgs.serviceDescription }] : [],
+          notes: safeArgs.notes || '',
+          ...safeArgs,
+          customFieldsData: parsedCf
+        };
+      } else if (name === 'criar_venda') {
+        actionTitle = 'Criar venda';
+      } else if (name === 'enviar_cobranca' || name === 'enviar_documentos_cobranca') {
+        actionTitle = 'Enviar cobrança';
+      }
+
+      if (isEphemeral) {
+        if (toolSideEffects) {
+          if (!Array.isArray(toolSideEffects.pendingApprovals)) toolSideEffects.pendingApprovals = [];
+          if (!Array.isArray(toolSideEffects.simulatedActions)) toolSideEffects.simulatedActions = [];
+          toolSideEffects.pendingApprovals.push({
+            simulated: true,
+            toolKey,
+            actionTitle,
+            payload: approvalPayload
+          });
+          toolSideEffects.simulatedActions.push({
+            simulated: true,
+            tool: name,
+            toolKey,
+            actionTitle,
+            args: safeArgs,
+            payload: approvalPayload
+          });
+        }
+        return {
+          pendingApproval: true,
+          simulated: true,
+          messageForAi:
+            'Solicitação enviada para aprovação da equipe responsável. NÃO diga ao cliente que já está agendado, confirmado, emitido ou enviado; informe apenas que os dados foram registrados e encaminhados para análise da equipe.'
+        };
+      }
+
+      const { action, deduplicated } = await toolGovernanceService.createPendingAiAction(tenant, {
+        customerPhone,
+        customerName,
+        toolKey,
+        actionTitle,
+        payload: approvalPayload
+      });
+
+      if (toolSideEffects) {
+        if (!Array.isArray(toolSideEffects.pendingApprovals)) toolSideEffects.pendingApprovals = [];
+        toolSideEffects.pendingApprovals.push({ id: action.id, toolKey, actionTitle, deduplicated });
+      }
+
+      return {
+        pendingApproval: true,
+        approvalId: action.id,
+        deduplicated,
+        messageForAi:
+          'Solicitação enviada para aprovação da equipe responsável. NÃO diga ao cliente que já está agendado, confirmado, emitido ou enviado; informe apenas que os dados foram registrados e encaminhados para análise da equipe.'
+      };
+    }
+  }
 
   try {
     switch (name) {
@@ -553,35 +885,49 @@ async function executeToolCall(
         const prof = await resolveProfessional(tenant.id, safeArgs.professionalName);
 
         if (!isAgendaStaff && !agendaFeatures.clientSelfBooking) {
-          const av = await agendaService.getDayAvailability(tenant, safeArgs.date, {
-            durationMinutes: resolvedDuration,
-            serviceId: matchedService?.id || null,
-            professionalId: prof?.id || null
-          });
-          const nextAvailableDays =
-            av.status === 'full' || av.status === 'closed'
-              ? await agendaService.findNextAvailableDays(tenant, {
-                  fromDate: av.date,
-                  durationMinutes: resolvedDuration,
-                  professionalId: prof?.id || null,
-                  limit: 4
-                })
-              : [];
+          // Recusa estrita no servidor sem vazar disponibilidade nem incentivar pré-agendamento
+          if (!isEphemeral) {
+            await auditService.recordAuditLog({
+              tenantId: tenant.id,
+              actorType: 'AI_AGENT',
+              action: 'AI_TOOL_BLOCKED',
+              entityType: 'AiTool',
+              entityId: 'agendar_servico',
+              metadata: { customerPhone, reason: 'client_self_booking_disabled' }
+            });
+          }
+          if (toolSideEffects) {
+            if (!Array.isArray(toolSideEffects.blockedTools)) toolSideEffects.blockedTools = [];
+            toolSideEffects.blockedTools.push('agendar_servico');
+          }
           return {
             created: false,
+            blocked: true,
+            ...(isEphemeral ? { simulated: true } : {}),
             reason: 'team_managed_agenda',
             message:
-              'A agenda deste estabelecimento é confirmada pela equipe. Informe a disponibilidade real abaixo e colete endereço/preferência para passar à equipe.',
-            dayAvailability: {
-              date: av.date,
-              status: av.status,
-              statusLabel: av.statusLabel,
-              occupancyPct: av.occupancyPct,
-              holidayName: av.holidayName,
-              reason: av.reason,
-              availableTimes: av.availableTimes.slice(0, 10)
-            },
-            nextAvailableDays
+              'O agendamento automático está desligado para esta empresa. NÃO mencione disponibilidade, horários ou pré-agendamento; apenas confirme os dados já informados pelo cliente e avise que encaminhou para a equipe continuar.'
+          };
+        }
+
+        if (isEphemeral) {
+          recordSimulatedAction({
+            serviceMatched: matchedService?.name || safeArgs.serviceName || 'Atendimento',
+            durationMinutes: resolvedDuration
+          });
+          return {
+            created: true,
+            simulated: true,
+            reason: null,
+            message: 'Agendamento simulado com sucesso (modo efêmero).',
+            warningAlmostFull: false,
+            appointment: {
+              id: 'sim-appt',
+              title: safeArgs.serviceName || matchedService?.name || 'Atendimento',
+              date: safeArgs.date || '',
+              time: safeArgs.time || '',
+              durationMinutes: resolvedDuration
+            }
           };
         }
 
@@ -630,6 +976,15 @@ async function executeToolCall(
       }
 
       case 'confirmar_agendamento': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return {
+            confirmed: true,
+            simulated: true,
+            appointmentId: safeArgs.appointmentId || 'sim-appt',
+            confirmationStatus: 'CONFIRMED'
+          };
+        }
         const res = await agendaService.confirmAppointmentByCustomerAi({
           tenant,
           customerPhone,
@@ -648,6 +1003,14 @@ async function executeToolCall(
       }
 
       case 'cancelar_agendamento': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return {
+            cancelled: true,
+            simulated: true,
+            appointmentId: safeArgs.appointmentId || 'sim-appt'
+          };
+        }
         const res = isAgendaStaff && safeArgs.customerQuery
           ? await agendaService.cancelAppointmentByStaffAi({
               tenant,
@@ -686,6 +1049,15 @@ async function executeToolCall(
       }
 
       case 'remarcar_agendamento': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return {
+            rescheduled: true,
+            simulated: true,
+            newDate: safeArgs.newDate || '',
+            newTime: safeArgs.newTime || ''
+          };
+        }
         const res = await agendaService.rescheduleAppointmentByCustomerAi({
           tenant,
           customerPhone,
@@ -718,17 +1090,28 @@ async function executeToolCall(
           rawDocDigits.length === 11 || rawDocDigits.length === 14 ? rawDocDigits : null;
 
         const [billingLookup, ownedQuotes] = await Promise.all([
-          billingService.findCustomerBillingsDetailed(tenant, {
-            customerPhone,
-            pushName: customerName || '',
-            documentDigits,
-            includePaid,
-            limit: 20
-          }),
-          salesService.findCustomerOwnedQuotes(tenant.id, customerPhone, {
-            documentDigits,
-            limit: 15
-          })
+          hasBilling
+            ? billingService.findCustomerBillingsDetailed(tenant, {
+                customerPhone,
+                pushName: customerName || '',
+                documentDigits,
+                includePaid,
+                limit: 20
+              })
+            : Promise.resolve({
+                identified: false,
+                searchedDocument: documentDigits || null,
+                clientName: '',
+                openBillings: [],
+                paidBillings: [],
+                billings: []
+              }),
+          hasSales
+            ? salesService.findCustomerOwnedQuotes(tenant.id, customerPhone, {
+                documentDigits,
+                limit: 15
+              })
+            : Promise.resolve([])
         ]);
 
         const salesConfig = salesService.getSalesQuoteConfig(tenant);
@@ -858,6 +1241,21 @@ async function executeToolCall(
       }
 
       case 'enviar_orcamento_pdf': {
+        if (isEphemeral) {
+          const simPdf = {
+            sent: true,
+            simulated: true,
+            prepared: true,
+            channel: safeArgs.channel || 'whatsapp',
+            quoteId: safeArgs.quoteId || null,
+            quoteCode: safeArgs.code || 'SIM1'
+          };
+          recordSimulatedAction();
+          if (toolSideEffects) {
+            toolSideEffects.quotePdfSent = simPdf;
+          }
+          return simPdf;
+        }
         const res = await salesService.sendOwnedSalesQuotePdfForCustomer(tenant, customerPhone, {
           quoteId: safeArgs.quoteId || '',
           code: safeArgs.code || '',
@@ -874,6 +1272,19 @@ async function executeToolCall(
       }
 
       case 'enviar_documentos_cobranca': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          if (toolSideEffects) {
+            toolSideEffects.billingFilesSent = ['cobranca-simulada.pdf'];
+          }
+          return {
+            sent: true,
+            simulated: true,
+            prepared: true,
+            channel: safeArgs.channel || 'whatsapp',
+            sentFiles: ['cobranca-simulada.pdf']
+          };
+        }
         const res = await billingService.sendOwnedBillingAttachmentsForCustomer(tenant, customerPhone, {
           billingId: safeArgs.billingId || '',
           query: safeArgs.query || '',
@@ -894,6 +1305,20 @@ async function executeToolCall(
         if (!activeProspectLead?.id) {
           return { error: 'Nenhum lead de prospecção ativo nesta conversa.' };
         }
+        if (isEphemeral) {
+          recordSimulatedAction();
+          const simProspect = {
+            classified: true,
+            simulated: true,
+            leadId: activeProspectLead.id,
+            stage: safeArgs.stage || 'INTERESTED',
+            summary: safeArgs.summary || ''
+          };
+          if (toolSideEffects) {
+            toolSideEffects.prospectClassification = simProspect;
+          }
+          return simProspect;
+        }
         const prospectingService = require('../prospecting/prospectingService');
         const res = await prospectingService.classifyLeadFromAi(tenant, activeProspectLead.id, {
           stage: safeArgs.stage,
@@ -904,6 +1329,164 @@ async function executeToolCall(
           toolSideEffects.prospectClassification = res;
         }
         return res;
+      }
+
+      case 'transferir_para_humano': {
+        if (toolSideEffects) {
+          toolSideEffects.forceHandoff = {
+            reason: String(safeArgs.reason || 'Transferência solicitada pela IA'),
+            summary: String(safeArgs.summary || '')
+          };
+        }
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return { transferred: true, simulated: true, message: 'Conversa encaminhada para um atendente humano.' };
+        }
+        await auditService.recordAuditLog({
+          tenantId: tenant.id,
+          actorType: 'AI_AGENT',
+          action: 'AI_TOOL_EXECUTED',
+          entityType: 'AiTool',
+          entityId: 'transferir_para_humano',
+          metadata: { customerPhone, reason: safeArgs.reason || '', summary: safeArgs.summary || '' }
+        });
+        return { transferred: true, message: 'Conversa encaminhada para um atendente humano.' };
+      }
+
+      case 'enviar_confirmacao_agendamento': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return { sent: true, simulated: true, appointmentId: safeArgs.appointmentId || 'sim-appt' };
+        }
+        const res = await agendaService.sendAppointmentConfirmation(tenant, safeArgs.appointmentId, instanceName);
+        await auditService.recordAuditLog({
+          tenantId: tenant.id,
+          actorType: 'AI_AGENT',
+          action: 'AI_TOOL_EXECUTED',
+          entityType: 'AiTool',
+          entityId: 'enviar_confirmacao_agendamento',
+          metadata: { customerPhone, appointmentId: safeArgs.appointmentId }
+        });
+        return res;
+      }
+
+      case 'criar_orcamento': {
+        const customFieldsData = parseCustomFieldsArg(safeArgs.customFieldsData);
+        if (isEphemeral) {
+          const simQuote = {
+            customerName: safeArgs.customerName || customerName || customerPhone,
+            customerPhone,
+            customerDocument: safeArgs.customerDocument || '',
+            customerEmail: safeArgs.customerEmail || '',
+            address: safeArgs.address || '',
+            serviceDescription: safeArgs.serviceDescription || '',
+            paymentMethod: safeArgs.paymentMethod || 'TO_DEFINE',
+            referralSource: safeArgs.referralSource || '',
+            customFieldsData,
+            notes: safeArgs.notes || ''
+          };
+          recordSimulatedAction(simQuote);
+          return {
+            created: true,
+            simulated: true,
+            quoteId: 'sim-quote',
+            code: 'SIM1',
+            paymentMethod: simQuote.paymentMethod,
+            referralSource: simQuote.referralSource,
+            customFieldsData
+          };
+        }
+        const created = await salesService.createOrUpdateSalesQuote(tenant.id, tenant, {
+          customerName: safeArgs.customerName || customerName || customerPhone,
+          customerPhone,
+          customerDocument: safeArgs.customerDocument || '',
+          customerEmail: safeArgs.customerEmail || '',
+          addressStreet: safeArgs.address || '',
+          selectedServices: safeArgs.serviceDescription ? [{ name: safeArgs.serviceDescription }] : [],
+          notes: safeArgs.notes || 'Orçamento registrado pela IA no WhatsApp.',
+          status: 'IN_PROGRESS',
+          ...(safeArgs.paymentMethod !== undefined ? { paymentMethod: safeArgs.paymentMethod } : {}),
+          ...(safeArgs.referralSource !== undefined ? { referralSource: safeArgs.referralSource } : {}),
+          ...(Object.keys(customFieldsData).length > 0 ? { customFieldsData } : {})
+        });
+        await auditService.recordAuditLog({
+          tenantId: tenant.id,
+          actorType: 'AI_AGENT',
+          action: 'AI_TOOL_EXECUTED',
+          entityType: 'SalesQuote',
+          entityId: created?.id || null,
+          metadata: { customerPhone, code: created?.code || null }
+        });
+        return { created: true, quoteId: created?.id, code: created?.code };
+      }
+
+      case 'criar_venda': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return { created: true, simulated: true, saleId: 'sim-sale', code: 'SIMV' };
+        }
+        let sale = null;
+        if (safeArgs.quoteId) {
+          sale = await salesService.updateSalesQuoteStatus(tenant.id, safeArgs.quoteId, 'FINALIZED');
+        } else {
+          sale = await salesService.createOrUpdateSalesQuote(tenant.id, tenant, {
+            customerName: customerName || customerPhone,
+            customerPhone,
+            selectedServices: safeArgs.serviceDescription ? [{ name: safeArgs.serviceDescription }] : [],
+            totalAmount: safeArgs.amount ?? null,
+            paymentMethod: safeArgs.paymentMethod || 'TO_DEFINE',
+            notes: 'Venda registrada pela IA no WhatsApp.',
+            status: 'FINALIZED'
+          });
+        }
+        await auditService.recordAuditLog({
+          tenantId: tenant.id,
+          actorType: 'AI_AGENT',
+          action: 'AI_TOOL_EXECUTED',
+          entityType: 'SalesQuote',
+          entityId: sale?.id || null,
+          metadata: { customerPhone, code: sale?.code || null, finalized: true }
+        });
+        return { created: true, saleId: sale?.id, code: sale?.code };
+      }
+
+      case 'enviar_cobranca': {
+        if (isEphemeral) {
+          recordSimulatedAction();
+          return {
+            sent: true,
+            simulated: true,
+            prepared: true,
+            channel: safeArgs.channel || 'whatsapp'
+          };
+        }
+        const res = await billingService.sendOwnedBillingAttachmentsForCustomer(tenant, customerPhone, {
+          billingId: safeArgs.billingId || '',
+          query: safeArgs.query || '',
+          channel: safeArgs.channel || 'whatsapp',
+          pushName: customerName || '',
+          instanceName,
+          overrideCfg
+        });
+        await auditService.recordAuditLog({
+          tenantId: tenant.id,
+          actorType: 'AI_AGENT',
+          action: 'AI_TOOL_EXECUTED',
+          entityType: 'AiTool',
+          entityId: 'enviar_cobranca',
+          metadata: { customerPhone, billingId: safeArgs.billingId || null }
+        });
+        return res;
+      }
+
+      case 'buscar_endereco_regiao': {
+        return addressLookupService.resolveRegionalStreetAddress({
+          street: safeArgs.street || '',
+          number: safeArgs.number || '',
+          hintCity: safeArgs.hintCity || '',
+          hintState: safeArgs.hintState || '',
+          tenant
+        });
       }
 
       default:

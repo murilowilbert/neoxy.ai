@@ -1,0 +1,12 @@
+{
+  "name": "neo-ui-ux-judge",
+  "displayName": "NEO UI/UX Judge",
+  "version": "1.0.0",
+  "description": "Juiz dedicado de UI/UX com olhar humano para a plataforma NEO / Neoxy.ai: testa como usuário real, detecta blocos vazios, espaçamentos irregulares, cortes, contraste ruim, erros de modo escuro e desvios do Design System NEO.",
+  "author": "Neoxy.ai",
+  "suggestedPrompts": [
+    "Audite a UI/UX do Painel Super Admin em Desktop e Mobile (Claro e Escuro) e liste os defeitos por prioridade",
+    "Teste como um humano as telas de Agenda, Vendas e Cobranças procurando blocos vazios, desalinhamentos e cortes",
+    "Faça uma revisão visual completa de WhatsApp -> Conversas com foco em ergonomia, leitura e padrão NEO"
+  ]
+}

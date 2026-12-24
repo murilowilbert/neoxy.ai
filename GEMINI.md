@@ -48,7 +48,8 @@ neoxy.ai/
 │   │   └── security-audit/   ← Inspirada em cloudflare/security-audit-skill & trailofbits/skills
 │   └── proprias/             ← Skills autorais para tarefas repetitivas da NEO
 │       ├── prospeccao-clientes-regional/
-│       └── story-motion-design/
+│       ├── story-motion-design/
+│       └── ui-ux-judge/      ← Juiz read-only de UI/UX com olhar humano + sonda DOM
 ├── src/                      ← Backend Node.js / Express / Prisma / IA / Segurança
 ├── web/                      ← Frontend React / Vite / Tailwind / TypeScript
 ├── prisma/                   ← Schema SQLite/PostgreSQL e Seed
@@ -67,6 +68,7 @@ neoxy.ai/
 | **Alterar backend, API, rotas ou banco** | `obsidian/03-Rules/Convencoes-Codigo.md`, `obsidian/02-Architecture/Multi-Tenancy.md`, `obsidian/03-Rules/Politica-Seguranca-OWASP.md` | `conteudo/`, `Design-System-UIUX.md` |
 | **Auditoria de segurança / proteção XSS, IDOR, SSRF** | `obsidian/03-Rules/Politica-Seguranca-OWASP.md`, `skills/externas/security-audit/SKILL.md`, `obsidian/04-Decisions/ADR-004-Seguranca-Hardening.md` | `conteudo/`, `05-Tenants/` |
 | **Alterar UI, Dashboard, sidebar, tema ou componentes** | `obsidian/02-Architecture/Design-System-UIUX.md` | `04-Decisions/`, `conteudo/brandings/*` (exceto `neoxy-ai/design/`) |
+| **Auditar UI/UX como humano (espaçamento, blocos vazios, cortes, tema, mobile)** | `skills/proprias/ui-ux-judge/SKILL.md`, `obsidian/02-Architecture/Design-System-UIUX.md`, `scripts/ui_ux_audit.js` | `src/`, `04-Decisions/`, `conteudo/brandings/*` |
 | **Ajustar bot WhatsApp, prompts ou humanização** | `obsidian/03-Rules/Regras-De-Ouro-Bot.md`, `obsidian/02-Architecture/Pipeline-Mensageria.md`, `skills/externas/humanizer/SKILL.md` | `Design-System-UIUX.md`, `conteudo/` |
 | **Criar post, carrossel, story ou peça de um parceiro `<X>`** | `obsidian/conteudo/brandings/<X>/briefing/briefing.md`, `obsidian/conteudo/brandings/<X>/design/design-system.md`, `obsidian/conteudo/brandings/<X>/fontes/*` | Pastas de **outros** parceiros, `02-Architecture/`, `04-Decisions/` |
 | **Criar vídeo/story com Motion Design para parceiro `<X>`** | `skills/proprias/story-motion-design/SKILL.md`, `obsidian/conteudo/brandings/<X>/design/design-system.md`, `obsidian/conteudo/brandings/<X>/carrosseis/*` | Código backend `src/`, outros parceiros |

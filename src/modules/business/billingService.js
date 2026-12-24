@@ -1805,7 +1805,7 @@ async function tryHandleCustomerBillingInquiry({
       enabledModules = [];
     }
   }
-  if (!enabledModules.includes('documents') && !enabledModules.includes('billing')) {
+  if (!enabledModules.includes('documents')) {
     return { handled: false };
   }
 
@@ -2437,7 +2437,7 @@ async function findCustomerBillingsDetailed(
  */
 async function buildCustomerBillingContext(tenant, customerPhone, pushName = '') {
   const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
-  if (!mods.includes('billing') && !mods.includes('documents')) return '';
+  if (!mods.includes('documents')) return '';
 
   const lookup = await findCustomerBillingsDetailed(tenant, {
     customerPhone,
@@ -2521,6 +2521,9 @@ async function sendOwnedBillingAttachmentsForCustomer(
   customerPhone,
   { billingId = '', query = '', amount = null, cpfCnpj = '', channel = 'whatsapp', pushName = '', instanceName = null, overrideCfg = null } = {}
 ) {
+  if (Array.isArray(tenant?.parsedModules) && !tenant.parsedModules.includes('documents')) {
+    return { sent: false, reason: 'module_disabled' };
+  }
   const rawDocDigits = normalizeDigits(cpfCnpj);
   const documentDigits = rawDocDigits.length === 11 || rawDocDigits.length === 14 ? rawDocDigits : null;
 
@@ -2681,6 +2684,9 @@ async function sendOpenBillingAttachmentsForCustomer(
   customerPhone,
   { pushName = '', instanceName = null, overrideCfg = null } = {}
 ) {
+  if (Array.isArray(tenant?.parsedModules) && !tenant.parsedModules.includes('documents')) {
+    return { sentFiles: [] };
+  }
   const lookup = await findRecentOpenBillingsForCustomer(tenant.id, {
     customerPhone,
     pushName

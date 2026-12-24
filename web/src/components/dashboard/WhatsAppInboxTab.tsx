@@ -3,9 +3,12 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Camera,
+  Check,
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
+  Copy,
   Download,
   FileText,
   Image as ImageIcon,
@@ -772,6 +775,11 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
   const [rowMenuState, setRowMenuState] = useState<{ phone: string; top: number; right: number } | null>(null);
   const chatMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const [chatMenuPos, setChatMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [triageOpen, setTriageOpen] = useState(false);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageReport, setTriageReport] = useState<any | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [savingTriageClient, setSavingTriageClient] = useState(false);
   const attachBtnRef = useRef<HTMLButtonElement | null>(null);
   const [attachMenuPos, setAttachMenuPos] = useState<{ bottom: number; left: number } | null>(null);
   const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
@@ -1788,6 +1796,33 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                     )}
                   </button>
 
+                  {/* Botão de Relatório de Dados Coletados na Triagem */}
+                  <button
+                    type="button"
+                    data-testid="inbox-triage-report-btn"
+                    aria-label="Relatório de dados da triagem"
+                    title="Relatório de dados coletados"
+                    onClick={async () => {
+                      if (!tenantSlug) return;
+                      setTriageOpen(true);
+                      setTriageLoading(true);
+                      setTriageReport(null);
+                      try {
+                        const res = await apiFetch(
+                          `/api/tenants/${tenantSlug}/inbox/${encodeURIComponent(activeSession.customerPhone)}/triage-report`
+                        );
+                        setTriageReport(res.report || null);
+                      } catch (err: any) {
+                        onNotify?.(err?.message || 'Erro ao carregar relatório da conversa.');
+                      } finally {
+                        setTriageLoading(false);
+                      }
+                    }}
+                    className="w-9 h-9 rounded-lg border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] transition-colors"
+                  >
+                    <ClipboardList className="w-4 h-4" />
+                  </button>
+
                   <div>
                     <button
                       ref={chatMenuBtnRef}
@@ -2548,6 +2583,211 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                 </button>
               </div>
             </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal de Relatório de Dados da Triagem (cópia por campo no hover + adicionar em clientes) */}
+      {triageOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10100] flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setTriageOpen(false);
+            }}
+          >
+            <div className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--nx-border)]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
+                    <ClipboardList className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[var(--nx-text)] truncate">
+                      Relatório da conversa
+                    </h3>
+                    <p className="text-[11px] text-[var(--nx-muted)] truncate">
+                      Passe o mouse em qualquer dado para copiar.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTriageOpen(false)}
+                  aria-label="Fechar relatório"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {triageLoading ? (
+                  <div className="py-12 flex items-center justify-center gap-2 text-xs text-[var(--nx-muted)]">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Reunindo dados coletados pela IA...</span>
+                  </div>
+                ) : !triageReport ? (
+                  <div className="py-10 text-center text-xs text-[var(--nx-muted)]">
+                    Não foi possível carregar os dados desta conversa.
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                        Dados coletados
+                      </div>
+                      <div className="divide-y divide-[var(--nx-border)] rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] overflow-hidden">
+                        {(triageReport.fields || []).length === 0 ? (
+                          <div className="p-4 text-xs text-[var(--nx-muted)] text-center">
+                            Ainda não há dados coletados nesta conversa.
+                          </div>
+                        ) : (
+                          triageReport.fields.map((field: any) => {
+                            const isCopied = copiedKey === field.key;
+                            return (
+                              <div
+                                key={field.key}
+                                className="group px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--nx-surface-alt)]/70 transition-colors"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-subtle)]">
+                                    {field.label}
+                                  </div>
+                                  <div className="text-xs font-medium text-[var(--nx-text)] break-words">
+                                    {field.value}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={`triage-copy-${field.key}`}
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(String(field.value || ''));
+                                      setCopiedKey(field.key);
+                                      window.setTimeout(() => setCopiedKey(null), 1600);
+                                    } catch {
+                                      onNotify?.('Não foi possível copiar automaticamente.');
+                                    }
+                                  }}
+                                  title={`Copiar ${field.label}`}
+                                  className="h-7 px-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[10.5px] font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 transition-opacity shrink-0"
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      <span>Copiado</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copiar</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    {((triageReport.documents || []).length > 0 ||
+                      (triageReport.messageDocExtracts || []).length > 0) && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                          Documentos & comprovantes
+                        </div>
+                        <div className="space-y-2">
+                          {(triageReport.documents || []).map((doc: any) => (
+                            <div
+                              key={doc.id}
+                              className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-[var(--nx-text)] truncate">{doc.title}</span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)]">
+                                  {doc.docType}
+                                </span>
+                              </div>
+                              {doc.aiSummary && (
+                                <p className="text-[11px] text-[var(--nx-muted)]">{doc.aiSummary}</p>
+                              )}
+                              <div className="flex flex-wrap gap-3 text-[10.5px] text-[var(--nx-muted)] tabular-data">
+                                {doc.amount !== null && doc.amount !== undefined && (
+                                  <span>Valor: R$ {Number(doc.amount).toFixed(2).replace('.', ',')}</span>
+                                )}
+                                {doc.dueDate && <span>Venc.: {doc.dueDate}</span>}
+                                {doc.customerDocument && <span>Doc.: {doc.customerDocument}</span>}
+                                {doc.customerEmail && <span>E-mail: {doc.customerEmail}</span>}
+                              </div>
+                            </div>
+                          ))}
+                          {(triageReport.messageDocExtracts || []).map((ext: any, i: number) => (
+                            <div
+                              key={`ext-${i}`}
+                              className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs space-y-1"
+                            >
+                              <div className="font-bold text-[var(--nx-text)]">{ext.title}</div>
+                              {ext.summary && <p className="text-[11px] text-[var(--nx-muted)]">{ext.summary}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {triageReport && (
+                <div className="px-5 py-3.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--nx-muted)] truncate">
+                    {triageReport.existingClient
+                      ? `Cliente já cadastrado: ${triageReport.existingClient.tradeName}`
+                      : 'Ainda não está em Clientes'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="triage-add-client-btn"
+                    disabled={savingTriageClient || !tenantSlug}
+                    onClick={async () => {
+                      setSavingTriageClient(true);
+                      try {
+                        const res = await apiFetch(`/api/tenants/${tenantSlug}/clients`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            ...triageReport.clientPrefill,
+                            source: 'inbox_triage'
+                          })
+                        });
+                        onNotify?.(
+                          res.client?.deduplicated || triageReport.existingClient
+                            ? `Cliente atualizado: ${res.client?.tradeName || ''}`
+                            : `Adicionado em Clientes: ${res.client?.tradeName || ''}`
+                        );
+                        setTriageReport((prev: any) =>
+                          prev ? { ...prev, existingClient: res.client } : prev
+                        );
+                      } catch (err: any) {
+                        onNotify?.(err?.message || 'Erro ao salvar cliente.');
+                      } finally {
+                        setSavingTriageClient(false);
+                      }
+                    }}
+                    className="h-9 px-4 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all shrink-0 disabled:opacity-60"
+                  >
+                    {savingTriageClient ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {triageReport.existingClient ? 'Atualizar cliente' : 'Adicionar em clientes'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>,
           document.body
         )}

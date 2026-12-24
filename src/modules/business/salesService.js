@@ -22,24 +22,54 @@ const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 
 const VALID_QUOTE_STATUSES = new Set(['IN_PROGRESS', 'FINALIZED', 'DRAFT']);
 const VALID_PAYMENT_METHODS = new Set(['TO_DEFINE', 'CASH', 'PIX', 'CREDIT_CARD', 'DEBIT_CARD', 'BOLETO']);
+const VALID_FIELD_WIDTHS = new Set(['full', 'half', 'third']);
+const DEFAULT_PAYMENT_METHOD_OPTIONS = ['A definir', 'Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito', 'Boleto'];
+const DEFAULT_REFERRAL_SOURCE_OPTIONS = ['Facebook', 'Instagram', 'Google', 'Cartão/Panfleto', 'Indicação'];
+
+const PAYMENT_LABEL_TO_ENUM = new Map([
+  ['a definir', 'TO_DEFINE'],
+  ['dinheiro', 'CASH'],
+  ['pix', 'PIX'],
+  ['cartão de crédito', 'CREDIT_CARD'],
+  ['cartao de credito', 'CREDIT_CARD'],
+  ['cartão de débito', 'DEBIT_CARD'],
+  ['cartao de debito', 'DEBIT_CARD'],
+  ['boleto', 'BOLETO']
+]);
 
 const DEFAULT_SALES_QUOTE_CONFIG = {
   includePhotoAttachmentsInPdf: true,
   fields: {
-    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ' },
-    address: { enabled: true, required: false, label: 'Endereço completo' },
-    email: { enabled: true, required: false, label: 'E-mail' },
-    servicesChecklist: { enabled: true, required: false, label: 'Serviços' },
-    linearMeters: { enabled: true, required: false, label: 'Total de metros lineares' },
-    cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos' },
-    equipment: { enabled: true, required: false, label: 'Equipamentos utilizados' },
-    notes: { enabled: true, required: false, label: 'Observações' },
-    paymentMethod: { enabled: true, required: false, label: 'Forma de pagamento' },
-    pixQrCode: { enabled: true, required: false, label: 'QR Code & Chave PIX' },
-    professional: { enabled: true, required: false, label: 'Profissional' },
-    clientSignature: { enabled: true, required: false, label: 'Assinatura do contratante' },
-    referralSource: { enabled: true, required: false, label: 'Como você nos encontrou?' },
-    attachments: { enabled: true, required: false, label: 'Anexos' }
+    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'full', aiQuestion: '' },
+    email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'half', aiQuestion: '' },
+    address: { enabled: true, required: false, label: 'Endereço completo', order: 30, width: 'full', aiQuestion: '' },
+    servicesChecklist: { enabled: true, required: false, label: 'Serviços', order: 10, width: 'full', aiQuestion: '' },
+    linearMeters: { enabled: true, required: false, label: 'Total de metros lineares', order: 20, width: 'half', aiQuestion: '' },
+    cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos', order: 30, width: 'half', aiQuestion: '' },
+    equipment: { enabled: true, required: false, label: 'Equipamentos utilizados', order: 40, width: 'full', aiQuestion: '' },
+    notes: { enabled: true, required: false, label: 'Observações', order: 50, width: 'full', aiQuestion: '' },
+    professional: { enabled: true, required: false, label: 'Profissional', order: 10, width: 'half', aiQuestion: '' },
+    paymentMethod: {
+      enabled: true,
+      required: false,
+      label: 'Forma de pagamento',
+      order: 20,
+      width: 'full',
+      options: [...DEFAULT_PAYMENT_METHOD_OPTIONS],
+      aiQuestion: ''
+    },
+    pixQrCode: { enabled: true, required: false, label: 'QR Code & Chave PIX', order: 30, width: 'full', aiQuestion: '' },
+    clientSignature: { enabled: true, required: false, label: 'Assinatura do contratante', order: 40, width: 'full', aiQuestion: '' },
+    referralSource: {
+      enabled: true,
+      required: false,
+      label: 'Como você nos encontrou?',
+      order: 50,
+      width: 'full',
+      options: [...DEFAULT_REFERRAL_SOURCE_OPTIONS],
+      aiQuestion: ''
+    },
+    attachments: { enabled: true, required: false, label: 'Anexos', order: 10, width: 'full', aiQuestion: '' }
   },
   customFields: []
 };
@@ -89,6 +119,17 @@ function sanitizeFileSlug(raw) {
     .slice(0, 40) || 'cliente';
 }
 
+function normalizeFieldOptions(rawOptions, fallbackOptions = null) {
+  if (Array.isArray(rawOptions)) {
+    const cleaned = rawOptions
+      .map((o) => String(o || '').trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 30);
+    if (cleaned.length > 0) return cleaned;
+  }
+  return Array.isArray(fallbackOptions) ? [...fallbackOptions] : undefined;
+}
+
 function normalizeSalesQuoteConfig(rawCfg = {}) {
   const cfg = rawCfg && typeof rawCfg === 'object' ? rawCfg : {};
   const rawFields = cfg.fields && typeof cfg.fields === 'object' ? cfg.fields : {};
@@ -96,11 +137,20 @@ function normalizeSalesQuoteConfig(rawCfg = {}) {
 
   for (const [key, def] of Object.entries(DEFAULT_SALES_QUOTE_CONFIG.fields)) {
     const incoming = rawFields[key] && typeof rawFields[key] === 'object' ? rawFields[key] : {};
-    fields[key] = {
+    const parsedOrder = Number(incoming.order);
+    const normalizedField = {
       enabled: incoming.enabled === undefined ? def.enabled : Boolean(incoming.enabled),
       required: incoming.required === undefined ? def.required : Boolean(incoming.required),
-      label: String(incoming.label || def.label).trim().slice(0, 80) || def.label
+      label: String(incoming.label || def.label).trim().slice(0, 80) || def.label,
+      order: incoming.order !== undefined && Number.isFinite(parsedOrder) ? Math.round(parsedOrder) : def.order,
+      width: VALID_FIELD_WIDTHS.has(incoming.width) ? incoming.width : def.width,
+      aiQuestion: String(incoming.aiQuestion || '').trim().slice(0, 240)
     };
+    const options = normalizeFieldOptions(incoming.options, def.options || null);
+    if (options !== undefined) {
+      normalizedField.options = options;
+    }
+    fields[key] = normalizedField;
   }
 
   const validTabs = new Set(['client', 'service', 'payment']);
@@ -109,18 +159,27 @@ function normalizeSalesQuoteConfig(rawCfg = {}) {
     ? cfg.customFields
         .filter((f) => f && typeof f === 'object' && String(f.label || '').trim())
         .slice(0, 30)
-        .map((f, idx) => ({
-          id: String(f.id || `cf_${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `cf_${idx + 1}`,
-          label: String(f.label).trim().slice(0, 80),
-          tab: validTabs.has(f.tab) ? f.tab : 'service',
-          type: validTypes.has(f.type) ? f.type : 'text',
-          placeholder: String(f.placeholder || '').trim().slice(0, 120),
-          options: Array.isArray(f.options)
-            ? f.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 20)
-            : [],
-          required: Boolean(f.required),
-          showInPdf: f.showInPdf !== false
-        }))
+        .map((f, idx) => {
+          const type = validTypes.has(f.type) ? f.type : 'text';
+          const parsedOrder = Number(f.order);
+          const defaultWidth = type === 'textarea' || type === 'checkbox' ? 'full' : 'half';
+          return {
+            id: String(f.id || `cf_${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `cf_${idx + 1}`,
+            label: String(f.label).trim().slice(0, 80),
+            tab: validTabs.has(f.tab) ? f.tab : 'service',
+            type,
+            enabled: f.enabled !== false,
+            order: f.order !== undefined && Number.isFinite(parsedOrder) ? Math.round(parsedOrder) : (idx + 1) * 10,
+            width: VALID_FIELD_WIDTHS.has(f.width) ? f.width : defaultWidth,
+            placeholder: String(f.placeholder || '').trim().slice(0, 120),
+            options: Array.isArray(f.options)
+              ? f.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 30)
+              : [],
+            required: Boolean(f.required),
+            showInPdf: f.showInPdf !== false,
+            aiQuestion: String(f.aiQuestion || '').trim().slice(0, 240)
+          };
+        })
     : [];
 
   return {
@@ -136,6 +195,68 @@ function normalizeSalesQuoteConfig(rawCfg = {}) {
 function getSalesQuoteConfig(tenant) {
   const raw = tenant?.parsedSettings?.salesQuoteConfig || {};
   return normalizeSalesQuoteConfig(raw);
+}
+
+function buildAiQuotePromptGuidance(tenant) {
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('sales')) return '';
+
+  const toolGovernanceService = require('../ai/toolGovernanceService');
+  if (toolGovernanceService.getEffectiveModeForToolKey(tenant, 'create_quote') === 'OFF') {
+    return '';
+  }
+
+  const cfg = getSalesQuoteConfig(tenant);
+  const items = [];
+  let seq = 0;
+
+  for (const [key, field] of Object.entries(cfg.fields || {})) {
+    if (!field || field.enabled === false) continue;
+    const aiQuestion = String(field.aiQuestion || '').trim();
+    if (!aiQuestion) continue;
+    items.push({
+      seq: seq++,
+      order: Number.isFinite(Number(field.order)) ? Number(field.order) : 999,
+      label: String(field.label || key).trim(),
+      required: Boolean(field.required),
+      aiQuestion,
+      options: Array.isArray(field.options)
+        ? field.options.map((o) => String(o || '').trim()).filter(Boolean)
+        : []
+    });
+  }
+
+  for (const cf of Array.isArray(cfg.customFields) ? cfg.customFields : []) {
+    if (!cf || cf.enabled === false) continue;
+    const aiQuestion = String(cf.aiQuestion || '').trim();
+    if (!aiQuestion) continue;
+    items.push({
+      seq: seq++,
+      order: Number.isFinite(Number(cf.order)) ? Number(cf.order) : 999,
+      label: String(cf.label || cf.id).trim(),
+      required: Boolean(cf.required),
+      aiQuestion,
+      options: Array.isArray(cf.options)
+        ? cf.options.map((o) => String(o || '').trim()).filter(Boolean)
+        : []
+    });
+  }
+
+  if (items.length === 0) return '';
+
+  items.sort((a, b) => a.order - b.order || a.seq - b.seq);
+
+  const lines = items.map((item) => {
+    const reqTag = item.required ? ' [Obrigatório]' : '';
+    const optTag = item.options.length > 0 ? ` (Opções: ${item.options.join(', ')})` : '';
+    return `- ${item.label}${reqTag}: ${item.aiQuestion}${optTag}`;
+  });
+
+  return [
+    '# PERGUNTAS PARA COLETA DE ORÇAMENTO (CAMPOS ATIVOS)',
+    'Antes de acionar `criar_orcamento`, colete naturalmente com o cliente os seguintes campos configurados para esta empresa:',
+    ...lines
+  ].join('\n');
 }
 
 const ALPHANUM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -186,23 +307,68 @@ function resolveQuoteStatus(requestedStatus, payload, salesConfig) {
 
   if (!missingRequired && salesConfig?.fields) {
     const f = salesConfig.fields;
-    if (f.cpfCnpj?.enabled && f.cpfCnpj?.required && !String(payload.customerDocument || '').trim()) {
+    if (f.cpfCnpj?.enabled !== false && f.cpfCnpj?.required && !String(payload.customerDocument || '').trim()) {
       missingRequired = true;
     }
-    if (f.email?.enabled && f.email?.required && !String(payload.customerEmail || '').trim()) {
+    if (f.email?.enabled !== false && f.email?.required && !String(payload.customerEmail || '').trim()) {
       missingRequired = true;
     }
-    if (f.address?.enabled && f.address?.required && !String(payload.addressStreet || '').trim()) {
+    if (f.address?.enabled !== false && f.address?.required && !String(payload.addressStreet || '').trim()) {
       missingRequired = true;
     }
     if (
-      f.servicesChecklist?.enabled &&
+      f.servicesChecklist?.enabled !== false &&
       f.servicesChecklist?.required &&
       (!Array.isArray(payload.selectedServices) || payload.selectedServices.length === 0)
     ) {
       missingRequired = true;
     }
-    if (f.professional?.enabled && f.professional?.required && !String(payload.professionalName || '').trim()) {
+    if (f.linearMeters?.enabled !== false && f.linearMeters?.required) {
+      const lm = toNullableFloat(payload.linearMeters);
+      if (lm === null || lm <= 0) {
+        missingRequired = true;
+      }
+    }
+    if (f.cubicMeters?.enabled !== false && f.cubicMeters?.required) {
+      const cm = toNullableFloat(payload.cubicMeters);
+      if (cm === null || cm <= 0) {
+        missingRequired = true;
+      }
+    }
+    if (
+      f.equipment?.enabled !== false &&
+      f.equipment?.required &&
+      (!Array.isArray(payload.selectedEquipment) || payload.selectedEquipment.length === 0)
+    ) {
+      missingRequired = true;
+    }
+    if (f.notes?.enabled !== false && f.notes?.required && !String(payload.notes || '').trim()) {
+      missingRequired = true;
+    }
+    if (f.professional?.enabled !== false && f.professional?.required && !String(payload.professionalName || '').trim()) {
+      missingRequired = true;
+    }
+    if (f.paymentMethod?.enabled !== false && f.paymentMethod?.required) {
+      const pm = String(payload.paymentMethod || '').trim();
+      if (!pm || pm.toUpperCase() === 'TO_DEFINE' || pm.toLowerCase() === 'a definir') {
+        missingRequired = true;
+      }
+    }
+    if (
+      f.clientSignature?.enabled !== false &&
+      f.clientSignature?.required &&
+      !String(payload.signatureUrl || payload.signatureDataUrl || '').trim()
+    ) {
+      missingRequired = true;
+    }
+    if (f.referralSource?.enabled !== false && f.referralSource?.required && !String(payload.referralSource || '').trim()) {
+      missingRequired = true;
+    }
+    if (
+      f.attachments?.enabled !== false &&
+      f.attachments?.required &&
+      (!Array.isArray(payload.attachments) || payload.attachments.length === 0)
+    ) {
       missingRequired = true;
     }
   }
@@ -210,7 +376,7 @@ function resolveQuoteStatus(requestedStatus, payload, salesConfig) {
   if (!missingRequired && Array.isArray(salesConfig?.customFields)) {
     const cfData = payload.customFieldsData && typeof payload.customFieldsData === 'object' ? payload.customFieldsData : {};
     for (const cf of salesConfig.customFields) {
-      if (cf.required) {
+      if (cf && cf.enabled !== false && cf.required) {
         const val = cfData[cf.id];
         if (val === undefined || val === null || String(val).trim() === '' || val === false) {
           missingRequired = true;
@@ -322,6 +488,31 @@ async function getSalesQuoteById(tenantId, quoteId) {
   return formatQuoteRecord(row);
 }
 
+function normalizePaymentMethod(rawValue, salesConfig) {
+  const raw = String(rawValue || '').trim();
+  if (!raw) return 'TO_DEFINE';
+
+  const upper = raw.toUpperCase();
+  if (VALID_PAYMENT_METHODS.has(upper)) return upper;
+
+  const lower = raw.toLowerCase();
+  if (PAYMENT_LABEL_TO_ENUM.has(lower)) {
+    return PAYMENT_LABEL_TO_ENUM.get(lower);
+  }
+
+  const configuredOptions = Array.isArray(salesConfig?.fields?.paymentMethod?.options)
+    ? salesConfig.fields.paymentMethod.options
+    : [];
+  for (const opt of configuredOptions) {
+    const cleanOpt = String(opt || '').trim().slice(0, 60);
+    if (cleanOpt && cleanOpt.toLowerCase() === lower) {
+      return cleanOpt;
+    }
+  }
+
+  return 'TO_DEFINE';
+}
+
 async function createOrUpdateSalesQuote(tenantId, tenant, data) {
   const salesConfig = getSalesQuoteConfig(tenant);
 
@@ -396,9 +587,7 @@ async function createOrUpdateSalesQuote(tenantId, tenant, data) {
   }
 
   const totalAmount = toNullableFloat(data.totalAmount);
-  const paymentMethod = VALID_PAYMENT_METHODS.has(String(data.paymentMethod || '').toUpperCase())
-    ? String(data.paymentMethod).toUpperCase()
-    : 'TO_DEFINE';
+  const paymentMethod = normalizePaymentMethod(data.paymentMethod, salesConfig);
 
   const quoteDate =
     data.quoteDate && /^\d{4}-\d{2}-\d{2}$/.test(String(data.quoteDate).trim())
@@ -1307,6 +1496,7 @@ module.exports = {
   DEFAULT_SALES_QUOTE_CONFIG,
   normalizeSalesQuoteConfig,
   getSalesQuoteConfig,
+  buildAiQuotePromptGuidance,
   listSalesQuotes,
   getSalesQuoteById,
   createOrUpdateSalesQuote,

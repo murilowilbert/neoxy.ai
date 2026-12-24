@@ -65,6 +65,15 @@ export const ProspectLeadDetailDrawer: React.FC<ProspectLeadDetailDrawerProps> =
       .finally(() => setLoadingMsgs(false));
   }, [lead?.id, tenantSlug]);
 
+  useEffect(() => {
+    if (!lead) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lead, onClose]);
+
   if (!lead) return null;
 
   const meta = PROSPECT_STATUS_META[lead.status] || PROSPECT_STATUS_META.NEW;
@@ -143,54 +152,86 @@ export const ProspectLeadDetailDrawer: React.FC<ProspectLeadDetailDrawerProps> =
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detalhes de ${lead.name}`}
       className="fixed inset-0 z-[1200] flex justify-end bg-black/50 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="w-full max-w-lg h-full flex flex-col border-l border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl">
-        {/* Topo com foto */}
-        <div className="relative h-44 bg-[var(--nx-bg)] shrink-0 overflow-hidden border-b border-[var(--nx-border)]">
-          {lead.photoUrl ? (
+        {/* Topo com foto ou cabeçalho compacto sem colisão */}
+        {lead.photoUrl ? (
+          <div className="relative h-44 bg-[var(--nx-bg)] shrink-0 overflow-hidden border-b border-[var(--nx-border)]">
             <img
               src={lead.photoUrl}
               alt={lead.name}
               className="w-full h-full object-cover"
             />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--nx-subtle)]">
-              <Building2 className="w-10 h-10 opacity-40" />
-              <span className="text-[11px] font-medium">Sem foto cadastrada</span>
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar detalhes"
-            className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          <div className="absolute bottom-3 left-4 right-4 text-white">
-            <div className="flex items-center gap-2 mb-1">
-              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.pillClass}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                {meta.label}
-              </span>
-              {lead.rating !== null && lead.rating !== undefined && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-black/55 text-white tabular-data">
-                  <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                  {lead.rating.toFixed(1)} ({lead.reviewCount || 0})
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar detalhes"
+              className="absolute top-3 right-3 w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="absolute bottom-3 left-4 right-4 text-white">
+              <div className="flex items-center gap-2 mb-1">
+                <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.pillClass}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                  {meta.label}
                 </span>
+                {lead.rating !== null && lead.rating !== undefined && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-black/55 text-white tabular-data">
+                    <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
+                    {lead.rating.toFixed(1)} ({lead.reviewCount || 0})
+                  </span>
+                )}
+              </div>
+              <h3 className="text-base font-bold leading-tight truncate">{lead.name}</h3>
+              {lead.category && (
+                <p className="text-[11px] text-white/80 truncate">{lead.category}</p>
               )}
             </div>
-            <h3 className="text-base font-bold leading-tight truncate">{lead.name}</h3>
-            {lead.category && (
-              <p className="text-[11px] text-white/80 truncate">{lead.category}</p>
-            )}
           </div>
-        </div>
+        ) : (
+          <div className="px-5 py-4 bg-[var(--nx-bg)] shrink-0 border-b border-[var(--nx-border)] flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="nx-icon-tile nx-icon-tile--sm shrink-0 mt-0.5">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.pillClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                    {meta.label}
+                  </span>
+                  {lead.rating !== null && lead.rating !== undefined && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] tabular-data">
+                      <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
+                      {lead.rating.toFixed(1)} ({lead.reviewCount || 0})
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-base font-bold leading-tight text-[var(--nx-text)] truncate">{lead.name}</h3>
+                {lead.category && (
+                  <p className="text-[11px] text-[var(--nx-muted)] truncate mt-0.5">{lead.category}</p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar detalhes"
+              className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Corpo rolável */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">

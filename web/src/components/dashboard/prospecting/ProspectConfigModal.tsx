@@ -57,6 +57,15 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
       .finally(() => setLoadingOptOuts(false));
   }, [open, section, tenantSlug]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !saving) onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, saving, onClose]);
+
   if (!open) return null;
 
   async function handleSave() {
@@ -91,6 +100,9 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Configurar prospecção"
       className="fixed inset-0 z-[1200] flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
@@ -416,7 +428,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
 
               <div className="space-y-1.5">
                 <label className="text-[11px] font-semibold text-[var(--nx-text)]">
-                  Instância WhatsApp dedicada (opcional — futuro 2º chip)
+                  Número de WhatsApp dedicado (opcional)
                 </label>
                 <input
                   type="text"
@@ -425,7 +437,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     setForm((p) => ({ ...p, whatsappInstanceOverride: e.target.value }))
                   }
                   placeholder="Deixe vazio para usar o WhatsApp principal da empresa"
-                  className="w-full h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                  className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
                 />
               </div>
 
@@ -486,23 +498,35 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="h-9 px-4 rounded-xl border border-[var(--nx-border)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="h-9 px-5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-2 hover:brightness-95 transition-all disabled:opacity-60"
-          >
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Salvar configurações</span>
-          </button>
+          {section === 'optouts' ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 sm:h-10 px-4 rounded-xl border border-[var(--nx-border)] text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+            >
+              Fechar
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={saving}
+                className="h-11 sm:h-10 px-4 rounded-xl border border-[var(--nx-border)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="h-11 sm:h-10 px-5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-2 hover:brightness-95 transition-all disabled:opacity-60"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Salvar configurações</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>,

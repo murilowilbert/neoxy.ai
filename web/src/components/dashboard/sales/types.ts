@@ -6,7 +6,12 @@ export type PaymentMethodKey =
   | 'PIX'
   | 'CREDIT_CARD'
   | 'DEBIT_CARD'
-  | 'BOLETO';
+  | 'BOLETO'
+  | (string & {});
+
+export type SalesFieldWidth = 'full' | 'half' | 'third';
+
+export type SalesWizardStepKey = 'client' | 'service' | 'payment' | 'attachments';
 
 export interface EquipmentItem {
   id: string;
@@ -44,6 +49,10 @@ export interface SalesFieldConfig {
   enabled: boolean;
   required: boolean;
   label: string;
+  order?: number;
+  width?: SalesFieldWidth;
+  options?: string[];
+  aiQuestion?: string;
 }
 
 export interface SalesCustomField {
@@ -51,10 +60,14 @@ export interface SalesCustomField {
   label: string;
   tab: 'client' | 'service' | 'payment';
   type: 'text' | 'number' | 'textarea' | 'select' | 'checkbox';
+  enabled?: boolean;
+  order?: number;
+  width?: SalesFieldWidth;
   placeholder?: string;
   options?: string[];
   required?: boolean;
   showInPdf?: boolean;
+  aiQuestion?: string;
 }
 
 export interface SalesQuoteConfig {
@@ -116,23 +129,196 @@ export interface SalesQuoteItem {
   updatedAt?: string;
 }
 
+export const DEFAULT_PAYMENT_METHOD_OPTIONS: string[] = [
+  'A definir',
+  'Dinheiro',
+  'PIX',
+  'Cartão de Crédito',
+  'Cartão de Débito',
+  'Boleto'
+];
+
+export const DEFAULT_REFERRAL_SOURCE_OPTIONS: string[] = [
+  'Facebook',
+  'Instagram',
+  'Google',
+  'Cartão/Panfleto',
+  'Indicação'
+];
+
 export const DEFAULT_SALES_QUOTE_CONFIG: SalesQuoteConfig = {
   includePhotoAttachmentsInPdf: true,
   fields: {
-    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ' },
-    address: { enabled: true, required: false, label: 'Endereço completo' },
-    email: { enabled: true, required: false, label: 'E-mail' },
-    servicesChecklist: { enabled: true, required: false, label: 'Serviços' },
-    linearMeters: { enabled: true, required: false, label: 'Total de metros lineares' },
-    cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos' },
-    equipment: { enabled: true, required: false, label: 'Equipamentos utilizados' },
-    notes: { enabled: true, required: false, label: 'Observações' },
-    paymentMethod: { enabled: true, required: false, label: 'Forma de pagamento' },
-    pixQrCode: { enabled: true, required: false, label: 'QR Code & Chave PIX' },
-    professional: { enabled: true, required: false, label: 'Profissional' },
-    clientSignature: { enabled: true, required: false, label: 'Assinatura do contratante' },
-    referralSource: { enabled: true, required: false, label: 'Como você nos encontrou?' },
-    attachments: { enabled: true, required: false, label: 'Anexos' }
+    cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'full' },
+    email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'half' },
+    address: { enabled: true, required: false, label: 'Endereço completo', order: 30, width: 'full' },
+    servicesChecklist: { enabled: true, required: false, label: 'Serviços', order: 10, width: 'full' },
+    linearMeters: { enabled: true, required: false, label: 'Total de metros lineares', order: 20, width: 'half' },
+    cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos', order: 30, width: 'half' },
+    equipment: { enabled: true, required: false, label: 'Equipamentos utilizados', order: 40, width: 'full' },
+    notes: { enabled: true, required: false, label: 'Observações', order: 50, width: 'full' },
+    professional: { enabled: true, required: false, label: 'Profissional', order: 10, width: 'half' },
+    paymentMethod: {
+      enabled: true,
+      required: false,
+      label: 'Forma de pagamento',
+      order: 20,
+      width: 'full',
+      options: [...DEFAULT_PAYMENT_METHOD_OPTIONS]
+    },
+    pixQrCode: { enabled: true, required: false, label: 'QR Code & Chave PIX', order: 30, width: 'full' },
+    clientSignature: { enabled: true, required: false, label: 'Assinatura do contratante', order: 40, width: 'full' },
+    referralSource: {
+      enabled: true,
+      required: false,
+      label: 'Como você nos encontrou?',
+      order: 50,
+      width: 'full',
+      options: [...DEFAULT_REFERRAL_SOURCE_OPTIONS]
+    },
+    attachments: { enabled: true, required: false, label: 'Anexos', order: 10, width: 'full' }
   },
   customFields: []
 };
+
+export type StandardSalesFieldKey = keyof SalesQuoteConfig['fields'];
+
+export const STANDARD_FIELD_STEP_MAP: Record<StandardSalesFieldKey, SalesWizardStepKey> = {
+  cpfCnpj: 'client',
+  email: 'client',
+  address: 'client',
+  servicesChecklist: 'service',
+  linearMeters: 'service',
+  cubicMeters: 'service',
+  equipment: 'service',
+  notes: 'service',
+  professional: 'payment',
+  paymentMethod: 'payment',
+  pixQrCode: 'payment',
+  clientSignature: 'payment',
+  referralSource: 'payment',
+  attachments: 'attachments'
+};
+
+export function widthToColSpanClass(width?: SalesFieldWidth): string {
+  if (width === 'third') return 'sm:col-span-4';
+  if (width === 'half') return 'sm:col-span-6';
+  return 'sm:col-span-12';
+}
+
+export const CANONICAL_PAYMENT_KEY_TO_LABEL: Record<string, string> = {
+  TO_DEFINE: 'A definir',
+  CASH: 'Dinheiro',
+  PIX: 'PIX',
+  CREDIT_CARD: 'Cartão de Crédito',
+  DEBIT_CARD: 'Cartão de Débito',
+  BOLETO: 'Boleto'
+};
+
+function stripAccentsLower(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+const CANONICAL_PAYMENT_MATCHERS: Array<{ key: PaymentMethodKey; tokens: string[] }> = [
+  { key: 'TO_DEFINE', tokens: ['to_define', 'a definir', 'definir'] },
+  { key: 'CASH', tokens: ['cash', 'dinheiro', 'especie'] },
+  { key: 'PIX', tokens: ['pix'] },
+  { key: 'CREDIT_CARD', tokens: ['credit_card', 'cartao de credito', 'credito'] },
+  { key: 'DEBIT_CARD', tokens: ['debit_card', 'cartao de debito', 'debito'] },
+  { key: 'BOLETO', tokens: ['boleto', 'boleto bancario'] }
+];
+
+export function resolveCanonicalPaymentKey(raw?: string | null): string | null {
+  const s = stripAccentsLower(String(raw || ''));
+  if (!s) return null;
+  for (const m of CANONICAL_PAYMENT_MATCHERS) {
+    if (m.tokens.includes(s)) return m.key;
+  }
+  return null;
+}
+
+export function normalizePaymentMethodValue(raw?: string | null): PaymentMethodKey {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return 'TO_DEFINE';
+  const canonical = resolveCanonicalPaymentKey(trimmed);
+  return canonical || trimmed;
+}
+
+export function normalizeSalesQuoteConfigClient(raw?: Partial<SalesQuoteConfig> | null): SalesQuoteConfig {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawFields = (src.fields && typeof src.fields === 'object' ? src.fields : {}) as Partial<
+    SalesQuoteConfig['fields']
+  >;
+
+  const fields = {} as SalesQuoteConfig['fields'];
+  (Object.keys(DEFAULT_SALES_QUOTE_CONFIG.fields) as StandardSalesFieldKey[]).forEach((key) => {
+    const def = DEFAULT_SALES_QUOTE_CONFIG.fields[key];
+    const inc = rawFields[key] as Partial<SalesFieldConfig> | undefined;
+    const validWidth: SalesFieldWidth =
+      inc?.width === 'full' || inc?.width === 'half' || inc?.width === 'third'
+        ? inc.width
+        : def.width || 'full';
+
+    const cleanOptions =
+      Array.isArray(inc?.options) && inc.options.length > 0
+        ? inc.options.map((o) => String(o || '').trim()).filter(Boolean)
+        : def.options
+        ? [...def.options]
+        : undefined;
+
+    fields[key] = {
+      enabled: inc?.enabled === undefined ? def.enabled : Boolean(inc.enabled),
+      required: inc?.required === undefined ? def.required : Boolean(inc.required),
+      label: String(inc?.label || def.label).trim() || def.label,
+      order:
+        typeof inc?.order === 'number' && Number.isFinite(inc.order) ? Math.round(inc.order) : def.order,
+      width: validWidth,
+      ...(cleanOptions ? { options: cleanOptions } : {}),
+      aiQuestion: typeof inc?.aiQuestion === 'string' ? inc.aiQuestion : ''
+    };
+  });
+
+  const customFields: SalesCustomField[] = Array.isArray(src.customFields)
+    ? src.customFields
+        .filter((f) => f && typeof f === 'object' && String(f.label || '').trim())
+        .map((f, idx) => {
+          const type: SalesCustomField['type'] =
+            f.type === 'number' || f.type === 'textarea' || f.type === 'select' || f.type === 'checkbox'
+              ? f.type
+              : 'text';
+          const defaultWidth: SalesFieldWidth =
+            type === 'textarea' || type === 'checkbox' ? 'full' : 'half';
+          const width: SalesFieldWidth =
+            f.width === 'full' || f.width === 'half' || f.width === 'third' ? f.width : defaultWidth;
+          return {
+            id: String(f.id || `cf_${idx + 1}`),
+            label: String(f.label).trim(),
+            tab: f.tab === 'client' || f.tab === 'payment' ? f.tab : 'service',
+            type,
+            enabled: f.enabled !== false,
+            order: typeof f.order === 'number' && Number.isFinite(f.order) ? Math.round(f.order) : (idx + 1) * 10,
+            width,
+            placeholder: typeof f.placeholder === 'string' ? f.placeholder : '',
+            options: Array.isArray(f.options)
+              ? f.options.map((o) => String(o || '').trim()).filter(Boolean)
+              : [],
+            required: Boolean(f.required),
+            showInPdf: f.showInPdf !== false,
+            aiQuestion: typeof f.aiQuestion === 'string' ? f.aiQuestion : ''
+          };
+        })
+    : [];
+
+  return {
+    includePhotoAttachmentsInPdf:
+      src.includePhotoAttachmentsInPdf === undefined
+        ? DEFAULT_SALES_QUOTE_CONFIG.includePhotoAttachmentsInPdf
+        : Boolean(src.includePhotoAttachmentsInPdf),
+    fields,
+    customFields
+  };
+}

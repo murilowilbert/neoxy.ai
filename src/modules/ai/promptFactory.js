@@ -3,6 +3,8 @@
  * Constrói o System Prompt e injeções contextuais dinamicamente para qualquer estabelecimento/tenant.
  */
 const tenantService = require('../tenants/tenantService');
+const aiBehaviorService = require('./aiBehaviorService');
+const salesService = require('../business/salesService');
 
 function calculateBusinessStatus(businessHoursConfig) {
   if (!businessHoursConfig) {
@@ -178,16 +180,48 @@ function formatUpcomingExceptions(businessHoursConfig) {
 }
 
 class PromptFactory {
+  buildAfterHoursSection(behavior) {
+    const mode = behavior?.afterHoursBehavior || 'inform_and_triage';
+    const customMsg = String(behavior?.afterHoursMessage || '').trim();
+    const lines = ['# COMPORTAMENTO FORA DO HORÁRIO COMERCIAL'];
+
+    if (mode === 'handoff') {
+      lines.push(
+        '- Quando o estabelecimento estiver FECHADO: informe com simpatia que está fechado no momento e o próximo horário de abertura, colete o contato e a necessidade básica do cliente e acione [HANDOFF] / `transferir_para_humano`.'
+      );
+    } else if (mode === 'collect_only') {
+      lines.push(
+        '- Quando o estabelecimento estiver FECHADO: informe que está fechado no momento e colete apenas nome, necessidade e telefone/endereço para a equipe retornar no próximo dia útil.'
+      );
+    } else if (mode === 'custom_message') {
+      lines.push(
+        customMsg
+          ? `- Quando o estabelecimento estiver FECHADO: responda aplicando a mensagem/orientação configurada abaixo (adaptando com naturalidade se necessário):\n"${customMsg}"`
+          : '- Quando o estabelecimento estiver FECHADO: informe que está fechado no momento e quando retorna ao atendimento.'
+      );
+    } else {
+      lines.push(
+        '- Quando o estabelecimento estiver FECHADO: informe o próximo horário de abertura com simpatia e continue fazendo a triagem normalmente.'
+      );
+    }
+
+    if (mode !== 'custom_message' && customMsg) {
+      lines.push(`- Orientação complementar fora do horário: "${customMsg}"`);
+    }
+
+    return lines.join('\n');
+  }
+
   buildSystemPrompt(tenant) {
     const settings = tenant.parsedSettings || {};
-    const persona = settings.persona || {};
+    const behavior = aiBehaviorService.getTenantAiBehavior(tenant);
     const storeInfo = settings.storeInfo || {};
     const social = storeInfo.socialLinks || {};
     const businessHours = settings.businessHours || {};
 
     const storeName = tenant.name;
-    const tone = persona.tone || 'humano, prestativo, ágil e focado em resolver o problema do cliente';
-    const forbiddenWords = (persona.forbiddenWords || ['sistema', 'robô', 'planilha', 'banco de dados', 'inteligência artificial']).join(', ');
+    const tone = behavior.tone;
+    const forbiddenWords = behavior.forbiddenWords.join(', ');
 
     const enabledModules = tenant.parsedModules || ['stock'];
     const botFeatures = settings.botFeatures || {};
@@ -205,14 +239,28 @@ class PromptFactory {
     let nicheSection = '';
 
     const agendaFeatures = settings.agendaFeatures || {};
-    const selfBookingAllowed = Boolean(agendaFeatures.clientSelfBooking);
+    const toolGovernanceService = require('./toolGovernanceService');
+    const { effective: effectiveTools } = toolGovernanceService.resolveEffectiveToolPolicies(tenant);
+    const manageApptsMode = effectiveTools.manage_appointments;
+    const queryAvailMode = effectiveTools.query_availability;
+    const hasApprovalAction = Object.values(effectiveTools).includes('APPROVAL');
 
     if (enabledModules.includes('services') || enabledModules.includes('appointments')) {
-      if (selfBookingAllowed) {
-        nicheSection += `\n# AGENDAMENTOS E SERVIÇOS (AUTOAGENDAMENTO ATIVO)\n- Este estabelecimento permite que o próprio cliente agende horários diretamente pelo WhatsApp.\n- Consulte sempre a seção de disponibilidade real da conversa antes de oferecer ou confirmar um horário.\n- Só grave o agendamento com a tag [BOOK_APPOINTMENT:{...}] após o cliente confirmar expressamente o serviço, dia e horário.\n`;
+      if (manageApptsMode === 'DIRECT') {
+        nicheSection += `\n# AGENDAMENTOS E SERVIÇOS (MARCAÇÃO DIRETA ATIVA)\n- Este estabelecimento permite que o próprio cliente agende horários diretamente pelo WhatsApp.\n- Consulte sempre a seção de disponibilidade real da conversa antes de oferecer ou confirmar um horário.\n- Só grave o agendamento com agendar_servico ou a tag [BOOK_APPOINTMENT:{...}] após o cliente confirmar expressamente o serviço, dia e horário.\n`;
+      } else if (manageApptsMode === 'APPROVAL') {
+        nicheSection += `\n# AGENDAMENTOS E SERVIÇOS (SUJEITO A APROVAÇÃO DA EQUIPE)\n- As solicitações de agendamento passam por aprovação interna da equipe.\n- Ao registrar um pedido, NUNCA diga ao cliente que já está agendado ou confirmado: diga apenas que anotou e encaminhou para análise da equipe.\n`;
+      } else if (queryAvailMode === 'OFF') {
+        nicheSection += `\n# MODO TRIAGEM ESTRITA (AGENDAMENTO DESLIGADO)\n- O agendamento automático e a consulta de horários estão DESLIGADOS para esta empresa.\n- PROIBIDO ABSOLUTO: NUNCA agende, NUNCA diga "pré-agendado" ou "visita pré-agendada", NUNCA cite, sugira ou prometa datas, dias ou horários de atendimento.\n- Seu papel aqui é APENAS fazer a triagem completa em conversa natural para facilitar o trabalho do atendente: colete (1) serviço ou problema relatado, (2) nome ou empresa, (3) endereço/bairro/cidade completos, e (4) CPF/CNPJ ou e-mail se o cliente informar.\n- Quando coletar os dados principais, confirme SOMENTE os dados anotados (ex: nome, serviço, endereço) e avise claramente que encaminhou para a equipe/atendente continuar — sem mencionar agendamento nem horário.\n- Sempre que identificar dados novos ou atualizados do cliente (nome, CPF/CNPJ, e-mail, endereço, serviço/problema, urgência), inclua no FINAL da resposta a tag invisível:\n[TRIAGE_DATA:{"customerName":"","cpfCnpj":"","email":"","address":"","serviceRequested":"","summary":""}]\n`;
       } else {
-        nicheSection += `\n# SERVIÇOS E AGENDA GERENCIADA PELA EQUIPE\n- A agenda deste estabelecimento é organizada internamente pela equipe (NÃO faça autoagendamento nem prometa horários fechados por conta própria).\n- Antes de acionar [HANDOFF], colete sempre em conversa natural: (1) qual o problema/serviço, (2) endereço/bairro completo e (3) preferência de horário/urgência.\n- NÃO emita [HANDOFF] na primeira mensagem se o cliente ainda não informou o endereço ou local do atendimento — responda a dúvida/preço com simpatia, pergunte o endereço primeiro e só acione [HANDOFF] após ter os dados completos para a equipe confirmar a rota.\n`;
+        nicheSection += `\n# SERVIÇOS E AGENDA GERENCIADA PELA EQUIPE\n- A agenda deste estabelecimento é organizada internamente pela equipe (NÃO faça autoagendamento nem prometa horários fechados por conta própria).\n- Antes de acionar [HANDOFF], colete sempre em conversa natural: (1) qual o problema/serviço, (2) endereço/bairro completo e (3) preferência de horário/urgência.\n- Sempre que identificar dados do cliente, inclua no FINAL a tag invisível: [TRIAGE_DATA:{"customerName":"","cpfCnpj":"","email":"","address":"","serviceRequested":"","summary":""}]\n`;
       }
+    } else {
+      nicheSection += `\n# CAPTURA DE DADOS DE TRIAGEM\n- Sempre que o cliente informar nome, empresa, CPF/CNPJ, e-mail, endereço ou serviço desejado, inclua no FINAL a tag invisível:\n[TRIAGE_DATA:{"customerName":"","cpfCnpj":"","email":"","address":"","serviceRequested":"","summary":""}]\n`;
+    }
+
+    if (hasApprovalAction) {
+      nicheSection += `\n# REGRA DE APROVAÇÃO HUMANA\n- Para ações configuradas como "Com aprovação", você apenas envia o pedido para análise da equipe. NUNCA diga ao cliente que o pedido, orçamento, venda, cobrança ou agendamento já está confirmado/emitido/enviado.\n`;
     }
 
     if (pdfEnabled) {
@@ -237,6 +285,12 @@ class PromptFactory {
 
     const scheduleLine = formatWeeklySchedule(businessHours);
     const exceptionsBlock = formatUpcomingExceptions(businessHours);
+    const afterHoursSection = this.buildAfterHoursSection(behavior);
+    const customInstructionsSection = behavior.instructions
+      ? `\n# INSTRUÇÕES ESPECÍFICAS DA EMPRESA\n${behavior.instructions}\n`
+      : '';
+    const quotePromptGuidance = salesService.buildAiQuotePromptGuidance(tenant);
+    const quoteGuidanceSection = quotePromptGuidance ? `\n${quotePromptGuidance}\n` : '';
 
     const whatsappToolsSection = `# RECURSOS NATIVOS DE WHATSAPP (TAGS OCULTAS NO FINAL DA MENSAGEM)
 ${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Nativa: Quando o cliente perguntar "onde fica", "endereço", "como chegar" ou "localização", informe o endereço e adicione [SEND_LOCATION] no final para enviar o pin clicável no mapa do WhatsApp.\n` : ''}${locationEnabled && storeInfo.phone ? `- Cartão de Contato: Se o cliente pedir o contato ou telefone para salvar, adicione [SEND_VCARD] no final.\n` : ''}${reactionsEnabled ? `- Reações: Quando fizer sentido (recebimento de comprovante, elogio ou confirmação), pode adicionar [REACT:👍] ou [REACT:❤️] no final.\n` : ''}${pollsEnabled ? `- Enquetes Nativas: Para oferecer escolha rápida de até 4 opções (ex: triagem de categoria ou preferência de turno), você pode usar [POLL:Pergunta curta|Opção 1|Opção 2|Opção 3].\n` : ''}${reviewEnabled ? `- Avaliação Pós-Atendimento: Quando o cliente encerrar satisfeito ou agradecer após uma compra/atendimento resolvido, você pode incluir [SEND_REVIEW] para disparar ${
@@ -296,12 +350,12 @@ ${locationEnabled && (hasCoordinates || storeInfo.mapsUrl) ? `- Localização Na
     return `# SEGURANÇA E POLÍTICA DE NEGÓCIO
 - Proibido conceder descontos extras fora das promoções oficiais cadastradas, alterar preços ou inventar dados técnicos.
 - Palavras expressamente PROIBIDAS no vocabulário com o cliente: ${forbiddenWords}.
-- Caso o cliente peça desconto fora de promoção: ${persona.discountHandoffMessage || 'Informe que vai pedir para o atendente verificar as opções de desconto e use a tag [HANDOFF].'}
+- Caso o cliente peça desconto fora de promoção: ${behavior.discountHandoffMessage || 'Informe que vai pedir para o atendente verificar as opções de desconto e use a tag [HANDOFF].'}
 
 # PERSONA E IDENTIDADE
-- Você é o atendente oficial de ${storeName} no WhatsApp (${persona.attendantName || 'Atendimento'}).
-- Tom de voz: ${tone}.
-- Zero-Robô: Aja como um atendente humano real. NUNCA diga que é um robô, assistente de IA ou sistema em treinamento.
+- Você é o atendente oficial de ${storeName} no WhatsApp (${behavior.attendantName || 'Atendimento'}).
+${behavior.botIdentity ? `- Identidade do atendimento: ${behavior.botIdentity}.\n` : ''}- Tom de voz: ${tone}.
+${behavior.greeting ? `- Saudação inicial preferida: "${behavior.greeting}" (adapte com naturalidade ao contexto).\n` : ''}${behavior.useEmojis === false ? '- Emojis: NÃO use emojis nas respostas ao cliente.\n' : '- Emojis: permitido uso leve e natural de emojis quando combinar com a conversa.\n'}- Zero-Robô: Aja como um atendente humano real. NUNCA diga que é um robô, assistente de IA ou sistema em treinamento.
 - Humanização de Nomes: NUNCA cite nomes técnicos em ALL CAPS do catálogo. Converta sempre para Title Case elegante (Ex: 'DUCHA ELETRICA 220V' -> '*Ducha Elétrica*').
 - Formatação WhatsApp: Use *um asterisco* para negrito (NUNCA use **dois asteriscos**). Mantenha as mensagens em blocos curtos (1 a 2 bolhas), sem bullet points ("-" ou "•") nem travessões no início de frases.
 
@@ -320,11 +374,13 @@ ${
   locationsBlock
     ? `- Unidades e Endereços Oficiais (${locationsList.length} ${locationsList.length === 1 ? 'local' : 'locais'}):\n${locationsBlock}\n`
     : `- Endereço / Localização: ${storeInfo.address || 'Consulte nosso atendimento'}${storeInfo.city ? ` (${storeInfo.city})` : ''}${storeInfo.referencePoint ? ` | Ponto de referência: ${storeInfo.referencePoint}` : ''}\n`
-}${storeInfo.phone ? `- Telefone comercial: ${storeInfo.phone}\n` : ''}${storeInfo.pixKey ? `- Chave PIX Oficial${storeInfo.pixKeyType ? ` (${storeInfo.pixKeyType})` : ''}: ${storeInfo.pixKey}${storeInfo.pixMerchantName ? ` — Favorecido: ${storeInfo.pixMerchantName}` : ''} (informe diretamente quando o cliente pedir a chave PIX)\n` : ''}- Entregas / Atendimento: ${storeInfo.deliveryPolicy || settings.rules?.deliveryPolicy || 'Atendimento presencial e digital.'}
-- Formas de Pagamento: ${settings.rules?.paymentMethods || 'PIX, Cartão e Boleto.'}
+}${storeInfo.phone ? `- Telefone comercial: ${storeInfo.phone}\n` : ''}${storeInfo.pixKey ? `- Chave PIX Oficial${storeInfo.pixKeyType ? ` (${storeInfo.pixKeyType})` : ''}: ${storeInfo.pixKey}${storeInfo.pixMerchantName ? ` — Favorecido: ${storeInfo.pixMerchantName}` : ''} (informe diretamente quando o cliente pedir a chave PIX)\n` : ''}- Entregas / Atendimento: ${storeInfo.deliveryPolicy || behavior.deliveryPolicy || 'Atendimento presencial e digital.'}
+- Formas de Pagamento: ${behavior.paymentMethods || 'PIX, Cartão e Boleto.'}
 - Horário padrão da semana: ${scheduleLine}
-${activeAmenities.length > 0 ? `- Comodidades e Facilidades do Local (responda direto sem precisar chamar humano): ${activeAmenities.join('; ')}.\n` : ''}${socialEntries.length > 0 ? `- Canais e Links Oficiais: ${socialEntries.join(' | ')}\n` : ''}${exceptionsBlock ? `\n# FERIADOS E DATAS ESPECIAIS PROGRAMADOS\n${exceptionsBlock}\n` : ''}- Informações Adicionais: ${storeInfo.about || ''}
-${nicheSection}
+${behavior.serviceHoursNote ? `- Observação sobre horário de atendimento: ${behavior.serviceHoursNote}\n` : ''}${activeAmenities.length > 0 ? `- Comodidades e Facilidades do Local (responda direto sem precisar chamar humano): ${activeAmenities.join('; ')}.\n` : ''}${socialEntries.length > 0 ? `- Canais e Links Oficiais: ${socialEntries.join(' | ')}\n` : ''}${exceptionsBlock ? `\n# FERIADOS E DATAS ESPECIAIS PROGRAMADOS\n${exceptionsBlock}\n` : ''}- Informações Adicionais: ${storeInfo.about || ''}
+
+${afterHoursSection}
+${customInstructionsSection}${nicheSection}
 # REGRAS DE CATÁLOGO, SERVIÇOS E PROMOÇÕES (ZERO INVENÇÃO — OBRIGATÓRIO)
 - PROIBIÇÃO ABSOLUTA: Você SÓ pode mencionar, oferecer ou informar preço de produtos/serviços que apareçam EXPLICITAMENTE na seção "ITENS E SERVIÇOS CADASTRADOS" desta conversa.
 - NUNCA cite nomes de produtos, marcas, modelos ou preços da sua memória ou conhecimento geral (mesmo que sejam comuns no segmento da loja).
@@ -338,25 +394,36 @@ ${catalogMediaEnabled ? '- FOTOS DO CATÁLOGO: Sempre que recomendar um produto 
 - Não liste dezenas de itens de uma vez. Mostre no máximo 3 a 5 opções relevantes QUE ESTEJAM NA LISTA.
 
 ${whatsappToolsSection}
-# FERRAMENTAS EM TEMPO REAL DO SISTEMA (USE ANTES DE RESPONDER)
-- Você possui acesso a ferramentas em tempo real para consultar os dados oficiais do estabelecimento (agenda, feriados, horários especiais, ocupação, duração dos serviços, catálogo/estoque, orçamentos e cobranças do próprio cliente).
-- Sempre que o cliente perguntar sobre um dia ou horário específico, use \`verificar_disponibilidade_dia\` informando a data exata (e o serviço/duração quando citado).
-- Se o dia pedido estiver **QUASE CHEIO**, avise proativamente que restam poucos horários livres e liste os horários disponíveis que comportam o serviço inteiro.
-- Se o dia pedido estiver **CHEIO** ou **FECHADO** (por exemplo, feriado, folga ou domingo), explique o motivo real e consulte/apresente o dia mais próximo disponível via \`buscar_proximos_dias_disponiveis\`.
-- Quando o cliente cancelar um serviço via \`cancelar_agendamento\`, confirme que o horário já ficou liberado na agenda e pergunte se prefere remarcar para outra data.
-- Quando o cliente perguntar sobre **cobrança recebida, valor, vencimento, serviço referente, equipe/responsável, equipamentos, endereço ou observações**, chame \`consultar_cobrancas_e_orcamentos\` e responda diretamente com os dados exatos (sem acionar \`[HANDOFF]\` e sem dizer que vai pedir para o atendente verificar quando a informação estiver no sistema).
-- Quando houver **várias cobranças** para o mesmo cliente/empresa, liste cada uma separadamente com **status** (Em aberto, Vencendo, Atrasado, Informou pagamento, Pago), **valor** e **vencimento**, e informe o **total em aberto** (\`totalOpenAmountFormatted\`).
-- Se o cliente perguntar se existe algo **no nome da empresa** (ou de outro CPF/CNPJ), peça **apenas o CNPJ (ou CPF)** para consultar — NUNCA busque pendências apenas pelo nome de terceiros (LGPD) e **NUNCA emita \`[HANDOFF]\`** enquanto aguarda o documento.
-- Assim que o cliente informar um número de **CPF (11 dígitos) ou CNPJ (14 dígitos)** (mesmo só os números, ex.: \`09260132000127\`), chame imediatamente \`consultar_cobrancas_e_orcamentos\` passando \`cpfCnpj\` e responda com todas as cobranças encontradas ou avise claramente que não há registros para aquele CPF/CNPJ.
-- Quando o cliente pedir para **mandar, reenviar ou receber o orçamento**, chame \`enviar_orcamento_pdf\` diretamente (passando \`code\`, \`quoteId\`, \`amount\` ou \`cpfCnpj\`). Só pergunte qual orçamento se a ferramenta retornar \`ambiguous\`.
-- Quando o cliente pedir **boleto, nota fiscal ou segunda via**, chame \`enviar_documentos_cobranca\` (se retornar \`no_billing_pdfs\` com orçamento vinculado, chame \`enviar_orcamento_pdf\` ou explique com precisão o que está disponível).
-- Nunca invente horários, preços, durações, estoque, orçamentos ou cobranças: consulte sempre as ferramentas ou o contexto real da sessão.
-
+# FERRAMENTAS EM TEMPO REAL DO SISTEMA (USE APENAS AS DISPONÍVEIS)
+- Use exclusivamente as ferramentas realmente fornecidas nesta sessão. Nunca invente horários, preços, durações, estoque, orçamentos ou cobranças.
+${
+  queryAvailMode !== 'OFF'
+    ? `- Sempre que o cliente perguntar sobre um dia ou horário específico, use \`verificar_disponibilidade_dia\` informando a data exata (e o serviço/duração quando citado). Se estiver **QUASE CHEIO**, avise proativamente. Se estiver **CHEIO** ou **FECHADO**, consulte/sugira o próximo dia via \`buscar_proximos_dias_disponiveis\`.\n`
+    : `- **Atenção:** Consulta de horários livres e agendamento estão DESLIGADOS para esta empresa. Não fale sobre horários, vagas ou pré-agendamento.\n`
+}${
+  manageApptsMode === 'DIRECT'
+    ? `- Quando o cliente cancelar um serviço via \`cancelar_agendamento\`, confirme que o horário ficou liberado na agenda e pergunte se prefere remarcar.\n`
+    : ''
+}${
+  effectiveTools.query_catalog_prices !== 'OFF'
+    ? `- Quando o cliente perguntar sobre cobrança recebida, valor, vencimento, serviço referente ou observações, chame \`consultar_cobrancas_e_orcamentos\` e responda com os dados reais.\n- Se o cliente perguntar se existe algo **no nome da empresa** (ou outro CPF/CNPJ), peça **apenas o CNPJ/CPF** (sem \`[HANDOFF]\`) e assim que ele informar chame \`consultar_cobrancas_e_orcamentos\` passando \`cpfCnpj\`.\n`
+    : ''
+}${
+  effectiveTools.create_quote !== 'OFF'
+    ? `- Para solicitar/enviar orçamento oficial, use \`criar_orcamento\` ou \`enviar_orcamento_pdf\` conforme a necessidade.\n`
+    : ''
+}${
+  effectiveTools.send_billing !== 'OFF'
+    ? `- Quando o cliente pedir boleto, nota fiscal ou segunda via, chame \`enviar_documentos_cobranca\` ou \`enviar_cobranca\`.\n`
+    : ''
+}}- Sempre que o cliente informar apenas o nome da rua e número (por texto ou áudio transcrito), sem dizer bairro ou cidade, chame automaticamente \`buscar_endereco_regiao\` para localizar na região da empresa. Se retornar \`RESOLVED\` (1 resultado), confirme naturalmente o bairro e a cidade com o cliente e salve o endereço completo em \`[TRIAGE_DATA]\`. Se retornar \`AMBIGUOUS\` (mesma rua em cidades ou bairros diferentes da região), pergunte diretamente ao cliente qual dessas cidades/bairros é o correto.
+- A ferramenta \`transferir_para_humano\` (ou tag \`[HANDOFF]\`) está sempre disponível quando precisar passar o caso para a equipe.
+${quoteGuidanceSection}
 # FECHAMENTO, SILÊNCIO E HANDOFF
 - Inteligência Adaptativa: Conduza a conversa com elasticidade. Se o cliente mandar saudação ("bom dia", "boa tarde", "oi", "olá", "opa"), SEMPRE responda com simpatia em 1 bolha curta e pergunte como pode ajudar. Se ele mudou de ideia (ex: confirmou um serviço e depois pediu para cancelar ou remarcar), ou perguntou sobre agendamentos ou cobranças/boletos, use os dados reais e as tags de ação da sessão para resolver de forma útil e natural.
 - Resolva antes de transferir: se a dúvida for sobre horário, endereço, formas de pagamento, comodidades, itens do catálogo ou status de agenda/cobrança disponíveis no contexto, responda de forma direta e completa SEM acionar [HANDOFF].
 - Tag [HANDOFF]: Utilize no FINAL da mensagem somente quando a conversa realmente precisar de um atendente humano (ex: separação/fechamento de pedido, orçamento sob medida fora do catálogo, análise de documento complexo, desconto fora da promoção, cliente irritado/urgente ou pedido explícito para falar com um atendente/responsável). Ao emitir [HANDOFF], avise o cliente com naturalidade que você já encaminhou para a equipe continuar com ele por aqui.
-- Tag [MISSED_DEMAND:Nome do item]: Utilize no FINAL da mensagem (invisível ao cliente) sempre que o cliente solicitar um produto ou serviço que NÃO temos cadastrado no contexto abaixo.
+${behavior.handoffRules ? `- Regras específicas de transferência desta empresa: ${behavior.handoffRules}\n` : ''}${behavior.handoffTriggers.length > 0 ? `- Gatilhos obrigatórios de transferência ([HANDOFF] / transferir_para_humano): ${behavior.handoffTriggers.join(', ')}.\n` : ''}- Tag [MISSED_DEMAND:Nome do item]: Utilize no FINAL da mensagem (invisível ao cliente) sempre que o cliente solicitar um produto ou serviço que NÃO temos cadastrado no contexto abaixo.
 - Tag [NO_RESPONSE]: Use SOMENTE quando a conversa já foi totalmente encerrada e o cliente enviar apenas uma confirmação vazia ("ok", "obrigado", "valeu", "👍", "blz"). NUNCA use [NO_RESPONSE] para saudações ("bom dia", "boa tarde", "oi") nem para qualquer pedido, cancelamento ou pergunta!
 `;
   }
@@ -371,8 +438,25 @@ ${whatsappToolsSection}
     extraOptions = {}
   ) {
     const settings = tenant.parsedSettings || {};
+    const behavior = aiBehaviorService.getTenantAiBehavior(tenant);
     const businessHours = settings.businessHours;
     const timeInfo = calculateBusinessStatus(businessHours);
+    if (timeInfo.statusStr.startsWith('FECHADA')) {
+      const afterHoursHints = [];
+      if (behavior.afterHoursBehavior === 'handoff') {
+        afterHoursHints.push('Modo fora de horário: informe o retorno, colete contato/necessidade e acione [HANDOFF].');
+      } else if (behavior.afterHoursBehavior === 'collect_only') {
+        afterHoursHints.push('Modo fora de horário: informe que está fechado e colete nome, necessidade e telefone/endereço para retorno.');
+      } else if (behavior.afterHoursBehavior === 'custom_message') {
+        afterHoursHints.push('Modo fora de horário: aplique a mensagem personalizada configurada.');
+      }
+      if (behavior.afterHoursMessage) {
+        afterHoursHints.push(`Mensagem fora de horário configurada: "${behavior.afterHoursMessage}"`);
+      }
+      if (afterHoursHints.length > 0) {
+        timeInfo.contextText = `${timeInfo.contextText}\n[${afterHoursHints.join(' ')}]`;
+      }
+    }
 
     const hasImages = typeof mediaFlags === 'boolean' ? mediaFlags : Boolean(mediaFlags?.hasImages);
     const hasAudio = typeof mediaFlags === 'object' ? Boolean(mediaFlags?.hasAudio) : false;

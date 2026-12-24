@@ -228,7 +228,7 @@ async function main() {
     // 5. Motor de disponibilidade & conflito por duração + Autoagendamento IA condicional
     const disabledPrompt = await agendaService.buildAvailabilityPromptContext(guri);
     assert(!disabledPrompt.includes('[BOOK_APPOINTMENT:'), 'Com clientSelfBooking=false, prompt não deve oferecer autoagendamento');
-    assert(disabledPrompt.includes('GERENCIADA PELA EQUIPE'), 'Com clientSelfBooking=false, prompt deve expor modo gerenciado pela equipe');
+    assert.strictEqual(disabledPrompt, '', 'Com "Dono controla a agenda" (query_availability OFF & manage_appointments OFF), buildAvailabilityPromptContext deve retornar vazio');
 
     const blockedBook = await agendaService.createBotBookedAppointment({
       tenant: guri,

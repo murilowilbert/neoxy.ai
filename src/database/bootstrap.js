@@ -370,6 +370,35 @@ async function ensureDatabaseReady() {
         }
 
         settings._guriBudgetServicesAndLogoV2 = true;
+        if (!settings.aiToolPolicies || typeof settings.aiToolPolicies !== 'object') {
+          settings.aiToolPolicies = {
+            manage_appointments: 'OFF',
+            send_appointment_confirmation: 'OFF',
+            create_quote: 'APPROVAL',
+            create_sale: 'OFF',
+            send_billing: 'APPROVAL',
+            query_catalog_prices: 'ON',
+            query_availability: 'OFF',
+            human_handoff: 'ON'
+          };
+        }
+        await prisma.tenant.update({
+          where: { id: guri.id },
+          data: { settings: JSON.stringify(settings) }
+        });
+        tenantService.invalidateTenantCache(guri.slug);
+        tenantService.invalidateTenantCache(guri.id);
+      } else if (!settings.aiToolPolicies || typeof settings.aiToolPolicies !== 'object') {
+        settings.aiToolPolicies = {
+          manage_appointments: 'OFF',
+          send_appointment_confirmation: 'OFF',
+          create_quote: 'APPROVAL',
+          create_sale: 'OFF',
+          send_billing: 'APPROVAL',
+          query_catalog_prices: 'ON',
+          query_availability: 'OFF',
+          human_handoff: 'ON'
+        };
         await prisma.tenant.update({
           where: { id: guri.id },
           data: { settings: JSON.stringify(settings) }

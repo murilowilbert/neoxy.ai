@@ -5,6 +5,20 @@ const { logger } = require('../../config');
 const tenantCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 
+// Módulos oficiais suportados pela plataforma NEO
+const AVAILABLE_MODULES = [
+  'stock',
+  'services',
+  'sales',
+  'appointments',
+  'documents',
+  'web_links',
+  'crm',
+  'prospecting'
+];
+
+const VALID_BUSINESS_TYPES = ['RETAIL', 'SERVICES', 'OFFICE', 'HYBRID'];
+
 // Presets de módulos por tipo de negócio
 const BUSINESS_TYPE_PRESETS = {
   RETAIL: ['stock', 'sales', 'crm'],
@@ -134,7 +148,8 @@ function parseTenantSettings(tenant) {
   let enabledModules = [];
   if (typeof tenant.enabledModules === 'string') {
     try {
-      enabledModules = JSON.parse(tenant.enabledModules);
+      const parsedMods = JSON.parse(tenant.enabledModules);
+      enabledModules = Array.isArray(parsedMods) ? parsedMods : [];
     } catch (e) {
       enabledModules = BUSINESS_TYPE_PRESETS[tenant.businessType] || ['stock'];
     }
@@ -347,6 +362,95 @@ async function updateTenantSalesConfig(slug, payload = {}) {
   };
 }
 
+async function updateTenantModules(slug, payload = {}) {
+  if (!slug || typeof slug !== 'string') {
+    const err = new Error('Slug do estabelecimento inválido.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    const err = new Error('Dados inválidos para atualização de módulos.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const current = await getTenantBySlug(slug);
+  if (!current) {
+    const err = new Error('Estabelecimento não encontrado.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const { enabledModules, businessType, active } = payload;
+  const updateData = {};
+
+  if (enabledModules !== undefined) {
+    if (!Array.isArray(enabledModules)) {
+      const err = new Error('enabledModules deve ser uma lista de módulos válidos.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const deduped = [];
+    const seen = new Set();
+    for (const rawMod of enabledModules) {
+      if (typeof rawMod !== 'string') {
+        const err = new Error('Cada módulo deve ser uma string válida.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const mod = rawMod.trim();
+      if (!AVAILABLE_MODULES.includes(mod)) {
+        const err = new Error(
+          `Módulo inválido: "${mod}". Módulos permitidos: ${AVAILABLE_MODULES.join(', ')}.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!seen.has(mod)) {
+        seen.add(mod);
+        deduped.push(mod);
+      }
+    }
+    updateData.enabledModules = JSON.stringify(deduped);
+  }
+
+  if (businessType !== undefined) {
+    const cleanBusinessType = typeof businessType === 'string' ? businessType.trim() : '';
+    if (!VALID_BUSINESS_TYPES.includes(cleanBusinessType)) {
+      const err = new Error(
+        `Tipo de negócio inválido: "${String(businessType)}". Valores permitidos: ${VALID_BUSINESS_TYPES.join(', ')}.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    updateData.businessType = cleanBusinessType;
+  }
+
+  if (active !== undefined) {
+    if (typeof active !== 'boolean') {
+      const err = new Error('O campo "active" deve ser booleano.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updateData.active = active;
+  }
+
+  if (Object.keys(updateData).length === 0) {
+    return current;
+  }
+
+  const updated = await prisma.tenant.update({
+    where: { slug },
+    data: updateData,
+    include: { whatsappAccounts: true }
+  });
+
+  invalidateTenantCache(slug);
+  invalidateTenantCache(updated.id);
+
+  return parseTenantSettings(updated);
+}
+
 async function listTenants() {
   const tenants = await prisma.tenant.findMany({
     include: {
@@ -385,6 +489,8 @@ function invalidateTenantCache(tenantIdOrSlug) {
 }
 
 module.exports = {
+  AVAILABLE_MODULES,
+  VALID_BUSINESS_TYPES,
   BUSINESS_TYPE_PRESETS,
   DEFAULT_WHATSAPP_CAPABILITIES,
   WHATSAPP_CAPABILITY_PRESETS,
@@ -396,6 +502,7 @@ module.exports = {
   getTenantByWhatsAppInstance,
   upsertTenant,
   updateTenantSettings,
+  updateTenantModules,
   updateTenantWhatsAppCapabilities,
   updateTenantSalesConfig,
   listTenants,

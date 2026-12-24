@@ -370,20 +370,20 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
         </div>
 
         <div className="relative w-full sm:w-52 lg:w-60">
-          <Search className="w-3.5 h-3.5 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Pesquisar empresa, bairro..."
-            className="w-full h-9 pl-8 pr-7 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
+            className="w-full h-11 sm:h-10 pl-9 pr-8 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Limpar busca"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -427,18 +427,18 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
           onClick={() => setConfigModalOpen(true)}
           aria-label="Configurar IA"
           title="Configurar IA e cadência"
-          className="h-9 px-3 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors shrink-0"
+          className="h-11 sm:h-10 px-3.5 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors shrink-0"
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           <span className="hidden md:inline">Configurar IA</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSearchModalOpen(true)}
-          className="h-9 px-3.5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all shrink-0"
+          className="h-11 sm:h-10 px-4 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all shrink-0"
         >
-          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+          <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[2.5]" />
           <span>Nova busca</span>
         </button>
       </div>
@@ -480,8 +480,8 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                   {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
                   <span>{chip.label}</span>
                   <span
-                    className={`text-[10.5px] tabular-data ${
-                      active ? 'text-[#D4FF00]' : 'text-[var(--nx-subtle)]'
+                    className={`text-[10.5px] tabular-data font-bold ${
+                      active ? 'text-[#D4FF00] dark:text-[#09090B]/80' : 'text-[var(--nx-subtle)]'
                     }`}
                   >
                     {chip.count}
@@ -518,7 +518,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                 onClick={() =>
                   setPreviewLeadIds(selectedIds.length > 0 ? selectedIds : [])
                 }
-                className="h-8 px-3.5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-[11.5px] font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all"
+                className="h-9 sm:h-8 px-3.5 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-[11.5px] font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>
@@ -530,6 +530,41 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
             )}
           </div>
         </div>
+
+        {/* Barra de ações em massa quando há seleção */}
+        {selectedIds.length > 0 && (
+          <div
+            data-prospect-keep-selection
+            className="px-4 py-2.5 border-b border-[var(--nx-border)] bg-[var(--nx-volt-surface)]/35 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span className="font-semibold text-[var(--nx-text)] tabular-data">
+              {selectedIds.length} {selectedIds.length === 1 ? 'empresa selecionada' : 'empresas selecionadas'}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleBulkStatus(selectedIds, 'APPROVED', 'Aprovado')}
+                className="h-8 px-2.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"
+              >
+                <Check className="w-3.5 h-3.5" /> Aprovar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkStatus(selectedIds, 'DISCARDED', 'Descartado')}
+                className="h-8 px-2.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[11px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" /> Descartar
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="h-8 px-2.5 rounded-lg text-[11px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Estado de carregamento ou vazio */}
         {loading ? (
@@ -593,12 +628,27 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                       </div>
                     )}
                     <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border backdrop-blur-sm ${meta.pillClass}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                        {meta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          aria-label={`Selecionar ${lead.name}`}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            setSelectedIds((prev) =>
+                              prev.includes(lead.id) ? prev.filter((id) => id !== lead.id) : [...prev, lead.id]
+                            );
+                          }}
+                          className="nx-checkbox shrink-0"
+                        />
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border backdrop-blur-sm ${meta.pillClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                          {meta.label}
+                        </span>
+                      </div>
                       {lead.rating !== null && lead.rating !== undefined && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-black/65 text-white tabular-data">
                           <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
@@ -686,7 +736,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                           <button
                             type="button"
                             onClick={() => handleBulkStatus([lead.id], 'APPROVED', 'Aprovado')}
-                            className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-[11px] font-bold inline-flex items-center justify-center gap-1 hover:brightness-95 whitespace-nowrap"
+                            className="flex-1 min-w-0 h-10 sm:h-9 px-2.5 rounded-lg bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 hover:brightness-95 whitespace-nowrap"
                           >
                             <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
                             <span>Aprovar</span>
@@ -694,7 +744,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                           <button
                             type="button"
                             onClick={() => handleBulkStatus([lead.id], 'DISCARDED', 'Descartado')}
-                            className="h-8 px-2.5 rounded-lg border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-[11px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] whitespace-nowrap shrink-0"
+                            className="h-10 sm:h-9 px-3 rounded-lg border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs sm:text-[11px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] whitespace-nowrap shrink-0"
                           >
                             Descartar
                           </button>
@@ -703,7 +753,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handlePromote(lead)}
-                          className="flex-1 h-8 rounded-lg bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
+                          className="flex-1 h-10 sm:h-9 rounded-lg bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] text-xs sm:text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                           Abrir conversa
@@ -712,7 +762,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setActiveLead(lead)}
-                          className="flex-1 h-8 rounded-lg border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-[11px] font-medium text-[var(--nx-text)] inline-flex items-center justify-center gap-1.5"
+                          className="flex-1 h-10 sm:h-9 rounded-lg border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs sm:text-[11px] font-medium text-[var(--nx-text)] inline-flex items-center justify-center gap-1.5"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           Ver detalhes
@@ -723,7 +773,7 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                         data-prospect-menu
                         onClick={(e) => openMenuAt(e, lead, setRowMenuLead)}
                         aria-label="Mais ações"
-                        className="w-8 h-8 rounded-lg border border-transparent hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] shrink-0"
+                        className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-transparent hover:bg-[var(--nx-surface-alt)] flex items-center justify-center text-[var(--nx-muted)] hover:text-[var(--nx-text)] shrink-0"
                       >
                         <MoreVertical className="w-4 h-4" />
                       </button>

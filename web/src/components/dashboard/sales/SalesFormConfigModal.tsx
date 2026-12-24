@@ -5,6 +5,7 @@ import { apiFetch } from '../../../lib/api';
 import { CustomSelect } from '../../CustomSelect';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
+  normalizeSalesQuoteConfigClient,
   SalesCustomField,
   SalesQuoteConfig
 } from './types';
@@ -63,15 +64,7 @@ export const SalesFormConfigModal: React.FC<SalesFormConfigModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const base = initialConfig || DEFAULT_SALES_QUOTE_CONFIG;
-    setConfig({
-      includePhotoAttachmentsInPdf: base.includePhotoAttachmentsInPdf !== false,
-      fields: {
-        ...DEFAULT_SALES_QUOTE_CONFIG.fields,
-        ...(base.fields || {})
-      },
-      customFields: Array.isArray(base.customFields) ? [...base.customFields] : []
-    });
+    setConfig(normalizeSalesQuoteConfigClient(initialConfig || DEFAULT_SALES_QUOTE_CONFIG));
   }, [open, initialConfig]);
 
   if (!open) return null;
@@ -108,11 +101,17 @@ export const SalesFormConfigModal: React.FC<SalesFormConfigModalProps> = ({
       onNotify('Informe o nome do campo personalizado.');
       return;
     }
+    const maxOrder = config.customFields
+      .filter((f) => f.tab === newTab)
+      .reduce((acc, f) => Math.max(acc, typeof f.order === 'number' ? f.order : 0), 50);
     const field: SalesCustomField = {
       id: `cf_${Date.now().toString(36)}`,
       label: clean,
       tab: newTab,
       type: newType,
+      enabled: true,
+      order: maxOrder + 10,
+      width: newType === 'textarea' || newType === 'checkbox' ? 'full' : 'half',
       options:
         newType === 'select'
           ? newOptions
@@ -121,7 +120,8 @@ export const SalesFormConfigModal: React.FC<SalesFormConfigModalProps> = ({
               .filter(Boolean)
           : [],
       required: newRequired,
-      showInPdf: newShowInPdf
+      showInPdf: newShowInPdf,
+      aiQuestion: ''
     };
     setConfig((prev) => ({
       ...prev,

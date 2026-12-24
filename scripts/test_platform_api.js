@@ -62,19 +62,23 @@ async function runTests() {
     assert(officeDocs.documents.length >= 3);
     console.log(`✅ 6. Módulo de Contas & Boletos do Escritório funcionando (${officeDocs.documents.length} documentos).`);
 
-    // 7. Login como Super Admin e verificação de todos os estabelecimentos
-    const loginAdmin = await fetch(`${baseUrl}/api/auth/login`, {
+    // 7. Login exclusivo como Super Admin (/api/admin/auth/login) e rejeição de token de empresa
+    const loginAdmin = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'admin@neoxy.ai', password: 'neo123' })
     }).then(r => r.json());
-    assert.strictEqual(loginAdmin.user.role, 'SUPER_ADMIN');
-    assert(loginAdmin.tenants.length >= 3);
-    console.log(`✅ 7. Super Admin autenticado com acesso aos ${loginAdmin.tenants.length} estabelecimentos.`);
+    assert.strictEqual(loginAdmin.success, true);
+    assert.strictEqual(loginAdmin.admin.role, 'SUPER_ADMIN');
+    const blockedTenantRes = await fetch(`${baseUrl}/api/admin/auth/session`, {
+      headers: { Authorization: `Bearer ${loginOffice.token}` }
+    });
+    assert.strictEqual(blockedTenantRes.status, 403);
+    console.log('✅ 7. Super Admin autenticado via endpoint exclusivo no servidor (token de empresa bloqueado com 403).');
 
-    // 8. Verificar entrega do Frontend SPA (Landing Page / index.html)
+    // 8. Verificar entrega do Frontend SPA (Landing Page / index.html pré-renderizado ou SPA)
     const htmlRes = await fetch(`${baseUrl}/`).then(r => r.text());
-    assert(htmlRes.includes('<div id="root"></div>'));
+    assert(htmlRes.includes('<div id="root">'));
     console.log('✅ 8. Servidor entregando Landing Page & SPA React na raiz.');
 
     console.log('\n🎉 TODOS OS 8 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!');

@@ -182,8 +182,9 @@ class ChatSessionService {
    * Verifica se a sessão está pausada para atendimento humano.
    * Quando a pausa do dia anterior expira (virou o dia), reativa a sessão automaticamente para IDLE.
    */
-  async isSessionPaused(session) {
+  async isSessionPaused(session, options = {}) {
     if (!session) return false;
+    const ephemeral = Boolean(options?.ephemeral);
     const now = new Date();
     if (session.pausedUntil && new Date(session.pausedUntil) > now) {
       return true;
@@ -205,7 +206,8 @@ class ChatSessionService {
     }
 
     // Pausa expirou (virou o dia!): limpa estado HUMAN_HANDOFF automaticamente para retomar a IA
-    if (session.id && (session.state === 'HUMAN_HANDOFF' || session.pausedUntil)) {
+    // Em modo efêmero (simulação), nunca muta banco nem emite SSE.
+    if (!ephemeral && session.id && (session.state === 'HUMAN_HANDOFF' || session.pausedUntil)) {
       let nextStateData = session.stateData || null;
       try {
         const parsed = session.stateData ? JSON.parse(session.stateData) : {};

@@ -528,10 +528,12 @@ async function generateSalesQuotePdf({
   const showCubic = isFieldEnabled('cubicMeters');
   const showNotes = isFieldEnabled('notes');
 
-  const customFieldsDef = Array.isArray(salesConfig?.customFields) ? salesConfig.customFields : [];
+  const customFieldsDef = Array.isArray(salesConfig?.customFields)
+    ? [...salesConfig.customFields].sort((a, b) => (Number(a?.order) || 999) - (Number(b?.order) || 999))
+    : [];
   const customData = quote.customFieldsData && typeof quote.customFieldsData === 'object' ? quote.customFieldsData : {};
   const printableCustom = customFieldsDef.filter((cf) => {
-    if (cf.showInPdf === false) return false;
+    if (cf.enabled === false || cf.showInPdf === false) return false;
     const val = customData[cf.id];
     return val !== undefined && val !== null && String(val).trim() !== '' && val !== false;
   });
@@ -815,7 +817,7 @@ async function generateSalesQuotePdf({
     let py = leftY + 11;
     if (showPay) {
       const currentPay = String(quote.paymentMethod || 'TO_DEFINE').toUpperCase();
-      const payLabel = PAYMENT_LABELS[currentPay] || 'A definir';
+      const payLabel = PAYMENT_LABELS[currentPay] || String(quote.paymentMethod || '').trim() || 'A definir';
       doc.font(fReg).fontSize(7.1).fillColor(mutedInk).text('Forma de pagamento', marginX + 14, py, { lineBreak: false });
       drawPaymentIcon(doc, currentPay, marginX + 14, py + 12.5, true);
       doc
