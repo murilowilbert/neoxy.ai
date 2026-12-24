@@ -15,7 +15,7 @@ import {
   Wrench,
   Shield
 } from 'lucide-react';
-import { apiFetch, setToken } from '../lib/api';
+import { apiFetch, setAdminToken, setToken } from '../lib/api';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
 import NeoxyLogo from '../components/NeoxyLogo';
@@ -196,6 +196,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           body: JSON.stringify({ email, password })
         });
         setToken(res.token);
+        setAdminToken(res.adminToken || null);
         onSuccess(res);
       } else {
         const res = await apiFetch('/api/auth/register', {

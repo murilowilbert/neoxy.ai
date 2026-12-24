@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../../database/prisma');
 const tenantService = require('../tenants/tenantService');
+const superAdminService = require('./superAdminService');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'neoxy-super-secret-jwt-key-2026';
 const JWT_EXPIRES_IN = '7d';
@@ -59,9 +60,14 @@ async function login(email, password) {
   }
 
   const token = generateToken(user);
+  const adminToken =
+    user.role === 'SUPER_ADMIN'
+      ? superAdminService.generateSuperAdminToken(user)
+      : undefined;
 
   return {
     token,
+    ...(adminToken ? { adminToken } : {}),
     user: {
       id: user.id,
       name: user.name,
@@ -206,7 +212,13 @@ async function getCurrentSession(userId) {
     }));
   }
 
+  const adminToken =
+    user.role === 'SUPER_ADMIN'
+      ? superAdminService.generateSuperAdminToken(user)
+      : undefined;
+
   return {
+    ...(adminToken ? { adminToken } : {}),
     user: {
       id: user.id,
       name: user.name,

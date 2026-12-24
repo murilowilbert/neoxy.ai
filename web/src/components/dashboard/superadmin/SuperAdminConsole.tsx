@@ -10,7 +10,6 @@ import {
   Layers,
   Loader2,
   Lock,
-  LogOut,
   ShieldCheck,
   SlidersHorizontal,
   Wrench,
@@ -68,10 +67,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
 }) => {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [adminUser, setAdminUser] = useState<{ id: string; email: string; name: string } | null>(null);
-  const [loginEmail, setLoginEmail] = useState('admin@neoxy.ai');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [loggingIn, setLoggingIn] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [selectedSlug, setSelectedSlug] = useState<string>(
     defaultTenantSlug || tenants[0]?.slug || ''
@@ -94,17 +90,38 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
 
   const checkAdminSession = useCallback(async () => {
     setCheckingAuth(true);
-    if (!getAdminToken()) {
-      setAdminUser(null);
-      setCheckingAuth(false);
-      return;
-    }
+    setAuthError('');
     try {
+      if (!getAdminToken()) {
+        const me = await apiFetch('/api/auth/me');
+        if (me?.adminToken) {
+          setAdminToken(me.adminToken);
+        }
+      }
+      if (!getAdminToken()) {
+        setAdminUser(null);
+        setAuthError('Acesso exclusivo para o administrador da plataforma.');
+        return;
+      }
       const res = await apiFetch('/api/admin/auth/session');
       setAdminUser(res.admin || null);
     } catch {
+      // Tenta renovar o token admin a partir da sessão autenticada principal
+      try {
+        setAdminToken(null);
+        const me = await apiFetch('/api/auth/me');
+        if (me?.adminToken) {
+          setAdminToken(me.adminToken);
+          const res = await apiFetch('/api/admin/auth/session');
+          setAdminUser(res.admin || null);
+          return;
+        }
+      } catch {
+        // segue para bloqueio abaixo
+      }
       setAdminToken(null);
       setAdminUser(null);
+      setAuthError('Acesso restrito ao administrador autenticado no servidor.');
     } finally {
       setCheckingAuth(false);
     }
@@ -138,28 +155,6 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
       void loadTenantTools();
     }
   }, [adminUser, selectedSlug, activeTab, loadTenantTools]);
-
-  async function handleAdminLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoginError('');
-    setLoggingIn(true);
-    try {
-      const res = await apiFetch('/api/admin/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword })
-      });
-      if (res.token) {
-        setAdminToken(res.token);
-        setAdminUser(res.admin);
-        setLoginPassword('');
-        onNotify('Sessão exclusiva de administrador autenticada.');
-      }
-    } catch (err: any) {
-      setLoginError(err?.message || 'Credenciais administrativas inválidas.');
-    } finally {
-      setLoggingIn(false);
-    }
-  }
 
   async function handleApplyPreset(presetKey: string) {
     if (!selectedSlug) return;
@@ -219,65 +214,25 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
     return (
       <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-10 flex items-center justify-center gap-2 text-xs text-[var(--nx-muted)]">
         <Loader2 className="w-4 h-4 animate-spin" />
-        <span>Verificando credencial exclusiva de administrador...</span>
+        <span>Carregando painel administrativo...</span>
       </div>
     );
   }
 
-  // Gate exclusivo do administrador autenticado no servidor
   if (!adminUser) {
     return (
       <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 max-w-md mx-auto">
-        <div className="flex items-center gap-3 mb-4">
+        <div className="flex items-center gap-3">
           <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
-            <ShieldCheck className="w-4 h-4" />
+            <AlertCircle className="w-4 h-4 text-rose-500" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-[var(--nx-text)]">Acesso Exclusivo do Administrador</h2>
-            <p className="text-[11px] text-[var(--nx-muted)]">
-              Autenticação separada validada diretamente no servidor.
+            <h2 className="text-sm font-bold text-[var(--nx-text)]">Acesso Restrito</h2>
+            <p className="text-[11.5px] text-[var(--nx-muted)] mt-0.5">
+              {authError || 'Este painel é exclusivo para o administrador da plataforma.'}
             </p>
           </div>
         </div>
-
-        <form onSubmit={handleAdminLogin} className="space-y-3">
-          {loginError && (
-            <div className="flex items-center gap-2 p-2.5 rounded-xl border border-rose-300/70 bg-rose-50/90 dark:border-rose-500/40 dark:bg-rose-500/10 text-[11.5px] text-rose-800 dark:text-rose-200">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{loginError}</span>
-            </div>
-          )}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-[var(--nx-text)]">E-mail do Admin</label>
-            <input
-              type="email"
-              value={loginEmail}
-              onChange={(e) => setLoginEmail(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-text)]"
-              required
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-[var(--nx-text)]">Senha Administrativa</label>
-            <input
-              type="password"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-              placeholder="Digite a senha do servidor"
-              className="w-full h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-text)]"
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loggingIn}
-            data-testid="superadmin-unlock-btn"
-            className="w-full h-10 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center justify-center gap-2 hover:brightness-95 transition-all disabled:opacity-60"
-          >
-            {loggingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>Entrar no Painel Admin</span>
-          </button>
-        </form>
       </div>
     );
   }
@@ -326,18 +281,6 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
               testId="admin-tenant-selector"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminToken(null);
-              setAdminUser(null);
-            }}
-            title="Encerrar sessão admin"
-            className="h-9 px-3 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1.5 shrink-0"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Bloquear</span>
-          </button>
         </div>
       </div>
 
