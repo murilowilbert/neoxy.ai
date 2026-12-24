@@ -34,7 +34,6 @@ import { apiFetch } from '../../../lib/api';
 import { useConfirmDialog } from '../../ConfirmDialogProvider';
 import { CustomSelect } from '../../CustomSelect';
 import { NeoSortButton } from '../../NeoToolbarControls';
-import JellyRadio from '../../reactbits/JellyRadio';
 import { ProspectConfigModal } from './ProspectConfigModal';
 import { ProspectLeadDetailDrawer } from './ProspectLeadDetailDrawer';
 import { ProspectOutreachPreviewModal } from './ProspectOutreachPreviewModal';
@@ -342,8 +341,8 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
     }
   }
 
-  const funnelChips: Array<{ key: FunnelFilterKey; label: string; count: number; dot?: string }> = [
-    { key: 'ALL', label: 'Todos', count: counts.all },
+  const funnelChips: Array<{ key: FunnelFilterKey; label: string; count: number; dot: string }> = [
+    { key: 'ALL', label: 'Todos', count: counts.all, dot: 'bg-[var(--nx-text)]' },
     { key: 'NEW', label: 'Novos', count: counts.NEW, dot: 'bg-zinc-500' },
     { key: 'APPROVED', label: 'Aprovados', count: counts.APPROVED, dot: 'bg-sky-500' },
     { key: 'CONTACTED', label: 'Em contato', count: counts.CONTACTED + counts.QUEUED, dot: 'bg-violet-500' },
@@ -358,32 +357,31 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Toolbar Unificada NEO */}
+      {/* Toolbar Unificada NEO (padrão Vendas / Cobranças) */}
       <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 sm:px-4 sm:py-3 flex flex-wrap items-center gap-2.5">
         <div className="flex items-center gap-2.5 mr-auto min-w-0">
-          <div className="nx-icon-tile nx-icon-tile--sm shrink-0">
-            <Radar className="w-4 h-4" />
-          </div>
-          <h2 className="text-sm sm:text-base font-bold text-[var(--nx-text)] tracking-tight truncate">
+          <Radar className="w-5 h-5 text-[var(--nx-text)] shrink-0" />
+          <h1 className="text-lg font-bold text-[var(--nx-text)] tracking-tight truncate">
             Prospecção
-          </h2>
+          </h1>
         </div>
 
-        <div className="relative w-full sm:w-52 lg:w-60">
+        <div className="relative w-full sm:w-56 lg:w-64">
           <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            inputMode="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Pesquisar empresa, bairro..."
-            className="w-full h-11 sm:h-10 pl-9 pr-8 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
+            className="nx-search-input w-full"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Limpar busca"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--nx-subtle)] hover:text-[var(--nx-text)]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -410,36 +408,62 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
           defaultLabel="Filtrar"
         />
 
-        <JellyRadio
-          variant="segmented"
-          size="sm"
-          value={viewMode}
-          onChange={(v) => setViewMode(v === 'table' ? 'table' : 'cards')}
-          ariaLabel="Alternar visualização"
-          items={[
-            { value: 'cards', icon: <LayoutGrid className="w-3.5 h-3.5" />, label: 'Cards', title: 'Visualização em cards' },
-            { value: 'table', icon: <List className="w-3.5 h-3.5" />, label: 'Tabela', title: 'Visualização em tabela' }
-          ]}
-        />
+        {/* Seletor de visualização (altura h-10 alinhada ao padrão da toolbar) */}
+        <div
+          role="radiogroup"
+          aria-label="Alternar visualização"
+          className="h-10 p-1 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] inline-flex items-center gap-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={viewMode === 'cards'}
+            onClick={() => setViewMode('cards')}
+            title="Visualização em cards"
+            className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+              viewMode === 'cards'
+                ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] shadow-sm'
+                : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            <span>Cards</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={viewMode === 'table'}
+            onClick={() => setViewMode('table')}
+            title="Visualização em tabela"
+            className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+              viewMode === 'table'
+                ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] shadow-sm'
+                : 'text-[var(--nx-muted)] hover:text-[var(--nx-text)]'
+            }`}
+          >
+            <List className="w-3.5 h-3.5 shrink-0" />
+            <span>Tabela</span>
+          </button>
+        </div>
 
         <button
           type="button"
           onClick={() => setConfigModalOpen(true)}
           aria-label="Configurar IA"
           title="Configurar IA e cadência"
-          className="h-11 sm:h-10 px-3.5 rounded-xl border border-[var(--nx-border)] bg-transparent hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors shrink-0"
+          className="h-10 px-3.5 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-semibold text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
         >
-          <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden md:inline">Configurar IA</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSearchModalOpen(true)}
-          className="h-11 sm:h-10 px-4 rounded-xl bg-[image:var(--nx-volt-gradient)] text-[#0A0A0B] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 transition-all shrink-0"
+          className="nx-btn-primary h-10 px-3 sm:pl-3.5 sm:pr-[18px] justify-center text-xs leading-none whitespace-nowrap shrink-0"
         >
-          <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[2.5]" />
-          <span>Nova busca</span>
+          <Plus className="w-4 h-4 shrink-0" />
+          <span className="leading-none">Nova busca</span>
         </button>
       </div>
 
@@ -461,9 +485,9 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
         ref={contentAreaRef}
         className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] overflow-hidden"
       >
-        {/* Barra de Funil & Fila Anti-Ban */}
-        <div className="px-3.5 sm:px-4 py-3 border-b border-[var(--nx-border)] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Barra de Funil & Fila Anti-Ban (chips no padrão exato de Vendas / Cobranças) */}
+        <div className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {funnelChips.map((chip) => {
               const active = statusFilter === chip.key;
               return (
@@ -471,17 +495,23 @@ export const ProspectingTab: React.FC<ProspectingTabProps> = ({
                   key={chip.key}
                   type="button"
                   onClick={() => setStatusFilter(chip.key)}
-                  className={`h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors ${
+                  className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                     active
-                      ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
-                      : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border)] hover:text-[var(--nx-text)]'
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] shadow-sm'
+                      : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                   }`}
                 >
-                  {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      chip.key === 'ALL' && active ? 'bg-[#D4FF00] dark:bg-[#0A0A0B]' : chip.dot
+                    }`}
+                  />
                   <span>{chip.label}</span>
                   <span
-                    className={`text-[10.5px] tabular-data font-bold ${
-                      active ? 'text-[#D4FF00] dark:text-[#09090B]/80' : 'text-[var(--nx-subtle)]'
+                    className={`inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full text-[10px] leading-none tabular-data ${
+                      active
+                        ? 'bg-white/15 text-current dark:bg-black/15'
+                        : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
                     }`}
                   >
                     {chip.count}

@@ -195,7 +195,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                 value={niche}
                 onChange={(e) => setNiche(e.target.value)}
                 placeholder="Ex: Condomínios, restaurantes, clínicas..."
-                className="w-full h-11 sm:h-10 pl-9 pr-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
+                className="w-full h-11 sm:h-10 pl-9 pr-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] transition-colors"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -206,8 +206,8 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   onClick={() => setNiche(item)}
                   className={`h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors ${
                     niche === item
-                      ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)] border-transparent'
-                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-text)]/40'
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                      : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-text)]/50'
                   }`}
                 >
                   {item}
@@ -224,7 +224,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Ex: Gramado"
-                className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
               />
             </div>
             <div className="sm:col-span-3 space-y-1.5">
@@ -247,7 +247,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
                   placeholder="Ex: Centro"
-                  className="flex-1 min-w-0 h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                  className="flex-1 min-w-0 h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
                 />
                 <button
                   type="button"
@@ -255,7 +255,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                   disabled={geocoding}
                   title="Centralizar mapa nesta região"
                   aria-label="Centralizar mapa nesta região"
-                  className="h-11 w-11 sm:h-10 sm:w-10 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center justify-center shrink-0 transition-colors"
+                  className="h-11 w-11 sm:h-10 sm:w-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center justify-center shrink-0 transition-colors"
                 >
                   {geocoding ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

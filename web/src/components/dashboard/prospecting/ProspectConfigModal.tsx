@@ -134,7 +134,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
         </div>
 
         {/* Sub-abas */}
-        <div className="px-5 pt-3 pb-2 border-b border-[var(--nx-border)] flex flex-wrap gap-1.5 bg-[var(--nx-bg)]/50">
+        <div className="px-5 pt-3 pb-2.5 border-b border-[var(--nx-border)] flex flex-wrap gap-1.5 bg-[var(--nx-surface)]">
           {[
             { id: 'ai' as const, label: 'Oferta & IA', icon: Bot },
             { id: 'cadence' as const, label: 'Canais & Anti-Ban', icon: ShieldCheck },
@@ -147,10 +147,10 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSection(tab.id)}
-                className={`h-8 px-3 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-8 px-3 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
-                    : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -172,7 +172,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                   value={form.offerPitch}
                   onChange={(e) => setForm((p) => ({ ...p, offerPitch: e.target.value }))}
                   placeholder="Ex: Fazemos manutenção preventiva de redes hidráulicas e desentupimento 24h com contrato mensal para condomínios e restaurantes."
-                  className="w-full p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
+                  className="w-full p-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
                 />
               </div>
 
@@ -186,7 +186,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     value={form.targetAudience}
                     onChange={(e) => setForm((p) => ({ ...p, targetAudience: e.target.value }))}
                     placeholder="Ex: Síndicos, gerentes prediais e donos de restaurante."
-                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
+                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -197,7 +197,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     rows={2}
                     value={form.qualificationCriteria}
                     onChange={(e) => setForm((p) => ({ ...p, qualificationCriteria: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
+                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
                   />
                 </div>
               </div>
@@ -211,7 +211,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                   value={form.objectionHandling}
                   onChange={(e) => setForm((p) => ({ ...p, objectionHandling: e.target.value }))}
                   placeholder="Ex: Se perguntarem preço, diga que fazemos orçamento gratuito sem compromisso e pergunte se preferem receber por aqui."
-                  className="w-full p-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
+                  className="w-full p-2.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
                 />
               </div>
 
@@ -241,7 +241,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                         className={`p-3 rounded-xl border text-left transition-colors ${
                           active
                             ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/45'
-                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] hover:bg-[var(--nx-surface-alt)]'
+                            : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)]'
                         }`}
                       >
                         <div className="text-xs font-bold text-[var(--nx-text)] flex items-center justify-between gap-2">
@@ -271,7 +271,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                           onClick={() =>
                             setForm((p) => ({ ...p, fixedTemplate: `${p.fixedTemplate} ${v}`.trim() }))
                           }
-                          className="px-2 py-0.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[10px] font-mono text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
+                          className="px-2 py-0.5 rounded-md border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[10px] font-mono text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:border-[var(--nx-primary)]"
                         >
                           {v}
                         </button>
@@ -282,7 +282,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     rows={3}
                     value={form.fixedTemplate}
                     onChange={(e) => setForm((p) => ({ ...p, fixedTemplate: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
+                    className="w-full p-2.5 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-text)] resize-none"
                   />
                 </div>
               </div>
@@ -305,7 +305,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                       form.channels.whatsapp
                         ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/45'
-                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
+                        : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
@@ -333,7 +333,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                       form.channels.email
                         ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/45'
-                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
+                        : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
@@ -437,11 +437,11 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                     setForm((p) => ({ ...p, whatsappInstanceOverride: e.target.value }))
                   }
                   placeholder="Deixe vazio para usar o WhatsApp principal da empresa"
-                  className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
+                  className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
                 />
               </div>
 
-              <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[11px] text-[var(--nx-muted)] leading-relaxed">
+              <div className="p-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[11px] text-[var(--nx-muted)] leading-relaxed">
                 <strong className="text-[var(--nx-text)]">Proteção anti-ban ativa:</strong> os
                 disparos saem um de cada vez com espaçamento aleatório entre{' '}
                 <strong className="tabular-data">{Math.round(form.minDelaySeconds / 60)}–{Math.round(form.maxDelaySeconds / 60)} min</strong>, respeitam o limite de{' '}

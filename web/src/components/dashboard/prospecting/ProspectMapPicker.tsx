@@ -10,8 +10,14 @@ interface ProspectMapPickerProps {
   className?: string;
 }
 
-const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const LIGHT_BASE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const LIGHT_REF_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
+const DARK_BASE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const DARK_REF_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
 
 function isDocumentDark(): boolean {
   if (typeof document === 'undefined') return false;
@@ -23,8 +29,8 @@ function isDocumentDark(): boolean {
 
 /**
  * Mini-mapa interativo minimalista empacotado localmente via Vite (100% compatível com CSP `script-src 'self'`).
- * Usa CartoDB Voyager (Claro) e CartoDB Dark Matter (Escuro) para visual limpo estilo Google Maps,
- * sem excesso de ícones/POIs e sem inversão artificial de cores no modo escuro.
+ * Usa Esri Light Gray Canvas (Claro) e Esri Dark Gray Canvas (Escuro) com camada de rótulos:
+ * 100% gratuito sem API key, visual limpo e minimalista sem poluição de POIs.
  */
 export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
   latitude,
@@ -35,7 +41,8 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const refLayerRef = useRef<L.TileLayer | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const circleRef = useRef<L.Circle | null>(null);
   const onChangeRef = useRef(onChange);
@@ -53,12 +60,17 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
     });
 
     const initialDark = isDocumentDark();
-    const tileLayer = L.tileLayer(initialDark ? DARK_TILE_URL : LIGHT_TILE_URL, {
-      subdomains: 'abcd',
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
+    const baseLayer = L.tileLayer(initialDark ? DARK_BASE_URL : LIGHT_BASE_URL, {
+      maxNativeZoom: 16,
+      maxZoom: 18,
+      attribution: '&copy; Esri, HERE, Garmin'
     }).addTo(map);
-    tileLayerRef.current = tileLayer;
+    const refLayer = L.tileLayer(initialDark ? DARK_REF_URL : LIGHT_REF_URL, {
+      maxNativeZoom: 16,
+      maxZoom: 18
+    }).addTo(map);
+    baseLayerRef.current = baseLayer;
+    refLayerRef.current = refLayer;
 
     const pinIcon = L.divIcon({
       className: 'nx-prospect-map-pin',
@@ -108,9 +120,11 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
     // Atualiza tiles automaticamente ao alternar Modo Claro / Escuro
     const observer = new MutationObserver(() => {
       const darkNow = isDocumentDark();
-      const nextUrl = darkNow ? DARK_TILE_URL : LIGHT_TILE_URL;
-      if (tileLayerRef.current) {
-        tileLayerRef.current.setUrl(nextUrl);
+      if (baseLayerRef.current) {
+        baseLayerRef.current.setUrl(darkNow ? DARK_BASE_URL : LIGHT_BASE_URL);
+      }
+      if (refLayerRef.current) {
+        refLayerRef.current.setUrl(darkNow ? DARK_REF_URL : LIGHT_REF_URL);
       }
       if (circleRef.current) {
         circleRef.current.setStyle({
@@ -139,7 +153,8 @@ export const ProspectMapPicker: React.FC<ProspectMapPickerProps> = ({
       window.clearTimeout(resizeTimer);
       map.remove();
       mapRef.current = null;
-      tileLayerRef.current = null;
+      baseLayerRef.current = null;
+      refLayerRef.current = null;
       markerRef.current = null;
       circleRef.current = null;
     };
