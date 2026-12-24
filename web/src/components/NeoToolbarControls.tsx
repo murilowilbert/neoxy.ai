@@ -108,6 +108,7 @@ interface NeoSortButtonProps {
   options: NeoSortOption[];
   onChange: (nextKey: string) => void;
   defaultLabel?: string;
+  defaultIcon?: React.ComponentType<{ className?: string }>;
   resetKey?: string | number;
   testId?: string;
   buttonClassName?: string;
@@ -121,6 +122,7 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
   options,
   onChange,
   defaultLabel = 'Filtrar',
+  defaultIcon: DefaultIcon = Filter,
   resetKey,
   testId,
   buttonClassName = 'nx-btn-sort h-10 pl-3 pr-2.5 text-xs inline-flex items-center gap-2 leading-none whitespace-nowrap shrink-0',
@@ -163,7 +165,7 @@ export const NeoSortButton: React.FC<NeoSortButtonProps> = ({
   );
 
   const showOptionState = hasSelected || (options.length > 0 && value !== options[0].key);
-  const TriggerIcon = showOptionState ? activeOption.icon : Filter;
+  const TriggerIcon = showOptionState ? activeOption.icon : DefaultIcon;
   const triggerLabel = showOptionState ? activeOption.label : defaultLabel;
 
   return (

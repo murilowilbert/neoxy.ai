@@ -45,6 +45,7 @@ export interface JellyRadioProps {
   ariaLabel?: string;
   variant?: 'default' | 'segmented';
   layout?: 'equal' | 'auto';
+  activeLabelOnly?: boolean;
   className?: string;
 }
 
@@ -71,6 +72,7 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
   ariaLabel = 'Options',
   variant = 'default',
   layout = 'equal',
+  activeLabelOnly = false,
   className = ''
 }) => {
   const list = items.map(it => (typeof it === 'string' ? { value: it, label: it } : it));
@@ -109,10 +111,20 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
     if (isSegmented) {
       const gRect = groupEl.getBoundingClientRect();
       const cRect = el.getBoundingClientRect();
-      x = Math.max(0, cRect.left - gRect.left - groupEl.clientLeft);
-      y = 0;
       ch = groupEl.clientHeight;
-      w = at === list.length - 1 ? Math.max(0, groupEl.clientWidth - x) : cRect.width;
+      y = 0;
+      if (activeLabelOnly) {
+        const ICON_W = 40;
+        const innerW = groupEl.clientWidth;
+        x = at * ICON_W;
+        w =
+          at === list.length - 1
+            ? Math.max(ICON_W, innerW - x)
+            : Math.max(ICON_W, innerW - (list.length - 1) * ICON_W);
+      } else {
+        x = Math.max(0, cRect.left - gRect.left - groupEl.clientLeft);
+        w = at === list.length - 1 ? Math.max(0, groupEl.clientWidth - x) : cRect.width;
+      }
     }
     if (w <= 0 || ch <= 0) return;
     setPillRect(prev => {
@@ -142,12 +154,12 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
     });
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey, size, gap, at, isSegmented]);
+  }, [itemsKey, size, gap, at, isSegmented, activeLabelOnly]);
 
   useEffect(() => {
     const moved = prevAtRef.current !== at;
     prevAtRef.current = at;
-    if (moved && !reduce && !instantNextRef.current && indicatorScope.current) {
+    if (moved && !reduce && !instantNextRef.current && indicatorScope.current && !activeLabelOnly) {
       animateIndicator(
         indicatorScope.current,
         { scaleX: [1, 1.12, 1] },
@@ -155,7 +167,7 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
       );
     }
     instantNextRef.current = false;
-  }, [at, reduce, animateIndicator, indicatorScope]);
+  }, [at, reduce, animateIndicator, indicatorScope, activeLabelOnly]);
 
   const commit = (i: number) => {
     if (disabled || i === at || !list[i] || list[i].disabled) return;
@@ -197,7 +209,7 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
       data-layout={layout}
       className={`jelly-radio${isSegmented ? ' jelly-radio--segmented' : ''}${
         isSegmented && layout === 'auto' ? ' jelly-radio--segmented-auto' : ''
-      }${className ? ` ${className}` : ''}`}
+      }${activeLabelOnly ? ' jelly-radio--active-label-only' : ''}${className ? ` ${className}` : ''}`}
       style={
         {
           '--jr-chip': chipColor,
@@ -229,44 +241,56 @@ const JellyRadio: React.FC<JellyRadioProps> = ({
           transition={
             reduce || instantNextRef.current
               ? { duration: 0 }
-              : isSegmented
-                ? { type: 'spring', stiffness: 390, damping: 25, mass: 0.88 }
-                : { type: 'spring', stiffness: 440, damping: 28, mass: 0.85 }
+              : isSegmented && activeLabelOnly
+                ? { duration: 0.32, ease: [0.22, 1, 0.36, 1] }
+                : isSegmented
+                  ? { type: 'spring', stiffness: 390, damping: 25, mass: 0.88 }
+                  : { type: 'spring', stiffness: 440, damping: 28, mass: 0.85 }
           }
         >
           <div ref={indicatorScope} className="jelly-radio__indicator-fill" />
         </motion.div>
       )}
-      {list.map((it, i) => (
-        <button
-          key={it.value}
-          ref={el => {
-            chipRefs.current[i] = el;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={i === at}
-          aria-label={it.ariaLabel || it.title || (typeof it.label === 'string' ? it.label : it.value)}
-          data-testid={it.testId}
-          title={it.title}
-          tabIndex={i === at ? 0 : -1}
-          disabled={disabled || !!it.disabled}
-          className={`jelly-radio__chip${it.icon && !it.label ? ' jelly-radio__chip--icon-only' : ''}`}
-          data-on={i === at ? 'true' : 'false'}
-          data-indicator={pillRect.ready ? 'true' : 'false'}
-          onClick={() => commit(i)}
-          onKeyDown={e => onKeyDown(e, i)}
-        >
-          <span
-            className={`jelly-radio__skin${
-              it.icon && it.label ? ' jelly-radio__skin--icon-label' : ''
+      {list.map((it, i) => {
+        const hideLabel = activeLabelOnly && i !== at && Boolean(it.icon);
+        const tooltipText =
+          it.title || (typeof it.label === 'string' ? it.label : undefined);
+        return (
+          <button
+            key={it.value}
+            ref={el => {
+              chipRefs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={i === at}
+            aria-label={it.ariaLabel || tooltipText || it.value}
+            data-testid={it.testId}
+            title={tooltipText}
+            data-tooltip={activeLabelOnly && i !== at ? tooltipText : undefined}
+            tabIndex={i === at ? 0 : -1}
+            disabled={disabled || !!it.disabled}
+            className={`jelly-radio__chip${
+              (it.icon && !it.label) || hideLabel ? ' jelly-radio__chip--icon-only' : ''
             }`}
+            data-on={i === at ? 'true' : 'false'}
+            data-indicator={pillRect.ready ? 'true' : 'false'}
+            onClick={() => commit(i)}
+            onKeyDown={e => onKeyDown(e, i)}
           >
-            {it.icon ? <span className="jelly-radio__icon">{it.icon}</span> : null}
-            {it.label ? <span className="jelly-radio__label">{it.label}</span> : null}
-          </span>
-        </button>
-      ))}
+            <span
+              className={`jelly-radio__skin${
+                it.icon && it.label && !hideLabel ? ' jelly-radio__skin--icon-label' : ''
+              }`}
+            >
+              {it.icon ? <span className="jelly-radio__icon">{it.icon}</span> : null}
+              {it.label && (!hideLabel || activeLabelOnly) ? (
+                <span className="jelly-radio__label">{it.label}</span>
+              ) : null}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 };

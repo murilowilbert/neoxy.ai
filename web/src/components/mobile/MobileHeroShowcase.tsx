@@ -24,7 +24,9 @@ export const MobileHeroShowcase: React.FC<MobileHeroShowcaseProps> = ({ items })
     >
       <img
         src={item.image}
-        alt={item.title || ''}
+        alt={item.title ? `Tela do sistema NEO: ${item.title}` : 'Interface da plataforma NEO'}
+        width={212}
+        height={126}
         loading="lazy"
         decoding="async"
         draggable={false}

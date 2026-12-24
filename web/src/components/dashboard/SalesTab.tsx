@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownAZ,
@@ -11,6 +11,7 @@ import {
   Clock,
   Copy,
   Download,
+  Edit3,
   FileDown,
   FilePen,
   History,
@@ -224,15 +225,47 @@ export const SalesTab: React.FC<SalesTabProps> = ({
     showSendSub: boolean;
   } | null>(null);
 
+  // Seleção múltipla + menu de contexto (botão direito) — padrão Cobranças
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const lastClickedIndexRef = useRef<number | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    targetIds: string[];
+    left: number;
+    top: number;
+    showStatusSub: boolean;
+    showSendSub: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const existingSet = new Set(quotes.map((q) => q.id));
+    setSelectedIds((prev) => prev.filter((id) => existingSet.has(id)));
+  }, [quotes]);
+
   useEffect(() => {
     const closeAll = () => {
       setStatusPopover(null);
       setRowMenu(null);
+      setContextMenu(null);
     };
-    window.addEventListener('click', closeAll);
+    const onWindowClick = (e: MouseEvent) => {
+      closeAll();
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-selectable-row="true"], [data-selection-keep="true"], .nx-modal-backdrop, [role="dialog"]')) {
+        setSelectedIds([]);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAll();
+        setSelectedIds([]);
+      }
+    };
+    window.addEventListener('click', onWindowClick);
+    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', closeAll, true);
     return () => {
-      window.removeEventListener('click', closeAll);
+      window.removeEventListener('click', onWindowClick);
+      window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', closeAll, true);
     };
   }, []);
@@ -469,6 +502,135 @@ export const SalesTab: React.FC<SalesTabProps> = ({
     }
   }
 
+  function handleRowSelectClick(e: React.MouseEvent, index: number, id: string) {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, [data-interactive="true"]')) return;
+
+    if (e.shiftKey && lastClickedIndexRef.current !== null) {
+      const start = Math.min(lastClickedIndexRef.current, index);
+      const end = Math.max(lastClickedIndexRef.current, index);
+      const rangeIds = filteredAndSorted.slice(start, end + 1).map((q) => q.id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...rangeIds])));
+    } else if (e.ctrlKey || e.metaKey) {
+      setSelectedIds((prev) =>
+        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      );
+      lastClickedIndexRef.current = index;
+    } else {
+      setSelectedIds((prev) => (prev.length === 1 && prev[0] === id ? [] : [id]));
+      lastClickedIndexRef.current = index;
+    }
+  }
+
+  function handleRowContextMenu(e: React.MouseEvent, quote: SalesQuoteItem) {
+    e.preventDefault();
+    e.stopPropagation();
+    const targetIds =
+      selectedIds.includes(quote.id) && selectedIds.length > 0 ? selectedIds : [quote.id];
+    if (!selectedIds.includes(quote.id)) {
+      setSelectedIds([quote.id]);
+    }
+    const pos = clampMenuPos(e.clientX, e.clientY, 255, 340);
+    setStatusPopover(null);
+    setRowMenu(null);
+    setContextMenu({
+      targetIds,
+      left: pos.left,
+      top: pos.top,
+      showStatusSub: false,
+      showSendSub: false
+    });
+  }
+
+  const contextQuotes = useMemo(() => {
+    if (!contextMenu) return [];
+    const set = new Set(contextMenu.targetIds);
+    return quotes.filter((q) => set.has(q.id));
+  }, [contextMenu, quotes]);
+
+  async function handleBulkStatusChange(ids: string[], nextStatus: QuoteStatusKey) {
+    if (ids.length === 0) return;
+    try {
+      for (const id of ids) {
+        await apiFetch(`/api/tenants/${tenantSlug}/sales/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus })
+        });
+      }
+      await onRefresh();
+      onNotify(
+        ids.length === 1
+          ? `Status alterado para "${QUOTE_STATUS_META[nextStatus].label}".`
+          : `Status de ${ids.length} vendas alterado para "${QUOTE_STATUS_META[nextStatus].label}".`
+      );
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao alterar status.');
+    }
+  }
+
+  async function handleBulkDelete(ids: string[]) {
+    if (ids.length === 0) return;
+    const targetQuotes = quotes.filter((q) => ids.includes(q.id));
+    if (ids.length === 1 && targetQuotes[0]) {
+      await handleDelete(targetQuotes[0]);
+      setSelectedIds((prev) => prev.filter((id) => id !== ids[0]));
+      return;
+    }
+    const ok = await confirm({
+      title: `Excluir ${ids.length} vendas selecionadas`,
+      subtitle: 'Esta remoção é permanente e não pode ser desfeita.',
+      message: `Tem certeza que deseja excluir os ${ids.length} orçamentos selecionados?`,
+      confirmLabel: 'Excluir',
+      variant: 'danger'
+    });
+    if (!ok) return;
+    try {
+      for (const id of ids) {
+        await apiFetch(`/api/tenants/${tenantSlug}/sales/${id}`, {
+          method: 'DELETE'
+        });
+      }
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      await onRefresh();
+      onNotify(`${ids.length} orçamentos excluídos.`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao excluir orçamentos.');
+    }
+  }
+
+  async function handleBulkExportPdf(ids: string[]) {
+    if (ids.length === 0) return;
+    if (ids.length === 1) {
+      const q = quotes.find((item) => item.id === ids[0]);
+      if (q) await handleDownloadPdf(q);
+      return;
+    }
+    setExportingPdf(true);
+    try {
+      const monthLabel =
+        monthFilter === 'all' ? 'Todos os meses' : formatMonthDisplay(monthFilter);
+      const statusLabel =
+        statusTab === 'ALL' ? 'Todos' : QUOTE_STATUS_META[statusTab].label;
+      const savedName = await apiDownloadBlob(
+        `/api/tenants/${tenantSlug}/sales/export-pdf`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ids,
+            monthLabel,
+            statusLabel
+          })
+        },
+        'Vendas_Selecionadas.pdf'
+      );
+      onNotify(`Relatório exportado: ${savedName}`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao exportar vendas selecionadas.');
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   function renderServiceSummary(quote: SalesQuoteItem) {
     const list = Array.isArray(quote.selectedServices) ? quote.selectedServices : [];
     if (list.length === 0) return <span className="text-[var(--nx-subtle)]">—</span>;
@@ -675,12 +837,21 @@ export const SalesTab: React.FC<SalesTabProps> = ({
             Nenhum orçamento encontrado para este filtro. Toque em "+ Nova" para criar.
           </div>
         ) : (
-          filteredAndSorted.map((quote) => {
+          filteredAndSorted.map((quote, idx) => {
             const stMeta = QUOTE_STATUS_META[quote.status] || QUOTE_STATUS_META.IN_PROGRESS;
+            const isSelected = selectedIds.includes(quote.id);
             return (
               <div
                 key={`mob-sale-${quote.id}`}
-                className="nx-card-interactive p-4 !rounded-2xl space-y-2.5"
+                data-selectable-row="true"
+                onMouseDown={(e) => {
+                  if (e.shiftKey) e.preventDefault();
+                }}
+                onClick={(e) => handleRowSelectClick(e, idx, quote.id)}
+                onContextMenu={(e) => handleRowContextMenu(e, quote)}
+                className={`nx-card-interactive p-4 !rounded-2xl space-y-2.5 cursor-pointer transition-colors ${
+                  isSelected ? 'ring-2 ring-[var(--nx-primary)] bg-[var(--nx-primary-soft)]' : ''
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -716,6 +887,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
                       const rect = e.currentTarget.getBoundingClientRect();
                       const pos = clampMenuPos(rect.right - 185, rect.bottom + 6, 185, 145);
                       setRowMenu(null);
+                      setContextMenu(null);
                       setStatusPopover({
                         quoteId: quote.id,
                         current: quote.status,
@@ -761,6 +933,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
                       const rect = e.currentTarget.getBoundingClientRect();
                       const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 235);
                       setStatusPopover(null);
+                      setContextMenu(null);
                       setRowMenu({ quote, left: pos.left, top: pos.top, showSendSub: false });
                     }}
                     className="h-9 w-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center"
@@ -889,13 +1062,24 @@ export const SalesTab: React.FC<SalesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredAndSorted.map((quote) => {
+                filteredAndSorted.map((quote, idx) => {
                   const stMeta = QUOTE_STATUS_META[quote.status] || QUOTE_STATUS_META.IN_PROGRESS;
+                  const isSelected = selectedIds.includes(quote.id);
                   return (
                     <tr
                       key={quote.id}
                       data-testid={`sales-row-${quote.id}`}
-                      className="hover:bg-[var(--nx-bg)] transition-colors"
+                      data-selectable-row="true"
+                      onMouseDown={(e) => {
+                        if (e.shiftKey) e.preventDefault();
+                      }}
+                      onClick={(e) => handleRowSelectClick(e, idx, quote.id)}
+                      onContextMenu={(e) => handleRowContextMenu(e, quote)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--nx-primary-soft)]'
+                          : 'hover:bg-[var(--nx-bg)]'
+                      }`}
                     >
                       {/* 1. Código */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
@@ -921,6 +1105,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
                             const rect = e.currentTarget.getBoundingClientRect();
                             const pos = clampMenuPos(rect.left, rect.bottom + 6, 185, 145);
                             setRowMenu(null);
+                            setContextMenu(null);
                             setStatusPopover({
                               quoteId: quote.id,
                               current: quote.status,
@@ -1001,6 +1186,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({
                               const rect = e.currentTarget.getBoundingClientRect();
                               const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 235);
                               setStatusPopover(null);
+                              setContextMenu(null);
                               setRowMenu({
                                 quote,
                                 left: pos.left,
@@ -1204,6 +1390,239 @@ export const SalesTab: React.FC<SalesTabProps> = ({
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>Excluir</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* PORTAL: MENU DE CONTEXTO UNIFICADO (BOTÃO DIREITO COM SELEÇÃO MÚLTIPLA) */}
+      {contextMenu &&
+        createPortal(
+          <div
+            data-testid="sales-context-menu"
+            data-selection-keep="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: contextMenu.left, top: contextMenu.top }}
+            className="fixed z-[9994] w-64 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl p-1.5 space-y-0.5"
+          >
+            <div className="px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+              {contextMenu.targetIds.length === 1
+                ? '1 venda selecionada'
+                : `${contextMenu.targetIds.length} vendas selecionadas`}
+            </div>
+
+            {contextMenu.targetIds.length === 1 && contextQuotes[0] && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = contextQuotes[0];
+                    setContextMenu(null);
+                    openEditModal(q);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = contextQuotes[0];
+                    setContextMenu(null);
+                    handleDuplicate(q);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                  <span>Duplicar</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const ids = contextMenu.targetIds;
+                setContextMenu(null);
+                handleBulkExportPdf(ids);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+            >
+              {contextMenu.targetIds.length === 1 ? (
+                <>
+                  <Download className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                  <span>Baixar PDF</span>
+                </>
+              ) : (
+                <>
+                  <FileDown className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
+                  <span>Exportar selecionadas (.pdf)</span>
+                </>
+              )}
+            </button>
+
+            {contextMenu.targetIds.length === 1 && contextQuotes[0] && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setContextMenu((prev) =>
+                      prev ? { ...prev, showSendSub: !prev.showSendSub } : null
+                    )
+                  }
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                    <span>Enviar</span>
+                  </span>
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 opacity-60 transition-transform ${
+                      contextMenu.showSendSub ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+                {contextMenu.showSendSub && (() => {
+                  const target = contextQuotes[0];
+                  const hasPhone = Boolean(
+                    String(target.customerPhone || '').replace(/\D/g, '').length >= 10
+                  );
+                  const hasEmail = Boolean(
+                    target.customerEmail &&
+                      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target.customerEmail)
+                  );
+                  return (
+                    <div className="ml-3 pl-2 border-l border-[var(--nx-border)] space-y-1 py-1">
+                      <button
+                        type="button"
+                        disabled={!hasPhone}
+                        onClick={() => {
+                          if (!hasPhone) return;
+                          setContextMenu(null);
+                          handleSendWhatsApp(target);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                          hasPhone
+                            ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                            : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <WhatsAppLogoIcon
+                            className={`w-4 h-4 shrink-0 ${
+                              hasPhone ? 'text-[#25D366]' : 'text-[var(--nx-muted)]'
+                            }`}
+                          />
+                          <span>WhatsApp</span>
+                        </span>
+                        {!hasPhone && <span className="text-[10px]">Sem fone</span>}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!hasEmail}
+                        onClick={() => {
+                          if (!hasEmail) return;
+                          setContextMenu(null);
+                          handleSendEmail(target);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                          hasEmail
+                            ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                            : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Mail
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              hasEmail ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                            }`}
+                          />
+                          <span>E-mail</span>
+                        </span>
+                        {!hasEmail && <span className="text-[10px]">Sem e-mail</span>}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  setContextMenu((prev) =>
+                    prev ? { ...prev, showStatusSub: !prev.showStatusSub } : null
+                  )
+                }
+                className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Alterar status</span>
+                </span>
+                <ChevronRight
+                  className={`w-3.5 h-3.5 opacity-60 transition-transform ${
+                    contextMenu.showStatusSub ? 'rotate-90' : ''
+                  }`}
+                />
+              </button>
+              {contextMenu.showStatusSub && (
+                <div className="ml-3 pl-2 border-l border-[var(--nx-border)] space-y-1 py-1">
+                  {(['IN_PROGRESS', 'FINALIZED', 'DRAFT'] as QuoteStatusKey[]).map((key) => {
+                    const opt = QUOTE_STATUS_META[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          const ids = contextMenu.targetIds;
+                          setContextMenu(null);
+                          handleBulkStatusChange(ids, key);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${opt.dotClass}`} />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {contextMenu.targetIds.length === 1 && contextQuotes[0] && (
+              <button
+                type="button"
+                onClick={() => {
+                  const q = contextQuotes[0];
+                  setContextMenu(null);
+                  handleGenerateBilling(q);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+              >
+                <CircleDollarSign className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Gerar cobrança</span>
+              </button>
+            )}
+
+            <div className="border-t border-[var(--nx-border)] my-1" />
+
+            <button
+              type="button"
+              onClick={() => {
+                const ids = contextMenu.targetIds;
+                setContextMenu(null);
+                handleBulkDelete(ids);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--nx-error)] hover:bg-rose-500/10"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>
+                Excluir {contextMenu.targetIds.length > 1 ? `(${contextMenu.targetIds.length})` : ''}
+              </span>
             </button>
           </div>,
           document.body

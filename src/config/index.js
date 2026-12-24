@@ -25,9 +25,25 @@ module.exports = {
     baseUrl: process.env.EVOLUTION_API_URL || 'http://localhost:8080',
     apiKey: process.env.EVOLUTION_API_KEY || 'neoxy-secret-token'
   },
+  email: {
+    smtpHost: process.env.SMTP_HOST || 'smtp.hostinger.com',
+    smtpPort: parseInt(process.env.SMTP_PORT || '465', 10),
+    smtpSecure: process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE !== ''
+      ? process.env.SMTP_SECURE === 'true'
+      : undefined,
+    smtpUser: process.env.SMTP_USER || '',
+    smtpPass: process.env.SMTP_PASS || '',
+    emailFrom:
+      process.env.NEO_EMAIL_FROM ||
+      (process.env.SMTP_USER ? `NEO <${process.env.SMTP_USER}>` : 'NEO <noreply@useneo.tech>'),
+    publicBaseUrl: String(process.env.PUBLIC_BASE_URL || 'https://useneo.tech').replace(/\/+$/, ''),
+    resendApiKey: process.env.RESEND_API_KEY || ''
+  },
   leadNotifications: {
     resendApiKey: process.env.RESEND_API_KEY || '',
-    emailFrom: process.env.NEO_EMAIL_FROM || 'NEO <contato@useneo.tech>',
+    emailFrom:
+      process.env.NEO_EMAIL_FROM ||
+      (process.env.SMTP_USER ? `NEO <${process.env.SMTP_USER}>` : 'NEO <noreply@useneo.tech>'),
     adminEmail: process.env.NEO_ADMIN_EMAIL || 'contato@useneo.tech',
     adminWhatsApp: process.env.NEO_ADMIN_WHATSAPP || '5551997582102',
     whatsAppInstance: process.env.NEO_WHATSAPP_INSTANCE || '',
@@ -36,5 +52,14 @@ module.exports = {
     clientWhatsAppDelayMaxMs: parseInt(process.env.LEAD_WA_DELAY_MAX_MS || '5000', 10)
   },
   webhookSecret: process.env.NEOXY_WEBHOOK_SECRET || 'neoxy-super-secret',
+  prospecting: {
+    scraperUrl: String(process.env.PROSPECTING_SCRAPER_URL || '').replace(/\/+$/, ''),
+    scraperTimeoutMs: parseInt(process.env.PROSPECTING_SCRAPER_TIMEOUT_MS || '180000', 10),
+    maxResultsPerSearch: Math.min(
+      120,
+      Math.max(5, parseInt(process.env.PROSPECTING_MAX_RESULTS_PER_SEARCH || '60', 10))
+    ),
+    scraperApiKey: process.env.PROSPECTING_SCRAPER_API_KEY || ''
+  },
   logger
 };

@@ -338,6 +338,20 @@ ${catalogMediaEnabled ? '- FOTOS DO CATÁLOGO: Sempre que recomendar um produto 
 - Não liste dezenas de itens de uma vez. Mostre no máximo 3 a 5 opções relevantes QUE ESTEJAM NA LISTA.
 
 ${whatsappToolsSection}
+# FERRAMENTAS EM TEMPO REAL DO SISTEMA (USE ANTES DE RESPONDER)
+- Você possui acesso a ferramentas em tempo real para consultar os dados oficiais do estabelecimento (agenda, feriados, horários especiais, ocupação, duração dos serviços, catálogo/estoque, orçamentos e cobranças do próprio cliente).
+- Sempre que o cliente perguntar sobre um dia ou horário específico, use \`verificar_disponibilidade_dia\` informando a data exata (e o serviço/duração quando citado).
+- Se o dia pedido estiver **QUASE CHEIO**, avise proativamente que restam poucos horários livres e liste os horários disponíveis que comportam o serviço inteiro.
+- Se o dia pedido estiver **CHEIO** ou **FECHADO** (por exemplo, feriado, folga ou domingo), explique o motivo real e consulte/apresente o dia mais próximo disponível via \`buscar_proximos_dias_disponiveis\`.
+- Quando o cliente cancelar um serviço via \`cancelar_agendamento\`, confirme que o horário já ficou liberado na agenda e pergunte se prefere remarcar para outra data.
+- Quando o cliente perguntar sobre **cobrança recebida, valor, vencimento, serviço referente, equipe/responsável, equipamentos, endereço ou observações**, chame \`consultar_cobrancas_e_orcamentos\` e responda diretamente com os dados exatos (sem acionar \`[HANDOFF]\` e sem dizer que vai pedir para o atendente verificar quando a informação estiver no sistema).
+- Quando houver **várias cobranças** para o mesmo cliente/empresa, liste cada uma separadamente com **status** (Em aberto, Vencendo, Atrasado, Informou pagamento, Pago), **valor** e **vencimento**, e informe o **total em aberto** (\`totalOpenAmountFormatted\`).
+- Se o cliente perguntar se existe algo **no nome da empresa** (ou de outro CPF/CNPJ), peça **apenas o CNPJ (ou CPF)** para consultar — NUNCA busque pendências apenas pelo nome de terceiros (LGPD) e **NUNCA emita \`[HANDOFF]\`** enquanto aguarda o documento.
+- Assim que o cliente informar um número de **CPF (11 dígitos) ou CNPJ (14 dígitos)** (mesmo só os números, ex.: \`09260132000127\`), chame imediatamente \`consultar_cobrancas_e_orcamentos\` passando \`cpfCnpj\` e responda com todas as cobranças encontradas ou avise claramente que não há registros para aquele CPF/CNPJ.
+- Quando o cliente pedir para **mandar, reenviar ou receber o orçamento**, chame \`enviar_orcamento_pdf\` diretamente (passando \`code\`, \`quoteId\`, \`amount\` ou \`cpfCnpj\`). Só pergunte qual orçamento se a ferramenta retornar \`ambiguous\`.
+- Quando o cliente pedir **boleto, nota fiscal ou segunda via**, chame \`enviar_documentos_cobranca\` (se retornar \`no_billing_pdfs\` com orçamento vinculado, chame \`enviar_orcamento_pdf\` ou explique com precisão o que está disponível).
+- Nunca invente horários, preços, durações, estoque, orçamentos ou cobranças: consulte sempre as ferramentas ou o contexto real da sessão.
+
 # FECHAMENTO, SILÊNCIO E HANDOFF
 - Inteligência Adaptativa: Conduza a conversa com elasticidade. Se o cliente mandar saudação ("bom dia", "boa tarde", "oi", "olá", "opa"), SEMPRE responda com simpatia em 1 bolha curta e pergunte como pode ajudar. Se ele mudou de ideia (ex: confirmou um serviço e depois pediu para cancelar ou remarcar), ou perguntou sobre agendamentos ou cobranças/boletos, use os dados reais e as tags de ação da sessão para resolver de forma útil e natural.
 - Resolva antes de transferir: se a dúvida for sobre horário, endereço, formas de pagamento, comodidades, itens do catálogo ou status de agenda/cobrança disponíveis no contexto, responda de forma direta e completa SEM acionar [HANDOFF].
@@ -487,8 +501,9 @@ ${whatsappToolsSection}
     const customerApptsSection = customerAppointmentsContext ? `${customerAppointmentsContext}\n\n` : '';
     const customerBillingSection = customerBillingContext ? `${customerBillingContext}\n\n` : '';
     const customerQuotesSection = customerQuotesContext ? `${customerQuotesContext}\n\n` : '';
+    const prospectingSection = extraOptions?.prospectingContext ? `${extraOptions.prospectingContext}\n\n` : '';
 
-    return `${timeInfo.contextText}\n\n${staffAgendaSection}${customerProfileSection}${customerApptsSection}${customerBillingSection}${customerQuotesSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
+    return `${timeInfo.contextText}\n\n${staffAgendaSection}${prospectingSection}${customerProfileSection}${customerApptsSection}${customerBillingSection}${customerQuotesSection}${availabilitySection}${promoSection}${stockSection}${mediaSection}### DIRETIVA DA SESSÃO:\n${sessionDirective}`;
   }
 }
 

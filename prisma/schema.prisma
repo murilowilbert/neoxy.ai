@@ -68,6 +68,9 @@ model Tenant {
   mediaAssets      MediaAsset[]
   equipments       Equipment[]
   salesQuotes      SalesQuote[]
+  prospectSearches ProspectSearch[]
+  prospectLeads    ProspectLead[]
+  prospectOptOuts  ProspectOptOut[]
 }
 
 model TenantWhatsAppSession {
@@ -95,9 +98,12 @@ model ChatSession {
   stateData       String?  // JSON serializado (contexto de triagem, categoria afunilada)
   lastInteraction DateTime @default(now())
   pausedUntil     DateTime? // Se estiver em handoff / pausa humana
+  prospectLeadId  String?   // Vínculo opcional com lead de prospecção regional
+  hideFromInbox   Boolean  @default(false) // Quando true, conversa fica somente em Vendas -> Prospecção
 
   @@unique([tenantId, customerPhone])
   @@index([tenantId, customerPhone])
+  @@index([tenantId, hideFromInbox, lastInteraction])
 }
 
 model ChatMessage {
@@ -570,4 +576,96 @@ model SalesQuote {
   @@index([tenantId, status])
   @@index([tenantId, quoteDate])
   @@index([tenantId, clientId])
+}
+
+model ProspectSearch {
+  id            String         @id @default(uuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title         String
+  niche         String
+  city          String
+  state         String?
+  neighborhood  String?
+  latitude      Float?
+  longitude     Float?
+  radiusKm      Float          @default(5)
+  maxResults    Int            @default(30)
+  status        String         @default("PENDING") // "PENDING" | "RUNNING" | "ENRICHING" | "COMPLETED" | "FAILED"
+  scraperJobId  String?
+  errorMessage  String?
+  totalFound    Int            @default(0)
+  importedCount Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  leads         ProspectLead[]
+
+  @@index([tenantId, createdAt])
+}
+
+model ProspectLead {
+  id                     String          @id @default(uuid())
+  tenantId               String
+  tenant                 Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  searchId               String?
+  search                 ProspectSearch? @relation(fields: [searchId], references: [id], onDelete: SetNull)
+  placeId                String?
+  dedupKey               String
+  name                   String
+  category               String?
+  address                String?
+  neighborhood           String?
+  city                   String?
+  state                  String?
+  latitude               Float?
+  longitude              Float?
+  distanceKm             Float?
+  googleMapsUrl          String?
+  photoUrl               String?
+  rating                 Float?
+  reviewCount            Int             @default(0)
+  openingHoursJson       String?
+  phone                  String?
+  whatsappPhone          String?
+  hasWhatsApp            Boolean?
+  email                  String?
+  website                String?
+  instagramUrl           String?
+  facebookUrl            String?
+  socialLinksJson        String?
+  enrichedAt             DateTime?
+  status                 String          @default("NEW") // "NEW" | "APPROVED" | "QUEUED" | "CONTACTED" | "INTERESTED" | "HOT" | "REJECTED" | "OPT_OUT" | "DISCARDED" | "CONVERTED"
+  outreachChannel        String?         // "WHATSAPP" | "EMAIL" | "BOTH"
+  firstMessageDraft      String?
+  lastMessageSentAt      DateTime?
+  lastReplyAt            DateTime?
+  aiSummary              String?
+  aiClassificationReason String?
+  promotedToInboxAt      DateTime?
+  convertedClientId      String?
+  convertedQuoteId       String?
+  convertedAppointmentId String?
+  notes                  String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@unique([tenantId, dedupKey])
+  @@index([tenantId, status])
+  @@index([tenantId, searchId])
+  @@index([tenantId, whatsappPhone])
+}
+
+model ProspectOptOut {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  phone     String?
+  email     String?
+  placeId   String?
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, phone])
+  @@index([tenantId, email])
 }

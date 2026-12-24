@@ -55,7 +55,8 @@ import {
   SlidersHorizontal,
   Globe,
   Store,
-  Wrench
+  Wrench,
+  Radar
 } from 'lucide-react';
 import { apiFetch, apiDownloadBlob, getToken, setToken } from '../lib/api';
 import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
@@ -87,6 +88,7 @@ import { AgendaViewTab, AgendaFeaturesConfig } from '../components/dashboard/Age
 import { ClientsTab, ClientItem, ClientOpenRequest } from '../components/dashboard/ClientsTab';
 import { BillingTab } from '../components/dashboard/BillingTab';
 import { SalesTab } from '../components/dashboard/SalesTab';
+import { ProspectingTab } from '../components/dashboard/prospecting/ProspectingTab';
 import { SalesFormConfigModal } from '../components/dashboard/sales/SalesFormConfigModal';
 import {
   DEFAULT_SALES_QUOTE_CONFIG,
@@ -189,6 +191,7 @@ const EMPTY_EXPANDED_MENUS = {
   whatsapp: false,
   catalog: false,
   services: false,
+  sales: false,
   people: false,
   web: false,
   profile: false
@@ -209,10 +212,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [collapsedFlyout, setCollapsedFlyout] = useState<{
-    group: 'whatsapp' | 'catalog' | 'services' | 'people' | 'web' | 'profile';
+    group: 'whatsapp' | 'catalog' | 'services' | 'sales' | 'people' | 'web' | 'profile';
     top: number;
     left: number;
   } | null>(null);
+  const [prospectingTick, setProspectingTick] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [stockActionsSheetOpen, setStockActionsSheetOpen] = useState(false);
@@ -236,8 +240,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     autoConfirmation: true,
     clientSelfBooking: false,
     whatsappCommand: true,
-    confirmationLeadHours: 24
+    confirmationLeadHours: 24,
+    almostFullThresholdPct: 80
   });
+  const [apptAvailability, setApptAvailability] = useState<any | null>(null);
+  const [apptAvailabilityLoading, setApptAvailabilityLoading] = useState(false);
   const [contactPickerQuery, setContactPickerQuery] = useState('');
   const [savingAgendaAdminSlug, setSavingAgendaAdminSlug] = useState<string | null>(null);
   const [savingWaCapsAdminSlug, setSavingWaCapsAdminSlug] = useState<string | null>(null);
@@ -750,6 +757,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       return enabledModules.includes('stock') ? 'catalog' : 'services';
     }
     if (['professionals', 'clients'].includes(tab)) return 'people';
+    if (['sales', 'prospecting'].includes(tab)) return 'sales';
     if (tab === 'web_links') return 'web';
     if (['whatsapp_sync', 'ai_settings', 'settings', 'profile_hours'].includes(tab)) {
       return 'profile';
@@ -793,7 +801,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   function openCollapsedFlyout(
     e: React.MouseEvent<HTMLButtonElement>,
-    group: 'whatsapp' | 'catalog' | 'services' | 'people' | 'web' | 'profile'
+    group: 'whatsapp' | 'catalog' | 'services' | 'sales' | 'people' | 'web' | 'profile'
   ) {
     const rect = e.currentTarget.getBoundingClientRect();
     const estimatedH = group === 'catalog' || group === 'services' || group === 'profile' ? 235 : 155;
@@ -912,6 +920,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             refreshWhatsAppStatusSilent(slug);
           } else if (evtType === 'notifications_updated') {
             window.dispatchEvent(new CustomEvent('neo:notifications-updated'));
+          } else if (evtType === 'prospecting_updated') {
+            setProspectingTick((n) => n + 1);
           } else if (evtType === 'data_updated') {
             loadTenantData(slug);
           }
@@ -958,6 +968,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
     return () => clearInterval(timer);
   }, [selectedTenant?.slug, realtimeConnected, activeTab]);
+
+  // Atualiza Agenda imediatamente ao voltar para a aba/janela do navegador
+  useEffect(() => {
+    const slug = selectedTenant?.slug;
+    if (!slug || activeTab !== 'appointments') return;
+    const onFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      refreshAppointmentsSilent(slug);
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [selectedTenant?.slug, activeTab]);
 
   async function handleToggleWhatsAppBehaviorPref(key: keyof WhatsAppSyncPreferences) {
     if (!selectedTenant?.slug || !whatsappSyncStatus) return;
@@ -1212,9 +1238,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }) {
     setEditingAppt(null);
     let baseDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    if (options?.presetDateIso && /^\d{4}-\d{2}-\d{2}$/.test(options.presetDateIso)) {
-      const [y, m, d] = options.presetDateIso.split('-').map(Number);
-      baseDate = new Date(y, m - 1, d, 10, 0, 0, 0);
+    if (options?.presetDateIso) {
+      const dtMatch = String(options.presetDateIso).match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/);
+      if (dtMatch) {
+        const [, y, m, d, hh, mm] = dtMatch;
+        baseDate = new Date(
+          Number(y),
+          Number(m) - 1,
+          Number(d),
+          hh !== undefined ? Number(hh) : 10,
+          mm !== undefined ? Number(mm) : 0,
+          0,
+          0
+        );
+      } else {
+        baseDate.setHours(10, 0, 0, 0);
+      }
     } else {
       baseDate.setHours(10, 0, 0, 0);
     }
@@ -1302,6 +1341,52 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setApptSidePanel('none');
     setApptModalOpen(true);
   }
+
+  // Consulta disponibilidade real ao vivo dentro do modal Novo/Editar Compromisso
+  useEffect(() => {
+    if (!apptModalOpen || !selectedTenant?.slug) {
+      setApptAvailability(null);
+      return;
+    }
+    const [datePart] = String(apptForm.scheduledAt || '').split('T');
+    if (!datePart || !/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+      setApptAvailability(null);
+      return;
+    }
+    let active = true;
+    const dur = Math.max(15, Number(apptForm.agreedDuration) || 60);
+    const params = new URLSearchParams({
+      date: datePart,
+      durationMinutes: String(dur)
+    });
+    if (apptForm.professionalId) params.set('professionalId', apptForm.professionalId);
+    if (editingAppt?.id) params.set('excludeId', editingAppt.id);
+
+    setApptAvailabilityLoading(true);
+    apiFetch(`/api/tenants/${selectedTenant.slug}/agenda/availability?${params.toString()}`)
+      .then((res) => {
+        if (!active) return;
+        setApptAvailability(res);
+      })
+      .catch(() => {
+        if (!active) return;
+        setApptAvailability(null);
+      })
+      .finally(() => {
+        if (!active) return;
+        setApptAvailabilityLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    apptModalOpen,
+    selectedTenant?.slug,
+    apptForm.scheduledAt,
+    apptForm.agreedDuration,
+    apptForm.professionalId,
+    editingAppt?.id
+  ]);
 
   function handleSelectServiceInAppt(serviceId: string) {
     const srv = services.find((s) => s.id === serviceId);
@@ -1722,16 +1807,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   async function handleToggleHandoff(customerPhone: string, pauseForHuman: boolean) {
     try {
-      await apiFetch(`/api/tenants/${selectedTenant.slug}/inbox/handoff`, {
+      const res = await apiFetch(`/api/tenants/${selectedTenant.slug}/inbox/handoff`, {
         method: 'POST',
         body: JSON.stringify({ customerPhone, pauseForHuman })
       });
+      const fallbackEndOfDay = new Date();
+      fallbackEndOfDay.setHours(23, 59, 59, 999);
+      const nextPausedUntil = pauseForHuman
+        ? res?.session?.pausedUntil || fallbackEndOfDay.toISOString()
+        : null;
+      const targetDigits = String(customerPhone || '').replace(/\D/g, '');
+      setInboxSessions((prev) =>
+        prev.map((s: any) => {
+          const sDigits = String(s?.customerPhone || '').replace(/\D/g, '');
+          const samePhone =
+            s?.customerPhone === customerPhone ||
+            (targetDigits.length >= 8 &&
+              sDigits.length >= 8 &&
+              sDigits.slice(-8) === targetDigits.slice(-8));
+          if (!samePhone) return s;
+          return {
+            ...s,
+            state: pauseForHuman ? 'HUMAN_HANDOFF' : 'IDLE',
+            pausedUntil: nextPausedUntil,
+            ...(pauseForHuman ? {} : { sentiment: 'NEUTRAL' })
+          };
+        })
+      );
       showToast(
         pauseForHuman
           ? `Conversa com ${customerPhone} pausada hoje para atendimento humano (a IA retorna amanhã).`
           : `Atendimento automático reativado para ${customerPhone}.`
       );
-      refreshInboxSilent(selectedTenant.slug, customerPhone);
+      await refreshInboxSilent(selectedTenant.slug, customerPhone);
     } catch (err: any) {
       showToast(err.message);
     }
@@ -3356,15 +3464,101 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
 
-            {/* Módulos Operacionais (Vendas acima de Agenda e Cobranças) */}
+            {/* Grupo Expansível: Vendas (Vendas & Prospecção) */}
+            {(enabledModules.includes('sales') || enabledModules.includes('prospecting')) && (
+              <div>
+                <button
+                  type="button"
+                  data-sidebar-flyout-trigger
+                  onClick={(e) => {
+                    if (sidebarCollapsed) {
+                      openCollapsedFlyout(e, 'sales');
+                    } else {
+                      toggleSidebarGroup('sales');
+                    }
+                  }}
+                  data-tooltip={
+                    sidebarCollapsed && collapsedFlyout?.group !== 'sales' ? 'Vendas' : undefined
+                  }
+                  data-tooltip-placement="right"
+                  aria-label="Vendas"
+                  aria-expanded={
+                    sidebarCollapsed ? collapsedFlyout?.group === 'sales' : expandedMenus.sales
+                  }
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
+                  } rounded-lg text-xs font-medium transition-colors ${
+                    ['sales', 'prospecting'].includes(activeTab)
+                      ? sidebarCollapsed
+                        ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                        : 'bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] font-semibold'
+                      : sidebarCollapsed && collapsedFlyout?.group === 'sales'
+                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
+                      : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span className="relative inline-flex shrink-0">
+                      <Store className="w-4 h-4 shrink-0" />
+                    </span>
+                    {!sidebarCollapsed && <span>Vendas</span>}
+                  </span>
+                  {!sidebarCollapsed && (
+                    <span className="w-5 inline-flex items-center justify-center shrink-0">
+                      <ChevronRight
+                        className="w-3.5 h-3.5 opacity-70 nx-sidebar-chevron"
+                        data-open={expandedMenus.sales ? 'true' : 'false'}
+                      />
+                    </span>
+                  )}
+                </button>
+
+                {!sidebarCollapsed && (
+                  <div
+                    className="nx-submenu-collapse"
+                    data-open={expandedMenus.sales ? 'true' : 'false'}
+                    aria-hidden={!expandedMenus.sales}
+                  >
+                    <div className="nx-submenu-collapse-inner">
+                      <div className="nx-submenu-rail">
+                        {enabledModules.includes('sales') && (
+                          <button
+                            type="button"
+                            onClick={() => selectTab('sales')}
+                            data-testid="sidebar-sales-quotes"
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                              activeTab === 'sales'
+                                ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                                : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <span>Vendas</span>
+                            <span className="text-[10px] tabular-data opacity-80">{salesQuotes.length}</span>
+                          </button>
+                        )}
+                        {enabledModules.includes('prospecting') && (
+                          <button
+                            type="button"
+                            onClick={() => selectTab('prospecting')}
+                            data-testid="sidebar-sales-prospecting"
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11.5px] font-medium transition-colors ${
+                              activeTab === 'prospecting'
+                                ? 'bg-[var(--nx-primary)] text-[var(--nx-primary-fg)]'
+                                : 'text-[var(--nx-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <span>Prospecção</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Módulos Operacionais (Agenda e Cobranças) */}
             {[
-              {
-                key: 'sales',
-                label: 'Vendas',
-                icon: Store,
-                count: salesQuotes.length,
-                show: enabledModules.includes('sales')
-              },
               {
                 key: 'appointments',
                 label: 'Agenda',
@@ -3802,6 +3996,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               whatsapp: 'WhatsApp',
               catalog: 'Catálogo',
               services: 'Serviços',
+              sales: 'Vendas',
               people: 'Pessoas',
               web: 'Web',
               profile: 'Configurações'
@@ -3885,6 +4080,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       label: 'Oportunidades',
                       active: activeTab === 'services_opportunities'
                     }
+                  ]
+                : group === 'sales'
+                ? [
+                    ...(enabledModules.includes('sales')
+                      ? [
+                          {
+                            key: 'sales',
+                            label: 'Vendas',
+                            count: salesQuotes.length,
+                            active: activeTab === 'sales'
+                          }
+                        ]
+                      : []),
+                    ...(enabledModules.includes('prospecting')
+                      ? [
+                          {
+                            key: 'prospecting',
+                            label: 'Prospecção',
+                            active: activeTab === 'prospecting'
+                          }
+                        ]
+                      : [])
                   ]
                 : group === 'people'
                 ? [
@@ -4354,6 +4571,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onOpenClient={(req) => {
               setClientOpenRequest({ ...req, nonce: Date.now() });
               selectTab('clients');
+            }}
+          />
+        )}
+
+        {/* ABA 1C: PROSPECÇÃO REGIONAL & CAPTAÇÃO COM IA */}
+        {activeTab === 'prospecting' && selectedTenant && (
+          <ProspectingTab
+            tenantSlug={selectedTenant.slug}
+            tenantName={selectedTenant.name || ''}
+            realtimeTick={prospectingTick}
+            onNotify={(msg) => showToast(msg)}
+            onOpenInbox={(phone) => {
+              setHighlightedPhone(phone);
+              selectTab('inbox');
+            }}
+            onLeadConverted={(client, action) => {
+              void loadTenantData(selectedTenant.slug);
+              if (action === 'client') {
+                setClientOpenRequest({
+                  clientId: client?.id || null,
+                  customerName: client?.tradeName || null,
+                  customerPhone: client?.phone || null,
+                  initialTab: 'data',
+                  nonce: Date.now()
+                });
+                selectTab('clients');
+              } else if (action === 'quote') {
+                selectTab('sales');
+              } else if (action === 'appointment') {
+                selectTab('appointments');
+              }
             }}
           />
         )}
@@ -5895,6 +6143,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       title: 'Vendas & Orçamentos Modulares',
                       desc: 'Libera Vendas com orçamento configurável, assinatura na tela, QR Code PIX, PDF e envio WhatsApp/E-mail.',
                       icon: Store
+                    },
+                    {
+                      key: 'prospecting',
+                      title: 'Prospecção Regional & Captação com IA',
+                      desc: 'Libera busca regional no mapa (Google Maps), enriquecimento de redes sociais, fila anti-ban e triagem automática por IA com caixa limpa.',
+                      icon: Radar
                     },
                     {
                       key: 'appointments',
@@ -7454,7 +7708,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   />
                 </div>
 
-                {/* Linha 2: Local / Endereço + Equipe Responsável (altura exata 46px e alinhamento idêntico) */}
+                {/* Linha 2: Serviço (puxa duração padrão editável) + Local / Endereço + Equipe Responsável */}
+                {services.length > 0 && (
+                  <div>
+                    <CustomSelect
+                      label="Serviço (puxa duração padrão — editável abaixo)"
+                      className="!mb-0"
+                      value={apptForm.serviceId}
+                      onChange={(val) => handleSelectServiceInAppt(val)}
+                      options={[
+                        { value: '', label: 'Personalizado / livre' },
+                        ...services.map((s) => ({
+                          value: s.id,
+                          label: `${s.name} (${s.durationMinutes || 60} min)`
+                        }))
+                      ]}
+                    />
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="nx-field !mb-0">
                     <input
@@ -7546,32 +7818,186 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   );
                 })()}
 
-                {/* Alerta ao vivo de conflito de horário na agenda */}
+                {/* Alerta ao vivo de disponibilidade, ocupação, feriado, duração e conflito */}
                 {(() => {
                   if (!apptForm.scheduledAt) return null;
+                  const [datePart, timePart] = String(apptForm.scheduledAt).split('T');
+                  const safeTime = (timePart || '').slice(0, 5);
+                  const dur = Math.max(15, Number(apptForm.agreedDuration) || 60);
+
+                  if (apptAvailabilityLoading && !apptAvailability) {
+                    return (
+                      <div className="px-3.5 py-2 rounded-xl bg-[var(--nx-surface-alt)] border border-[var(--nx-border)] text-[11px] text-[var(--nx-muted)]">
+                        Verificando disponibilidade real da agenda...
+                      </div>
+                    );
+                  }
+
+                  if (apptAvailability && !apptAvailability.isOpen) {
+                    return (
+                      <div className="space-y-2 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>
+                            Dia fechado:{' '}
+                            {apptAvailability.holidayName
+                              ? `Feriado — ${apptAvailability.holidayName}`
+                              : apptAvailability.reason || 'fora do expediente'}
+                          </span>
+                        </div>
+                        {Array.isArray(apptAvailability.nextAvailableDays) &&
+                          apptAvailability.nextAvailableDays.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="opacity-80">Próximos dias livres:</span>
+                              {apptAvailability.nextAvailableDays.slice(0, 3).map((d: any) => (
+                                <button
+                                  key={d.date}
+                                  type="button"
+                                  onClick={() =>
+                                    setApptForm((prev) => ({
+                                      ...prev,
+                                      scheduledAt: `${d.date}T${d.availableTimes?.[0] || '09:00'}`
+                                    }))
+                                  }
+                                  className="px-2 py-0.5 rounded-md border border-rose-500/35 bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] font-medium"
+                                >
+                                  {d.dateBr} ({d.availableTimes?.[0]})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    );
+                  }
+
                   const startMs = new Date(apptForm.scheduledAt).getTime();
-                  if (Number.isNaN(startMs)) return null;
-                  const durMs = Math.max(15, Number(apptForm.agreedDuration) || 60) * 60000;
-                  const endMs = startMs + durMs;
-                  const overlap = appointments.find((a) => {
-                    if (editingAppt && a.id === editingAppt.id) return false;
-                    if (a.status === 'CANCELLED' || a.confirmationStatus === 'DECLINED') return false;
-                    const aStart = new Date(a.scheduledAt).getTime();
-                    const aDur =
-                      Math.max(15, Number(a.agreedDuration || a.service?.durationMinutes || 60)) *
-                      60000;
-                    return startMs < aStart + aDur && endMs > aStart;
-                  });
-                  if (!overlap) return null;
-                  return (
-                    <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-300">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>
-                        Atenção: existe outro compromisso nesse horário (
-                        <strong>{overlap.customerName}</strong>).
-                      </span>
-                    </div>
-                  );
+                  const endMs = startMs + dur * 60000;
+                  const overlap = !Number.isNaN(startMs)
+                    ? appointments.find((a) => {
+                        if (editingAppt && a.id === editingAppt.id) return false;
+                        if (a.status === 'CANCELLED' || a.confirmationStatus === 'DECLINED') return false;
+                        if (apptForm.professionalId && a.professionalId && a.professionalId !== apptForm.professionalId) {
+                          return false;
+                        }
+                        const aStart = new Date(a.scheduledAt).getTime();
+                        const aDur =
+                          Math.max(15, Number(a.agreedDuration || a.service?.durationMinutes || 60)) *
+                          60000;
+                        return startMs < aStart + aDur && endMs > aStart;
+                      })
+                    : null;
+
+                  const freeTimes: string[] = Array.isArray(apptAvailability?.availableTimes)
+                    ? apptAvailability.availableTimes
+                    : [];
+
+                  const fitsWindow = (() => {
+                    if (!apptAvailability?.periods?.length || !/^\d{2}:\d{2}$/.test(safeTime)) return true;
+                    const [sh, sm] = safeTime.split(':').map(Number);
+                    const sMin = sh * 60 + sm;
+                    const eMin = sMin + dur;
+                    return apptAvailability.periods.some((p: any) => {
+                      const [ph, pm] = String(p.open).split(':').map(Number);
+                      const [ch, cm] = String(p.close).split(':').map(Number);
+                      return sMin >= ph * 60 + pm && eMin <= ch * 60 + cm;
+                    });
+                  })();
+
+                  if (!fitsWindow) {
+                    return (
+                      <div className="space-y-2 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>
+                            Este horário não comporta a duração inteira ({dur} min) dentro do expediente.
+                          </span>
+                        </div>
+                        {freeTimes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="opacity-80">Horários livres:</span>
+                            {freeTimes.slice(0, 6).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() =>
+                                  setApptForm((prev) => ({
+                                    ...prev,
+                                    scheduledAt: `${datePart}T${t}`
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-md border border-rose-500/35 bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] font-medium tabular-data"
+                              >
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (overlap) {
+                    return (
+                      <div className="space-y-2 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-300">
+                        <div className="flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>
+                            Atenção: existe outro compromisso nesse horário (
+                            <strong>{overlap.customerName}</strong>).
+                          </span>
+                        </div>
+                        {freeTimes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="opacity-80">Sugestões livres:</span>
+                            {freeTimes.slice(0, 6).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() =>
+                                  setApptForm((prev) => ({
+                                    ...prev,
+                                    scheduledAt: `${datePart}T${t}`
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-md border border-amber-500/35 bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] font-medium tabular-data"
+                              >
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (apptAvailability?.status === 'almost_full') {
+                    return (
+                      <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/12 border border-amber-500/35 text-[11.5px] text-amber-800 dark:text-amber-300">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>
+                          Este dia está <strong>quase cheio ({apptAvailability.occupancyPct}%)</strong> — restam{' '}
+                          {freeTimes.length} horário(s) que comportam {dur} min.
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  if (apptAvailability?.isOpen) {
+                    return (
+                      <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11.5px] text-emerald-700 dark:text-emerald-300">
+                        <span>
+                          Horário livre · Dia <strong>{apptAvailability.statusLabel}</strong> ({apptAvailability.occupancyPct}%)
+                        </span>
+                        {apptAvailability.isSpecialHours && (
+                          <span className="text-[10.5px] font-semibold">
+                            Horário especial
+                          </span>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return null;
                 })()}
 
                 {/* Observações + Pílulas DENTRO da caixa + Botão de seta para modelos */}

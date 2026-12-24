@@ -11,8 +11,10 @@
   "dependencies": {
     "@react-three/drei": "^9.114.3",
     "@react-three/fiber": "^8.17.10",
+    "@types/leaflet": "^1.9.23",
     "@types/three": "^0.169.0",
     "gsap": "^3.15.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.460.0",
     "motion": "^14.14.0",
     "neoxy.ai": "file:..",

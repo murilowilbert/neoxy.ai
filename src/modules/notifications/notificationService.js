@@ -15,6 +15,8 @@ const VALID_TABS = new Set([
   'services',
   'services_popular',
   'services_opportunities',
+  'sales',
+  'prospecting',
   'appointments',
   'professionals',
   'returns',
@@ -277,11 +279,41 @@ async function deleteNotification(notificationId) {
   return { deleted: true };
 }
 
+async function createTenantNotification({
+  tenantId,
+  title,
+  message,
+  category = 'ALERT',
+  linkTab = 'inbox',
+  createdByName = 'NEO'
+}) {
+  if (!tenantId || !title || !message) return null;
+  const safeCategory = VALID_CATEGORIES.has(String(category || '').toUpperCase())
+    ? String(category).toUpperCase()
+    : 'ALERT';
+  const safeLinkTab = linkTab && VALID_TABS.has(String(linkTab)) ? String(linkTab) : null;
+  const created = await prisma.systemNotification.create({
+    data: {
+      title: String(title).trim().slice(0, 140),
+      message: String(message).trim().slice(0, 600),
+      category: safeCategory,
+      targetTenantId: tenantId,
+      adminOnly: false,
+      linkTab: safeLinkTab,
+      createdByName: String(createdByName || 'NEO').slice(0, 60),
+      active: true
+    }
+  });
+  realtimeBus.emitTenantEvent(tenantId, 'notifications_updated', { notificationId: created.id });
+  return created;
+}
+
 module.exports = {
   ensureInitialNotifications,
   listForUser,
   markRead,
   markAllRead,
   createNotification,
+  createTenantNotification,
   deleteNotification
 };

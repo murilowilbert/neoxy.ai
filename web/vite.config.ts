@@ -11,5 +11,17 @@ export default defineConfig({
         changeOrigin: true
       }
     }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-motion': ['motion', 'gsap'],
+          'vendor-three': ['three', '@react-three/fiber', '@react-three/drei'],
+          'vendor-recharts': ['recharts']
+        }
+      }
+    }
   }
 });

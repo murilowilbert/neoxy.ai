@@ -402,6 +402,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
     left: number;
     top: number;
     showStatusSub: boolean;
+    showSendSub?: boolean;
   } | null>(null);
   const [billingDownloadPopover, setBillingDownloadPopover] = useState<{
     doc: BillingItem;
@@ -900,6 +901,22 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
       await onRefresh();
     } catch (err: any) {
       onNotify(err?.message || 'Erro ao enviar cobrança no WhatsApp.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleSendBillingEmail(doc: BillingItem) {
+    setBusyActionId(doc.id);
+    try {
+      const res = await apiFetch(`/api/tenants/${tenantSlug}/documents/${doc.id}/send-email`, {
+        method: 'POST',
+        timeoutMs: 25000
+      });
+      onNotify(`Cobrança enviada por e-mail para ${res.email}.`);
+      await onRefresh();
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao enviar cobrança por e-mail.');
     } finally {
       setBusyActionId(null);
     }
@@ -2642,16 +2659,76 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                const d = billingRowMenu.doc;
-                setBillingRowMenu(null);
-                handleRemindBilling(d);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
+              onClick={() =>
+                setBillingRowMenu((p) => (p ? { ...p, showSendSub: !p.showSendSub, showStatusSub: false } : null))
+              }
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left"
             >
-              <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
-              <span>Enviar no WhatsApp</span>
+              <span className="inline-flex items-center gap-2">
+                <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                <span>Enviar</span>
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${billingRowMenu.showSendSub ? 'rotate-90' : ''}`} />
             </button>
+            {billingRowMenu.showSendSub && (() => {
+              const target = billingRowMenu.doc;
+              const hasPhone = Boolean(String(target.customerPhone || '').replace(/\D/g, '').length >= 10);
+              const hasEmail = Boolean(
+                target.customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target.customerEmail)
+              );
+              return (
+                <div className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3">
+                  <button
+                    type="button"
+                    disabled={!hasPhone}
+                    onClick={() => {
+                      if (!hasPhone) return;
+                      setBillingRowMenu(null);
+                      handleRemindBilling(target);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasPhone
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <WhatsAppBrandIcon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          hasPhone ? 'text-[#25D366]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>WhatsApp</span>
+                    </span>
+                    {!hasPhone && <span className="text-[10px]">Sem fone</span>}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasEmail}
+                    onClick={() => {
+                      if (!hasEmail) return;
+                      setBillingRowMenu(null);
+                      handleSendBillingEmail(target);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasEmail
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Mail
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          hasEmail ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>E-mail</span>
+                    </span>
+                    {!hasEmail && <span className="text-[10px]">Sem e-mail</span>}
+                  </button>
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={() => {

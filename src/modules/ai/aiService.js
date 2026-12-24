@@ -1,6 +1,7 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const promptFactory = require('./promptFactory');
 const { humanizeWhatsAppReply } = require('./humanizerFilter');
+const aiToolsService = require('./aiToolsService');
 const { geminiApiKey, logger } = require('../../config');
 
 class AIService {
@@ -54,6 +55,8 @@ class AIService {
   async generateResponse({
     tenant,
     customerText,
+    customerPhone = '',
+    customerName = '',
     chatHistory = [],
     stockContext = [],
     imageParts = [],
@@ -67,7 +70,12 @@ class AIService {
     customerQuotesContext = '',
     staffAgendaContext = '',
     isAgendaStaff = false,
-    resumedFromPreviousDayHandoff = false
+    resumedFromPreviousDayHandoff = false,
+    enableTools = true,
+    instanceName = null,
+    overrideCfg = null,
+    activeProspectLead = null,
+    prospectingContext = ''
   }) {
     const MAX_RETRIES = 3;
     let delay = 1500;
@@ -108,7 +116,8 @@ class AIService {
         customerQuotesContext,
         isNewDayConversation,
         resumedFromPreviousDayHandoff: Boolean(resumedFromPreviousDayHandoff || (isNewDayConversation && hadRecentHumanAgent)),
-        lastHistDayKey
+        lastHistDayKey,
+        prospectingContext
       }
     );
 
@@ -162,19 +171,84 @@ class AIService {
       }
     }
 
+    const toolDeclarations =
+      enableTools && customerPhone
+        ? aiToolsService.getToolDeclarations(tenant, { isAgendaStaff, activeProspectLead })
+        : [];
+    const useTools = toolDeclarations.length > 0;
+    const toolCallsExecuted = [];
+    const toolSideEffects = { quotePdfSent: null, billingFilesSent: [] };
+
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
         const rawText = await this.withConcurrencyLimit(async () => {
-          const result = await model.generateContent({
-            contents,
-            systemInstruction: {
-              parts: [{ text: `${systemPrompt}\n\n${sessionPrompt}` }]
+          const workingContents = [...contents];
+          const systemInstruction = {
+            parts: [{ text: `${systemPrompt}\n\n${sessionPrompt}` }]
+          };
+
+          if (!useTools) {
+            const result = await model.generateContent({
+              contents: workingContents,
+              systemInstruction
+            });
+            return result.response.text();
+          }
+
+          const tools = [{ functionDeclarations: toolDeclarations }];
+          const MAX_TOOL_ROUNDS = 4;
+          for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            const result = await model.generateContent({
+              contents: workingContents,
+              systemInstruction,
+              tools
+            });
+            const response = result.response;
+            const calls = typeof response.functionCalls === 'function' ? response.functionCalls() : [];
+            if (!calls || calls.length === 0) {
+              return response.text();
             }
+
+            const modelParts = response.candidates?.[0]?.content?.parts || [];
+            if (modelParts.length > 0) {
+              workingContents.push({ role: 'model', parts: modelParts });
+            }
+
+            const responseParts = [];
+            for (const call of calls.slice(0, 5)) {
+              const toolOutput = await aiToolsService.executeToolCall(call.name, call.args || {}, {
+                tenant,
+                customerPhone,
+                customerName,
+                isAgendaStaff,
+                instanceName,
+                overrideCfg,
+                toolSideEffects,
+                activeProspectLead
+              });
+              toolCallsExecuted.push({ name: call.name, args: call.args || {}, result: toolOutput });
+              responseParts.push({
+                functionResponse: {
+                  name: call.name,
+                  response: { result: toolOutput }
+                }
+              });
+            }
+
+            workingContents.push({ role: 'user', parts: responseParts });
+          }
+
+          const finalRes = await model.generateContent({
+            contents: workingContents,
+            systemInstruction
           });
-          return result.response.text();
+          return finalRes.response.text();
         });
 
-        return this.parseModelResponse(rawText);
+        const parsed = this.parseModelResponse(rawText);
+        parsed.toolCallsExecuted = toolCallsExecuted;
+        parsed.toolSideEffects = toolSideEffects;
+        return parsed;
       } catch (err) {
         const msg = String(err?.message || '');
         const isQuotaOrTransient = /429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|overloaded/i.test(msg);
@@ -376,11 +450,16 @@ class AIService {
       : null;
 
     const sendQuoteRaw = parseJsonTag(/\[SEND_QUOTE_PDF\s*:\s*(\{[\s\S]*?\})\s*\]/i);
+    const sendQuotePlainMatch = !sendQuoteRaw
+      ? rawText.match(/\[SEND_QUOTE_PDF\s*:\s*#?([A-Za-z0-9_-]{3,40})\s*\]/i)
+      : null;
     const sendQuotePdf = sendQuoteRaw
       ? {
           quoteId: sendQuoteRaw.quoteId ? String(sendQuoteRaw.quoteId).trim() : '',
           code: sendQuoteRaw.code ? String(sendQuoteRaw.code).trim() : ''
         }
+      : sendQuotePlainMatch
+      ? { quoteId: '', code: sendQuotePlainMatch[1].trim() }
       : null;
 
     // Extrai códigos de fotos recomendados pela IA: {{COD:12345}}
@@ -420,6 +499,7 @@ class AIService {
       .replace(/\[CONFIRM_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[RESCHEDULE_APPOINT[A-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
       .replace(/\[SEND_QUOTE_PDF\s*:\s*\{[\s\S]*?\}\s*\]/gi, '')
+      .replace(/\[SEND_QUOTE_PDF\s*:\s*#?[A-Za-z0-9_-]{3,40}\s*\]/gi, '')
       .replace(/\[MISSED_DEMAND:[^\]]+\]/gi, '')
       .replace(/\[[A-Z][A-Z0-9_]{2,}[a-zA-Z]*\s*:\s*\{[\s\S]*?\}\s*\]/g, '')
       .replace(/\{\{COD:[^\}]+\}\}/g, '')
@@ -527,6 +607,27 @@ class AIService {
       patch.date = `${yyyy}-${String(Number(dateMatch[2])).padStart(2, '0')}-${String(Number(dateMatch[1])).padStart(2, '0')}`;
     }
 
+    // Duração / tempo estimado (ex: "duração 2h", "tempo 1h30", "90 min", "1 hora e meia", "meia hora")
+    const durHalfHour = /\bmeia\s+hora\b/i.test(norm);
+    const durHourHalf = norm.match(/\b(\d)\s*horas?\s+e\s+meia\b/i);
+    const durHrMin = norm.match(/(?:duracao|tempo|levar|estimad[oa])?[^\d]{0,18}\b(\d)\s*h\s*(\d{2})\b/i);
+    const durLabeledMin = norm.match(/(?:duracao|tempo|prazo|estimad[oa]|levar|leva)\D{0,18}(\d{1,3})\s*(?:min(?:utos?)?|m)\b/i);
+    const durLabeledHr = norm.match(/(?:duracao|tempo|prazo|estimad[oa]|levar|leva)\D{0,18}(\d{1,2})\s*(?:horas?|hrs?|h)\b/i);
+    const durStandaloneMin = norm.match(/\b(\d{2,3})\s*(?:min(?:utos?)?)\b/i);
+    if (durHourHalf) {
+      patch.durationMinutes = Math.min(480, Math.max(15, Number(durHourHalf[1]) * 60 + 30));
+    } else if (durHalfHour) {
+      patch.durationMinutes = 30;
+    } else if (durLabeledMin) {
+      patch.durationMinutes = Math.min(480, Math.max(15, Number(durLabeledMin[1])));
+    } else if (durHrMin && /(?:duracao|tempo|levar|leva|estimad[oa])/i.test(norm)) {
+      patch.durationMinutes = Math.min(480, Math.max(15, Number(durHrMin[1]) * 60 + Number(durHrMin[2])));
+    } else if (durLabeledHr) {
+      patch.durationMinutes = Math.min(480, Math.max(15, Number(durLabeledHr[1]) * 60));
+    } else if (durStandaloneMin) {
+      patch.durationMinutes = Math.min(480, Math.max(15, Number(durStandaloneMin[1])));
+    }
+
     return Object.keys(patch).length > 0
       ? { action: 'UPDATE', patch }
       : { action: 'NONE', patch: {} };
@@ -591,6 +692,7 @@ class AIService {
       `- Suporte também "clearLocal": true ou "clearCity": true se pedir para limpar endereço ou cidade.\n` +
       `- Use "CANCEL" APENAS quando o operador pedir explicitamente para cancelar ou descartar o agendamento inteiro.\n` +
       `- Use "UPDATE" se pediu para corrigir ou alterar QUALQUER dado (customerName, customerPhone, clearPhone, date, time, localAddress, city, serviceName, durationMinutes). Em "patch", inclua SOMENTE os campos alterados agora!\n` +
+      `- DURAÇÃO/TEMPO: converta falas naturais em minutos inteiros em "durationMinutes" (ex: "meia hora" -> 30, "45 min" -> 45, "1 hora e meia" -> 90, "2 horas" -> 120, "1h40" -> 100). O operador pode falar e editar o tempo assim como qualquer outro campo.\n` +
       `- NUNCA coloque o nome de uma cidade (ex.: Taquara, Igrejinha, Três Coroas, Parobé, Rolante) em "serviceName": sempre coloque em "city"!\n` +
       `- Ao corrigir apenas o nome da rua ou bairro de localAddress, PRESERVE o número da casa/prédio e complemento/bairro já existentes no rascunho atual (ex.: se antes era "Rua Oscar Lindaum, 2273" e o operador disse "rua oscar linden", retorne localAddress: "Rua Oscar Linden, 2273"). Só troque ou remova o número se o operador falar um número novo ou pedir explicitamente para apagar.\n` +
       `- Formato de date em patch: "YYYY-MM-DD" (se falar dia/mês sem ano e o mês já tiver passado em relação a ${todayIso}, use o próximo ano!). Formato de time em patch: "HH:mm".\n` +

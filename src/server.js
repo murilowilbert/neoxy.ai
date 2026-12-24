@@ -19,6 +19,9 @@ const {
 const businessModuleService = require('./modules/business/businessModuleService');
 const billingService = require('./modules/business/billingService');
 const salesService = require('./modules/business/salesService');
+const prospectingService = require('./modules/prospecting/prospectingService');
+const gosomClient = require('./modules/prospecting/gosomClient');
+const { loadTenantLogoBuffer } = require('./modules/business/salesPdfGenerator');
 const attachmentPreviewService = require('./modules/business/attachmentPreviewService');
 const lookupService = require('./modules/business/lookupService');
 const crmExtensionsService = require('./modules/business/crmExtensionsService');
@@ -85,6 +88,13 @@ const publicLeadRateLimiter = createRateLimiter({
   max: 15,
   keyPrefix: 'public-leads',
   message: 'Muitas solicitações enviadas em pouco tempo. Aguarde alguns minutos.'
+});
+
+const prospectSearchRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  keyPrefix: 'prospect-search',
+  message: 'Limite de buscas de prospecção atingido. Aguarde alguns minutos.'
 });
 
 const webhookRateLimiter = createRateLimiter({
@@ -244,6 +254,25 @@ app.get('/api/public/tenants/:slug/quote-portal', async (req, res) => {
 app.get('/api/public/tenants/:slug/logo.png', async (req, res) => {
   const slug = String(req.params.slug || '').trim().toLowerCase();
   if (!/^[a-z0-9-]{2,80}$/.test(slug)) return res.status(400).end();
+  try {
+    const tenant = await tenantService.getTenantBySlug(slug);
+    if (tenant) {
+      const storeInfo = tenant.parsedSettings?.storeInfo || {};
+      const logoAsset = await loadTenantLogoBuffer(tenant, storeInfo).catch(() => null);
+      if (logoAsset?.buffer && logoAsset.buffer.length > 0) {
+        const mime = String(logoAsset.mimeType || 'image/png').toLowerCase();
+        const safeMime =
+          mime === 'image/jpeg' || mime === 'image/webp' || mime === 'image/png'
+            ? mime
+            : 'image/png';
+        res.setHeader('Content-Type', safeMime);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.send(logoAsset.buffer);
+      }
+    }
+  } catch {
+    // fallback para arquivo local abaixo
+  }
   const localLogoPath = path.join(__dirname, 'assets', 'tenants', slug, 'logo.png');
   if (!fs.existsSync(localLogoPath)) return res.status(404).end();
   res.setHeader('Content-Type', 'image/png');
@@ -1960,6 +1989,242 @@ app.delete('/api/tenants/:slug/sales/:quoteId', requireAuth, requireTenantAccess
 });
 
 // =========================================================================
+// 1C-2. PROSPECÇÃO REGIONAL MULTI-TENANT (Vendas -> Prospecção)
+// =========================================================================
+const prospectGuards = [requireAuth, requireTenantAccess, enforceQuoteOnlyGuard, requireModule('prospecting')];
+
+app.get('/api/tenants/:slug/prospecting/health', ...prospectGuards, async (req, res) => {
+  try {
+    const usage = await prospectingService.getHealthAndUsage(req.tenant);
+    res.json({ success: true, ...usage });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/config', ...prospectGuards, async (req, res) => {
+  try {
+    const config = prospectingService.getProspectingConfig(req.tenant);
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/tenants/:slug/prospecting/config', ...prospectGuards, async (req, res) => {
+  try {
+    const { config } = await prospectingService.updateProspectingConfig(req.tenant.slug, req.body || {});
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/geocode', ...prospectGuards, async (req, res) => {
+  try {
+    const geo = await gosomClient.geocodeRegion({
+      city: String(req.query.city || ''),
+      state: String(req.query.state || ''),
+      neighborhood: String(req.query.neighborhood || '')
+    });
+    if (!geo) {
+      return res.status(404).json({ success: false, error: 'Não foi possível localizar essa cidade no mapa.' });
+    }
+    res.json({ success: true, ...geo });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/searches', ...prospectGuards, async (req, res) => {
+  try {
+    const searches = await prospectingService.listSearches(req.tenant.id);
+    res.json({ success: true, searches });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/searches', ...prospectGuards, prospectSearchRateLimiter, async (req, res) => {
+  try {
+    const search = await prospectingService.startSearch(req.tenant, req.body || {});
+    res.status(201).json({ success: true, search });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/prospecting/searches/:searchId', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.deleteSearch(req.tenant.id, req.params.searchId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/leads', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.listLeads(req.tenant, {
+      searchId: req.query.searchId ? String(req.query.searchId) : '',
+      status: req.query.status ? String(req.query.status) : 'ALL',
+      query: req.query.q ? String(req.query.q) : '',
+      sort: req.query.sort ? String(req.query.sort) : 'recent'
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/leads/:leadId', ...prospectGuards, async (req, res) => {
+  try {
+    const detail = await prospectingService.getLeadDetail(req.tenant.id, req.params.leadId);
+    res.json({ success: true, ...detail });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/leads/:leadId/messages', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.getLeadMessages(req.tenant.id, req.params.leadId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/prospecting/leads/bulk-status', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.bulkUpdateStatus(
+      req.tenant.id,
+      req.body?.leadIds || [],
+      req.body?.status
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/prospecting/leads/:leadId', ...prospectGuards, async (req, res) => {
+  try {
+    const lead = await prospectingService.updateLead(req.tenant.id, req.params.leadId, req.body || {});
+    res.json({ success: true, lead });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/leads/:leadId/enrich', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.reEnrichLead(req.tenant.id, req.params.leadId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/leads/:leadId/promote', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.promoteLeadToInbox(req.tenant.id, req.params.leadId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/leads/:leadId/convert', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.convertLeadToClient(req.tenant.id, req.params.leadId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/prospecting/leads', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.deleteLeads(req.tenant.id, req.body?.leadIds || []);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/outreach/preview', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.generateFirstMessageDrafts(
+      req.tenant,
+      req.body?.leadIds || [],
+      { regenerate: Boolean(req.body?.regenerate) }
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/outreach/launch', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.launchOutreach(
+      req.tenant,
+      req.body?.items || [],
+      { ignoreQuietHours: Boolean(req.body?.ignoreQuietHours) }
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/outreach/pause', ...prospectGuards, async (req, res) => {
+  try {
+    const { config } = await prospectingService.updateProspectingConfig(req.tenant.slug, { paused: true });
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/outreach/resume', ...prospectGuards, async (req, res) => {
+  try {
+    const { config } = await prospectingService.updateProspectingConfig(req.tenant.slug, { paused: false });
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/prospecting/opt-outs', ...prospectGuards, async (req, res) => {
+  try {
+    const optOuts = await prospectingService.listOptOuts(req.tenant.id);
+    res.json({ success: true, optOuts });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/prospecting/opt-outs', ...prospectGuards, async (req, res) => {
+  try {
+    const optOut = await prospectingService.addOptOut(req.tenant.id, req.body || {});
+    res.status(201).json({ success: true, optOut });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/prospecting/opt-outs/:optOutId', ...prospectGuards, async (req, res) => {
+  try {
+    const result = await prospectingService.removeOptOut(req.tenant.id, req.params.optOutId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
 // 1D. AGREGADOR DE LINKS PÚBLICO (ROTAS PÚBLICAS + DOMÍNIO PRÓPRIO + BEACON)
 // =========================================================================
 const linkHubEventLimiter = createRateLimiter({
@@ -2053,7 +2318,7 @@ app.get('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, req
 
 app.post('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
-    let appointment = await businessModuleService.createOrUpdateAppointment(req.tenant.id, req.body);
+    let appointment = await businessModuleService.createOrUpdateAppointment(req.tenant.id, req.body, req.tenant);
     let confirmationDispatch = null;
     if (req.body?.sendConfirmationNow && appointment.customerPhone) {
       confirmationDispatch = await agendaService
@@ -2069,6 +2334,14 @@ app.post('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, re
       confirmationSent: Boolean(confirmationDispatch)
     });
   } catch (err) {
+    if (err.statusCode === 409) {
+      return res.status(409).json({
+        success: false,
+        error: err.message,
+        code: err.code,
+        ...(err.details || {})
+      });
+    }
     res.status(400).json({ success: false, error: err.message });
   }
 });
@@ -2076,6 +2349,18 @@ app.post('/api/tenants/:slug/appointments', requireAuth, requireTenantAccess, re
 app.post('/api/tenants/:slug/appointments/:appointmentId/send-confirmation', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
     const result = await agendaService.sendAppointmentConfirmation(
+      req.tenant,
+      req.params.appointmentId
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/appointments/:appointmentId/send-email', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const result = await agendaService.sendAppointmentConfirmationEmail(
       req.tenant,
       req.params.appointmentId
     );
@@ -2102,15 +2387,88 @@ app.patch('/api/tenants/:slug/appointments/:appointmentId/confirmation-status', 
 app.get('/api/tenants/:slug/agenda/availability', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
   try {
     const dateIso = String(req.query.date || '').trim();
-    const durationMinutes = Number(req.query.duration || 60);
+    const rawDuration = req.query.durationMinutes ?? req.query.duration;
+    const durationMinutes = rawDuration !== undefined && rawDuration !== '' ? Number(rawDuration) : undefined;
+    const serviceId = req.query.serviceId ? String(req.query.serviceId) : null;
     const professionalId = req.query.professionalId ? String(req.query.professionalId) : null;
-    const availability = await agendaService.getAvailableSlots(
-      req.tenant,
-      dateIso,
+    const excludeAppointmentId = req.query.excludeId ? String(req.query.excludeId) : null;
+    const availability = await agendaService.getDayAvailability(req.tenant, dateIso, {
       durationMinutes,
+      serviceId,
+      professionalId,
+      excludeAppointmentId
+    });
+    let nextAvailableDays = [];
+    if (availability.status === 'full' || availability.status === 'closed') {
+      nextAvailableDays = await agendaService.findNextAvailableDays(req.tenant, {
+        fromDate: dateIso,
+        durationMinutes: availability.durationMinutes,
+        serviceId,
+        professionalId,
+        limit: 3
+      });
+    }
+    res.json({ success: true, ...availability, nextAvailableDays });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/agenda/month-status', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const month = String(req.query.month || '').trim();
+    const rawDuration = req.query.durationMinutes ?? req.query.duration;
+    const durationMinutes = rawDuration !== undefined && rawDuration !== '' ? Number(rawDuration) : 60;
+    const serviceId = req.query.serviceId ? String(req.query.serviceId) : null;
+    const professionalId = req.query.professionalId ? String(req.query.professionalId) : null;
+    const summary = await agendaService.getMonthAvailabilitySummary(req.tenant, month, {
+      durationMinutes,
+      serviceId,
       professionalId
-    );
-    res.json({ success: true, ...availability });
+    });
+    res.json({ success: true, ...summary });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/agenda/next-available', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const fromDate = req.query.fromDate ? String(req.query.fromDate).trim() : null;
+    const rawDuration = req.query.durationMinutes ?? req.query.duration;
+    const durationMinutes = rawDuration !== undefined && rawDuration !== '' ? Number(rawDuration) : 60;
+    const serviceId = req.query.serviceId ? String(req.query.serviceId) : null;
+    const professionalId = req.query.professionalId ? String(req.query.professionalId) : null;
+    const limit = req.query.limit ? Number(req.query.limit) : 5;
+    const days = await agendaService.findNextAvailableDays(req.tenant, {
+      fromDate,
+      durationMinutes,
+      serviceId,
+      professionalId,
+      limit
+    });
+    res.json({ success: true, days });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/tenants/:slug/agenda/preferences', requireAuth, requireTenantAccess, requireModule('appointments'), async (req, res) => {
+  try {
+    const threshold = Number(req.body?.almostFullThresholdPct);
+    if (!Number.isFinite(threshold) || threshold < 50 || threshold > 99) {
+      return res.status(400).json({
+        success: false,
+        error: 'O limite para "Quase cheio" deve ficar entre 50% e 99%.'
+      });
+    }
+    const result = await agendaService.updateTenantAgendaPreferences(req.tenant.slug, {
+      almostFullThresholdPct: Math.round(threshold)
+    });
+    res.json({
+      success: true,
+      agendaFeatures: result.agendaFeatures
+    });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -2336,6 +2694,62 @@ app.post('/api/tenants/:slug/documents/:documentId/remind', requireAuth, require
       isAutomatic: false
     });
     res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/:documentId/send-email', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const result = await billingService.sendBillingReminderEmail(req.tenant, req.params.documentId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/documents/bulk-send-email', requireAuth, requireTenantAccess, requireModule('documents'), async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const ids = Array.from(new Set(rawIds));
+    if (ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'Selecione ao menos uma cobrança para enviar por e-mail.' });
+    }
+
+    const ownedDocs = await prisma.documentSubmission.findMany({
+      where: { tenantId: req.tenant.id, id: { in: ids } },
+      select: { id: true }
+    });
+    const ownedIds = ownedDocs.map((d) => d.id);
+    if (ownedIds.length === 0) {
+      return res.status(404).json({ success: false, error: 'Nenhuma cobrança válida encontrada para este estabelecimento.' });
+    }
+
+    const results = [];
+    let sentCount = 0;
+    let skippedCount = 0;
+    for (const id of ownedIds) {
+      try {
+        const r = await billingService.sendBillingReminderEmail(req.tenant, id);
+        sentCount += 1;
+        results.push({ id, ok: true, email: r.email, attachmentsSent: r.attachmentsSent });
+      } catch (err) {
+        skippedCount += 1;
+        results.push({ id, ok: false, error: err.message });
+      }
+    }
+
+    if (sentCount === 0 && results.length === 1) {
+      return res.status(400).json({ success: false, error: results[0].error || 'Não foi possível enviar o e-mail.' });
+    }
+
+    res.json({
+      success: true,
+      sentCount,
+      skippedCount,
+      total: ownedIds.length,
+      results
+    });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -2635,6 +3049,7 @@ const publicPath = path.join(__dirname, '..', 'public');
 if (fs.existsSync(webDistPath)) {
   app.use(
     express.static(webDistPath, {
+      redirect: false,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -2647,13 +3062,51 @@ if (fs.existsSync(publicPath)) {
   app.use(express.static(publicPath));
 }
 
-// Fallback SPA para rotas do frontend
+// Arquivos de SEO & AEO (Content-Type explícito para crawlers e mecanismos de IA)
+app.get('/robots.txt', (req, res, next) => {
+  const file = path.join(webDistPath, 'robots.txt');
+  if (fs.existsSync(file)) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.sendFile(file);
+  }
+  return next();
+});
+
+app.get('/sitemap.xml', (req, res, next) => {
+  const file = path.join(webDistPath, 'sitemap.xml');
+  if (fs.existsSync(file)) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    return res.sendFile(file);
+  }
+  return next();
+});
+
+app.get('/llms.txt', (req, res, next) => {
+  const file = path.join(webDistPath, 'llms.txt');
+  if (fs.existsSync(file)) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.sendFile(file);
+  }
+  return next();
+});
+
+// Fallback SPA (prioriza HTML pré-renderizado específico da rota se existir em web/dist/<rota>/index.html)
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path === '/health') {
     return next();
   }
+  const cleanSub = req.path.replace(/^\/+|\/+$/g, '');
+  if (cleanSub && /^[a-z0-9/_-]+$/i.test(cleanSub) && !cleanSub.includes('..')) {
+    const prerendered = path.join(webDistPath, cleanSub, 'index.html');
+    if (fs.existsSync(prerendered)) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.sendFile(prerendered);
+    }
+  }
   const distIndex = path.join(webDistPath, 'index.html');
   if (fs.existsSync(distIndex)) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.sendFile(distIndex);
   }

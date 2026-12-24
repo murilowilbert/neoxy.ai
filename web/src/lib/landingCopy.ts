@@ -1,5 +1,6 @@
 import type { Language } from '../components/LanguageProvider';
 import type { DriftWallItem } from '../components/reactbits/DriftWall';
+import { SEO_CATALOG } from './seoCatalog';
 
 export interface LandingFeature {
   id: 'web' | 'ia' | 'software';
@@ -7,8 +8,10 @@ export interface LandingFeature {
   subhead: string;
   body: string;
   imageUrl: string;
+  imageAlt: string;
   secondaryCta: string;
   primaryCta: string;
+  servicePath: string;
   actionTarget: 'orcamento' | 'planos' | 'demo-retail' | 'demo-services';
 }
 
@@ -52,6 +55,8 @@ export interface LandingCopy {
       enterPanel: string;
       demoServices: string;
       demoRetail: string;
+      servicesPage: string;
+      aboutPage: string;
     };
   };
   hero: {
@@ -66,6 +71,7 @@ export interface LandingCopy {
   featuresSection: {
     eyebrow: string;
     heading: string;
+    directAnswer: string;
     cards: LandingFeature[];
     highlights: LandingHighlight[];
   };
@@ -73,37 +79,53 @@ export interface LandingCopy {
     badge: string;
     heading: string;
     subtitle: string;
+    directAnswer: string;
     customBannerTitle: string;
     customBannerText: string;
     customBannerCta: string;
     currency: string;
     plans: LandingPlan[];
+    billingPolicy: {
+      title: string;
+      paymentSummary: string;
+      cancellationSummary: string;
+      items: Array<{ label: string; text: string }>;
+    };
   };
   faqSection: {
     heading: string;
+    directAnswer: string;
     items: { q: string; a: string }[];
   };
   footer: {
     tagline: string;
+    servicesTitle: string;
+    companyTitle: string;
+    accessTitle: string;
+    servicesAll: string;
+    about: string;
+    plans: string;
+    faq: string;
     demoServices: string;
     demoRetail: string;
     admin: string;
   };
 }
 
+// Telas reais do sistema NEO + fotos reais curadas (Unsplash) para conceitos gerais
 const WALL_IMAGES = [
-  'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80', // 0 (Col 0 - TALL 2x) Landing Pages / Web UI
-  'https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?auto=format&fit=crop&w=800&q=80', // 1 (Col 1) Agregador de Links / Bio
-  'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=800&q=80', // 2 (Col 2) Dados & Métricas
-  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80', // 3 (Col 0) Comércio & Catálogo
-  'https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=900&q=80', // 4 (Col 1 - TALL 2x) IA no WhatsApp Mobile
-  'https://images.unsplash.com/photo-1557200134-90327ee9fafa?auto=format&fit=crop&w=800&q=80', // 5 (Col 2) IA para E-mail
-  'https://images.unsplash.com/photo-1611162616305-c69b3fa7fbe0?auto=format&fit=crop&w=800&q=80', // 6 (Col 0) IA no Instagram
-  'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80', // 7 (Col 1) Clínicas & Agenda
-  'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80', // 8 (Col 2 - TALL 2x) Software Sob Medida
-  'https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=800&q=80', // 9 (Col 0) Estoque & PDV
-  'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80', // 10 (Col 1) Controle Humano
-  'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=800&q=80' // 11 (Col 2) Serviços & Pet
+  '/assets/screens/screen-landing-page.png',
+  '/assets/bento/linkhub-brasa.png',
+  '/assets/screens/screen-metricas.png',
+  '/assets/screens/screen-catalogo-estoque.png',
+  '/assets/screens/screen-inbox-whatsapp.png',
+  'https://images.unsplash.com/photo-1596526131083-e8c633c948d2?auto=format&fit=crop&w=1000&q=82',
+  'https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?auto=format&fit=crop&w=1000&q=82',
+  '/assets/screens/screen-agenda.png',
+  'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1000&q=82',
+  '/assets/screens/screen-cobrancas.png',
+  'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1000&q=82',
+  '/assets/screens/screen-vendas-orcamento.png'
 ];
 
 export const LANDING_COPY: Record<Language, LandingCopy> = {
@@ -118,17 +140,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
         platformDesc: 'Landing pages, agregador de links, IA multicanal e software sob medida.',
         modules: 'Frentes de atuação',
         agendaOs: 'Como funciona?',
-        catalogPdv: 'IA ao vivo no celular',
+        catalogPdv: 'Veja a IA conversando',
         plansTitle: 'Planos & Projetos',
         plansDesc: 'Assinatura de IA no WhatsApp ou projetos digitais feitos para sua marca.',
         plansLink: 'Planos IA WhatsApp',
-        inquiryLink: 'Solicitar outros serviços',
+        inquiryLink: 'Projetos sob medida',
         faqLink: 'Dúvidas frequentes',
         accessTitle: 'Painel & Demos',
         accessDesc: 'Explore o sistema NEO em funcionamento ou acesse sua conta.',
         enterPanel: 'Entrar no painel',
         demoServices: 'Demo Serviços',
-        demoRetail: 'Demo Comércio'
+        demoRetail: 'Demo Comércio',
+        servicesPage: 'Todos os serviços',
+        aboutPage: 'Sobre a NEO'
       }
     },
     hero: {
@@ -227,16 +251,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
     featuresSection: {
       eyebrow: 'Frentes de atuação',
       heading: 'Presença digital, IA multicanal e software no mesmo ecossistema.',
+      directAnswer:
+        'A NEO atua em 3 frentes independentes ou integradas: páginas web e agregador de links, agentes de IA para WhatsApp, Instagram e e-mail, e software operacional sob medida.',
       cards: [
         {
           id: 'web',
           headline: 'Web & Links',
           subhead: 'Landing Pages & Agregador de Links',
           body: 'Criamos páginas de alta conversão e hubs de links personalizados com o design exato da sua marca, carregamento instantâneo e foco em gerar contatos.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-landing-page.png',
+          imageAlt: 'Tela de landing page rápida e agregador de links personalizado desenvolvido pela NEO',
           secondaryCta: 'Ver detalhes',
           primaryCta: 'Solicitar site',
+          servicePath: '/servicos/landing-pages',
           actionTarget: 'orcamento'
         },
         {
@@ -244,10 +271,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'IA Multicanal',
           subhead: 'WhatsApp, Instagram & E-mail',
           body: 'Agentes treinados nas regras do seu negócio que respondem em tom humano, entendem fotos, áudios e PDFs e passam para a equipe em 1 clique.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-inbox-whatsapp.png',
+          imageAlt: 'Tela do painel de conversas WhatsApp da NEO com IA humanizada ativa e pausa em 1 clique',
           secondaryCta: 'Ver planos',
-          primaryCta: 'Testar painel',
+          primaryCta: 'Ver serviço',
+          servicePath: '/servicos/ia-whatsapp',
           actionTarget: 'planos'
         },
         {
@@ -255,10 +283,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'Software & Tecnologia',
           subhead: 'Sistemas sob medida & Painel NEO',
           body: 'Painéis operacionais, catálogo vivo, agenda com comissões, integrações de API e automações desenvolvidas para tirar sua empresa do improviso.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-agenda.png',
+          imageAlt: 'Tela do painel modular da NEO com vendas, agenda, cobranças e integrações de API',
           secondaryCta: 'Ver demo',
-          primaryCta: 'Falar sobre projeto',
+          primaryCta: 'Ver serviço',
+          servicePath: '/servicos/software-sob-medida',
           actionTarget: 'demo-retail'
         }
       ],
@@ -285,98 +314,41 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Planos diretos para automatizar seu WhatsApp.',
       subtitle:
         'Escolha o ciclo da plataforma NEO para WhatsApp com IA. Precisa de Landing Page, Agregador de Links, IA para Instagram/E-mail ou software sob medida? Solicite na seção abaixo.',
+      directAnswer:
+        'A IA para WhatsApp da NEO custa R$ 297/mês no plano Mensal, R$ 247/mês no Semestral e R$ 197/mês no Anual — com pagamento via PIX, cartão ou boleto e cancelamento livre no Mensal.',
       customBannerTitle: 'Quer Landing Page, Agregador de Links, IA no Instagram/E-mail ou um software próprio?',
       customBannerText:
         'Preencha nosso formulário rápido em 2 passos escolhendo seu nicho e serviço de interesse para montarmos uma proposta sob medida.',
-      customBannerCta: 'Solicitar outros serviços',
+      customBannerCta: 'Projetos sob medida',
       currency: 'R$',
-      plans: [
-        {
-          name: 'Mensal',
-          subhead: 'Flexibilidade total para começar',
-          price: '297',
-          period: '/mês',
-          description: 'Para testar a IA de WhatsApp no dia a dia da operação sem compromisso de longo prazo.',
-          features: [
-            'WhatsApp com IA humanizada e visão de fotos',
-            'Agenda, Ordens de Serviço e Catálogo',
-            'Importação de estoque em CSV e Excel',
-            'Pausa para atendimento humano em 1 clique',
-            'Cancelamento livre a qualquer momento'
-          ],
-          cta: 'Começar no Mensal',
-          featured: false
-        },
-        {
-          name: 'Semestral',
-          subhead: 'Previsibilidade e economia real',
-          price: '247',
-          period: '/mês',
-          description: 'Equilíbrio entre economia e previsibilidade para empresas em crescimento.',
-          features: [
-            'Tudo do plano Mensal incluso',
-            'Sincronização de preços com API PDV',
-            'Equipe, comissões e preços por porte',
-            'Suporte prioritário na configuração',
-            'Economia de R$ 300 no semestre'
-          ],
-          cta: 'Escolher Semestral',
-          featured: false
-        },
-        {
-          name: 'Anual',
-          subhead: 'Máximo retorno operacional',
-          price: '197',
-          period: '/mês',
-          badge: 'Mais escolhido',
-          description: 'Melhor custo-benefício para operar o WhatsApp e a bancada o ano todo.',
-          features: [
-            'Tudo do plano Semestral incluso',
-            'Onboarding assistido para sua equipe',
-            'Envio de fotos e vídeos do catálogo no bot',
-            'Ciclos de retorno automático de clientes',
-            'Economia de R$ 1.200 no ano'
-          ],
-          cta: 'Garantir plano Anual',
-          featured: true
-        }
-      ]
+      plans: SEO_CATALOG.plans.map((p) => ({
+        name: p.name,
+        subhead: p.subhead,
+        price: p.price,
+        period: p.period,
+        badge: p.badge,
+        description: p.description,
+        features: p.features,
+        cta: p.cta,
+        featured: p.featured
+      })),
+      billingPolicy: SEO_CATALOG.billingPolicy
     },
     faqSection: {
       heading: 'Dúvidas frequentes',
-      items: [
-        {
-          q: 'Quais soluções a NEO desenvolve além da IA para WhatsApp?',
-          a: 'Atuamos como parceiro de tecnologia e software: criamos landing pages de alta conversão, agregadores de links personalizados, agentes de IA para WhatsApp, Instagram e e-mail, além de painéis e automações sob medida.'
-        },
-        {
-          q: 'Posso contratar apenas uma landing page ou um agregador de links?',
-          a: 'Sim. Todas as frentes funcionam de forma independente ou integradas. Você pode começar com uma landing page ou hub de links e depois conectar a IA nos seus canais.'
-        },
-        {
-          q: 'Como funciona a IA para WhatsApp, Instagram e E-mail?',
-          a: 'Treinamos a IA com as informações reais da sua empresa (produtos, serviços, horários e regras). Ela responde em tom natural, entende fotos, áudios e PDFs e permite pausa humana em 1 clique.'
-        },
-        {
-          q: 'Meu WhatsApp ou Instagram pode ser bloqueado?',
-          a: 'A NEO responde apenas clientes que entram em contato ou aguardam retorno, com ritmo humanizado e sem disparos em massa não solicitados, preservando a reputação dos seus canais.'
-        },
-        {
-          q: 'Qual a diferença do agregador de links da NEO para ferramentas comuns?',
-          a: 'Ele é desenhado com a identidade visual exata da sua marca, domínio próprio, carregamento instantâneo, acompanhamento de cliques e integração direta com WhatsApp e campanhas.'
-        },
-        {
-          q: 'Vocês adaptam o software para o meu nicho?',
-          a: 'Sim. Nossa plataforma é modular (Comércio, Serviços, Clínicas, Escritórios ou Operação Completa) e também desenvolvemos integrações e telas sob medida quando sua operação precisa.'
-        },
-        {
-          q: 'Como funciona a fidelidade e a contratação?',
-          a: 'No plano Mensal de IA para WhatsApp não há fidelidade. Já projetos de landing pages, agregadores de links e softwares sob medida têm escopo e prazo fechados após o briefing.'
-        }
-      ]
+      directAnswer:
+        'Respostas diretas sobre preços, prazo de implantação, troca de número de WhatsApp, segurança LGPD, pagamento e cancelamento.',
+      items: SEO_CATALOG.homeFaqs
     },
     footer: {
       tagline: 'Soluções Digitais & IA',
+      servicesTitle: 'Serviços',
+      companyTitle: 'Empresa',
+      accessTitle: 'Acesso',
+      servicesAll: 'Todos os serviços',
+      about: 'Sobre a NEO',
+      plans: 'Planos IA WhatsApp',
+      faq: 'Dúvidas frequentes',
       demoServices: 'Demo Serviços',
       demoRetail: 'Demo Comércio',
       admin: 'Admin'
@@ -394,17 +366,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
         platformDesc: 'Landing pages, custom link hubs, omnichannel AI, and bespoke software.',
         modules: 'What we build',
         agendaOs: 'How it works',
-        catalogPdv: 'Live mobile AI',
+        catalogPdv: 'See the AI chatting',
         plansTitle: 'Plans & Projects',
         plansDesc: 'Monthly WhatsApp AI plans or custom digital projects tailored to your brand.',
         plansLink: 'WhatsApp AI Plans',
-        inquiryLink: 'Request other services',
+        inquiryLink: 'Custom projects',
         faqLink: 'FAQ',
         accessTitle: 'Dashboard & Demos',
         accessDesc: 'Explore the live NEO dashboard with demo data or sign in.',
         enterPanel: 'Sign in to dashboard',
         demoServices: 'Services Demo',
-        demoRetail: 'Retail Demo'
+        demoRetail: 'Retail Demo',
+        servicesPage: 'All services',
+        aboutPage: 'About NEO'
       }
     },
     hero: {
@@ -503,16 +477,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
     featuresSection: {
       eyebrow: 'What we build',
       heading: 'Web presence, omnichannel AI, and software in one unified stack.',
+      directAnswer:
+        'NEO delivers three independent or integrated tracks: high-converting web pages and link hubs, AI agents for WhatsApp, Instagram and email, and custom operational software.',
       cards: [
         {
           id: 'web',
           headline: 'Web & Links',
           subhead: 'Landing Pages & Custom Link Hubs',
           body: 'High-converting landing pages and bespoke bio link aggregators built with your exact brand identity, fast load times, and clear conversion paths.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
-          secondaryCta: 'See how it works',
+          imageUrl: '/assets/screens/screen-landing-page.png',
+          imageAlt: 'NEO landing page and custom bio link hub interface',
+          secondaryCta: 'See details',
           primaryCta: 'Request a site',
+          servicePath: '/servicos/landing-pages',
           actionTarget: 'orcamento'
         },
         {
@@ -520,10 +497,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'Omnichannel AI',
           subhead: 'WhatsApp, Instagram & Email',
           body: 'AI agents trained on your business rules that reply naturally, read photos, audio notes, and PDFs, and hand off to your team in 1 click.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-inbox-whatsapp.png',
+          imageAlt: 'NEO WhatsApp AI inbox with audio transcription and 1-click pause',
           secondaryCta: 'View plans',
-          primaryCta: 'Try dashboard',
+          primaryCta: 'View service',
+          servicePath: '/servicos/ia-whatsapp',
           actionTarget: 'planos'
         },
         {
@@ -531,10 +509,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'Software & Tech',
           subhead: 'Custom systems & NEO Hub',
           body: 'Operational dashboards, live inventory, scheduling with commissions, API integrations, and custom automations that remove manual bottlenecks.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-agenda.png',
+          imageAlt: 'NEO modular dashboard with sales, scheduling, billing and API integrations',
           secondaryCta: 'View demo',
-          primaryCta: 'Discuss project',
+          primaryCta: 'View service',
+          servicePath: '/servicos/software-sob-medida',
           actionTarget: 'demo-retail'
         }
       ],
@@ -561,10 +540,12 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Straightforward plans for WhatsApp AI.',
       subtitle:
         'Pick your billing cycle for the NEO WhatsApp AI platform. Need a Landing Page, Link Hub, Instagram/Email AI, or custom software? Request it right below.',
+      directAnswer:
+        'NEO WhatsApp AI starts at US$ 39/mo (Annual), US$ 49/mo (Semi-Annual), or US$ 59/mo (Monthly) with transparent payment and cancel-anytime monthly billing.',
       customBannerTitle: 'Looking for a Landing Page, Link Hub, Instagram/Email AI, or custom software?',
       customBannerText:
         'Complete our quick 2-step form choosing your industry and services so we can prepare a tailored proposal.',
-      customBannerCta: 'Request other services',
+      customBannerCta: 'Custom projects',
       currency: 'US$',
       plans: [
         {
@@ -616,43 +597,58 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           cta: 'Lock in Annual',
           featured: true
         }
-      ]
+      ],
+      billingPolicy: {
+        title: 'Transparent payment & cancellation',
+        paymentSummary: 'Pay via PIX, credit card, or bank slip depending on your cycle, with zero hidden fees.',
+        cancellationSummary:
+          'Cancel the Monthly plan anytime with no penalty and keep access until the end of the paid period. Semi-Annual and Annual plans lock in the discounted rate and let you disable renewal before the next due date.',
+        items: [
+          { label: 'Payment methods', text: 'PIX, credit card, or bank slip with clear receipts.' },
+          { label: 'No lock-in on Monthly', text: 'Cancel anytime with zero penalty until the end of your billing period.' },
+          { label: 'Cycle renewal', text: 'Turn off renewal before the next billing date on Semi-Annual or Annual plans.' }
+        ]
+      }
     },
     faqSection: {
       heading: 'Frequently asked questions',
+      directAnswer: 'Straight answers on pricing, onboarding time, switching phone numbers, privacy, and billing.',
       items: [
         {
-          q: 'What does NEO build beyond WhatsApp AI?',
-          a: 'We operate as a digital solutions & software studio: high-converting landing pages, custom bio link aggregators, AI agents for WhatsApp, Instagram and email, plus custom dashboards and automations.'
+          q: 'How much does NEO cost?',
+          a: 'WhatsApp AI plans are US$ 59/mo (Monthly), US$ 49/mo (Semi-Annual), or US$ 39/mo (Annual). Landing pages, link hubs, Instagram/email AI, and custom software follow a fixed scope quote.'
         },
         {
-          q: 'Can I hire NEO just for a landing page or link aggregator?',
-          a: 'Yes. Every solution works standalone or connected together. You can launch a landing page or link hub first and add AI channels later.'
+          q: 'What is the onboarding and delivery timeline?',
+          a: 'WhatsApp AI goes live in 2–5 business days. Link hubs take 3–5 business days, landing pages 7–14 business days, and custom software follows a staged milestone schedule.'
         },
         {
-          q: 'How does omnichannel AI work on WhatsApp, Instagram, and Email?',
-          a: 'We train your AI on your real catalog, services, hours, and policies. It replies naturally, understands photos, voice notes, and PDFs, and lets your team step in with 1 click.'
+          q: 'Can I switch my WhatsApp number later without losing data?',
+          a: 'Yes. Disconnect the old number and scan the new QR Code—clients, catalog, quotes, billing, and history remain 100% intact.'
         },
         {
-          q: 'Could my WhatsApp or Instagram account get blocked?',
-          a: 'NEO only replies to customers who message you or await updates—using human pacing and zero unsolicited bulk spam.'
+          q: 'How does NEO handle data privacy and security?',
+          a: 'Each company is strictly isolated (multi-tenant), encrypted in transit, protected by OWASP security controls, and handled in compliance with LGPD.'
         },
         {
-          q: 'How is NEO’s link aggregator different from generic link tools?',
-          a: 'It is custom-crafted to match your brand design, runs on your own domain, loads instantly, tracks traffic, and connects straight into your AI channels.'
+          q: 'Can I hire just a landing page or link aggregator?',
+          a: 'Yes. Every solution works standalone or connected together.'
         },
         {
-          q: 'Do you tailor software for my industry?',
-          a: 'Yes. Our dashboard is modular (Retail, Services, Clinics, Offices, or Hybrid) and we also build custom screens and integrations when needed.'
-        },
-        {
-          q: 'Is there a contract lock-in?',
-          a: 'Monthly WhatsApp AI has zero lock-in. Landing pages, link hubs, and bespoke software projects follow a clear, fixed scope and timeline.'
+          q: 'How do payment and cancellation work?',
+          a: 'Pay via PIX, card, or bank slip. Monthly plans have zero lock-in; fixed cycles allow disabling renewal before the next billing date.'
         }
       ]
     },
     footer: {
       tagline: 'Digital Solutions & AI',
+      servicesTitle: 'Services',
+      companyTitle: 'Company',
+      accessTitle: 'Access',
+      servicesAll: 'All services',
+      about: 'About NEO',
+      plans: 'WhatsApp AI Plans',
+      faq: 'FAQ',
       demoServices: 'Services Demo',
       demoRetail: 'Retail Demo',
       admin: 'Admin'
@@ -670,17 +666,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
         platformDesc: 'Landing pages, agregador de links, IA multicanal y software a medida.',
         modules: 'Áreas de acción',
         agendaOs: '¿Cómo funciona?',
-        catalogPdv: 'IA en vivo en el móvil',
+        catalogPdv: 'Ver la IA conversando',
         plansTitle: 'Planes y Proyectos',
         plansDesc: 'Suscripción de IA para WhatsApp o proyectos digitales a medida.',
         plansLink: 'Planes IA WhatsApp',
-        inquiryLink: 'Solicitar otros servicios',
+        inquiryLink: 'Proyectos a medida',
         faqLink: 'Preguntas frecuentes',
         accessTitle: 'Panel y Demos',
         accessDesc: 'Explora el panel real con datos de demostración o inicia sesión.',
         enterPanel: 'Entrar al panel',
         demoServices: 'Demo Servicios',
-        demoRetail: 'Demo Comercio'
+        demoRetail: 'Demo Comercio',
+        servicesPage: 'Todos los servicios',
+        aboutPage: 'Sobre NEO'
       }
     },
     hero: {
@@ -779,16 +777,19 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
     featuresSection: {
       eyebrow: 'Áreas de acción',
       heading: 'Presencia digital, IA multicanal y software en un solo ecosistema.',
+      directAnswer:
+        'NEO ofrece tres áreas independientes o integradas: páginas web y agregador de links, IA para WhatsApp, Instagram y correo, y software operativo a medida.',
       cards: [
         {
           id: 'web',
           headline: 'Web y Links',
           subhead: 'Landing Pages y Agregador de Links',
           body: 'Diseñamos páginas de alta conversión y hubs de links personalizados con la identidad visual de tu marca y carga instantánea.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-landing-page.png',
+          imageAlt: 'Pantalla de landing page y agregador de links personalizado de NEO',
           secondaryCta: 'Ver detalles',
           primaryCta: 'Solicitar sitio',
+          servicePath: '/servicos/landing-pages',
           actionTarget: 'orcamento'
         },
         {
@@ -796,10 +797,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'IA Multicanal',
           subhead: 'WhatsApp, Instagram y Correo',
           body: 'Agentes entrenados con las reglas de tu negocio que responden con tono humano, leen fotos, audios y PDFs y ceden al equipo en 1 clic.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-inbox-whatsapp.png',
+          imageAlt: 'Pantalla del panel de WhatsApp con IA de NEO',
           secondaryCta: 'Ver planes',
-          primaryCta: 'Probar panel',
+          primaryCta: 'Ver servicio',
+          servicePath: '/servicos/ia-whatsapp',
           actionTarget: 'planos'
         },
         {
@@ -807,10 +809,11 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           headline: 'Software y Tecnología',
           subhead: 'Sistemas a medida y Panel NEO',
           body: 'Paneles operativos, catálogo en vivo, agenda con comisiones, integraciones API y automatizaciones para eliminar cuellos de botella.',
-          imageUrl:
-            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/screens/screen-agenda.png',
+          imageAlt: 'Panel modular de software NEO con integraciones API',
           secondaryCta: 'Ver demo',
-          primaryCta: 'Hablar del proyecto',
+          primaryCta: 'Ver servicio',
+          servicePath: '/servicos/software-sob-medida',
           actionTarget: 'demo-retail'
         }
       ],
@@ -837,10 +840,12 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
       heading: 'Planes claros para automatizar tu WhatsApp.',
       subtitle:
         'Elige el ciclo de la plataforma NEO para WhatsApp con IA. ¿Buscas Landing Page, Agregador de Links, IA en Instagram/Correo o software a medida? Solicítalo abajo.',
+      directAnswer:
+        'La IA para WhatsApp de NEO cuesta US$ 39/mes (Anual), US$ 49/mes (Semestral) o US$ 59/mes (Mensual) con cancelación libre en el Mensual.',
       customBannerTitle: '¿Necesitas Landing Page, Agregador de Links, IA en Instagram/Correo o software propio?',
       customBannerText:
         'Completa nuestro formulario rápido en 2 pasos eligiendo tu rubro y servicios de interés para armar una propuesta a medida.',
-      customBannerCta: 'Solicitar otros servicios',
+      customBannerCta: 'Proyectos a medida',
       currency: 'US$',
       plans: [
         {
@@ -892,43 +897,58 @@ export const LANDING_COPY: Record<Language, LandingCopy> = {
           cta: 'Asegurar plan Anual',
           featured: true
         }
-      ]
+      ],
+      billingPolicy: {
+        title: 'Pago y cancelación transparentes',
+        paymentSummary: 'Pago mediante PIX, tarjeta o boleto según tu ciclo, sin cargos ocultos.',
+        cancellationSummary:
+          'Cancela el plan Mensual en cualquier momento sin penalidad. En ciclos Semestral y Anual puedes desactivar la renovación antes del próximo vencimiento.',
+        items: [
+          { label: 'Medios de pago', text: 'PIX, tarjeta de crédito o boleto con historial claro.' },
+          { label: 'Sin permanencia en Mensual', text: 'Cancela cuando quieras manteniendo acceso hasta el fin del período pago.' },
+          { label: 'Ciclos cerrados', text: 'Semestral y Anual aseguran el descuento y permiten cancelar renovación.' }
+        ]
+      }
     },
     faqSection: {
       heading: 'Preguntas frecuentes',
+      directAnswer: 'Respuestas claras sobre precios, plazos, cambio de número, privacidad y cancelación.',
       items: [
         {
-          q: '¿Qué soluciones desarrolla NEO además de IA para WhatsApp?',
-          a: 'Trabajamos como estudio de tecnología y software: creamos landing pages de alta conversión, agregadores de links personalizados, IA para WhatsApp, Instagram y correo, y paneles a medida.'
+          q: '¿Cuánto cuesta NEO?',
+          a: 'Los planes de IA para WhatsApp cuestan US$ 59/mes (Mensual), US$ 49/mes (Semestral) o US$ 39/mes (Anual). Proyectos web y software a medida tienen presupuesto tras el briefing.'
+        },
+        {
+          q: '¿Cuál es el plazo de implementación?',
+          a: 'WhatsApp IA en 2 a 5 días hábiles, agregador de links en 3 a 5 días hábiles, landing pages en 7 a 14 días hábiles y software a medida por etapas.'
+        },
+        {
+          q: '¿Puedo cambiar el número de WhatsApp sin perder datos?',
+          a: 'Sí. Solo escanea el nuevo QR Code: clientes, catálogo, agenda y presupuestos permanecen intactos.'
+        },
+        {
+          q: '¿Cómo se protegen los datos?',
+          a: 'Aislamiento estricto por empresa (multi-tenant), cifrado HTTPS/TLS, protecciones OWASP y cumplimiento de privacidad.'
         },
         {
           q: '¿Puedo contratar solo una landing page o un agregador de links?',
-          a: 'Sí. Cada solución funciona por separado o integrada. Puedes lanzar tu sitio o hub de links hoy y sumar canales con IA después.'
+          a: 'Sí. Cada solución funciona por separado o integrada.'
         },
         {
-          q: '¿Cómo funciona la IA en WhatsApp, Instagram y Correo?',
-          a: 'Entrenamos la IA con tus datos reales (productos, servicios, horarios y reglas). Responde con tono natural, lee fotos, audios y PDFs y cede al equipo en 1 clic.'
-        },
-        {
-          q: '¿Mi WhatsApp o Instagram puede ser bloqueado?',
-          a: 'NEO solo responde a clientes que inician contacto o esperan avisos, con ritmo humano y sin envíos masivos no solicitados.'
-        },
-        {
-          q: '¿En qué se diferencia el agregador de links de NEO?',
-          a: 'Se diseña con la identidad exacta de tu marca, dominio propio, carga veloz, medición de clics e integración directa con WhatsApp y campañas.'
-        },
-        {
-          q: '¿Adaptan el software a mi rubro?',
-          a: 'Sí. La plataforma es modular (Comercio, Servicios, Clínicas, Oficinas u Operación Completa) y también desarrollamos integraciones a medida.'
-        },
-        {
-          q: '¿Tiene permanencia mínima?',
-          a: 'El plan Mensual de IA para WhatsApp no tiene permanencia. Los proyectos web y de software a medida tienen alcance y plazo definidos tras el briefing.'
+          q: '¿Cómo funcionan el pago y la cancelación?',
+          a: 'Pago por PIX, tarjeta o boleto. Cancelación libre en Mensual y desactivación de renovación en ciclos cerrados.'
         }
       ]
     },
     footer: {
       tagline: 'Soluciones Digitales & IA',
+      servicesTitle: 'Servicios',
+      companyTitle: 'Empresa',
+      accessTitle: 'Acceso',
+      servicesAll: 'Todos los servicios',
+      about: 'Sobre NEO',
+      plans: 'Planes IA WhatsApp',
+      faq: 'Preguntas frecuentes',
       demoServices: 'Demo Servicios',
       demoRetail: 'Demo Comercio',
       admin: 'Admin'

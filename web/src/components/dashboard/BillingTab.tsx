@@ -51,6 +51,12 @@ import {
 import { RegisteredClientsSidePanel } from '../RegisteredClientsSidePanel';
 import { CnpjLookupField } from '../CnpjLookupField';
 
+const WhatsAppLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 32 32" className={`${className} shrink-0`} fill="currentColor" aria-hidden="true">
+    <path d="M16.002 3C8.832 3 3 8.832 3 16.002c0 2.295.6 4.534 1.74 6.508L3 29l6.68-1.712A12.95 12.95 0 0 0 16.002 29C23.17 29 29 23.17 29 16.002 29 8.832 23.17 3 16.002 3Zm0 23.62c-1.99 0-3.938-.535-5.635-1.547l-.404-.24-3.964 1.016 1.058-3.864-.263-.42a10.56 10.56 0 0 1-1.622-5.563c0-5.862 4.77-10.632 10.63-10.632 2.84 0 5.51 1.106 7.518 3.114a10.563 10.563 0 0 1 3.112 7.518c0 5.86-4.77 10.618-10.43 10.618Zm5.83-7.95c-.32-.16-1.89-.932-2.182-1.04-.293-.106-.506-.16-.72.16-.212.32-.824 1.04-1.01 1.253-.186.214-.373.24-.692.08-.32-.16-1.35-.498-2.572-1.588-.95-.847-1.592-1.894-1.778-2.214-.187-.32-.02-.493.14-.652.144-.143.32-.373.48-.56.16-.186.213-.32.32-.533.106-.214.053-.4-.027-.56-.08-.16-.72-1.733-.986-2.373-.26-.623-.523-.538-.72-.548l-.613-.01c-.213 0-.56.08-.853.4-.293.32-1.12 1.093-1.12 2.666 0 1.572 1.146 3.092 1.306 3.306.16.213 2.256 3.445 5.465 4.83.763.33 1.36.526 1.825.674.766.244 1.464.21 2.015.127.615-.092 1.89-.773 2.156-1.52.266-.746.266-1.386.186-1.52-.08-.133-.293-.213-.613-.373Z" />
+  </svg>
+);
+
 export interface BillingItem {
   id: string;
   tenantId?: string;
@@ -356,6 +362,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     left: number;
     top: number;
     showStatusSub: boolean;
+    showSendSub?: boolean;
   } | null>(null);
 
   const [contextMenu, setContextMenu] = useState<{
@@ -363,6 +370,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     left: number;
     top: number;
     showStatusSub: boolean;
+    showSendSub?: boolean;
   } | null>(null);
 
   // Modal Criar / Editar + Dropzone + WhatsApp Picker + Sugestão de Cadastro de Cliente
@@ -406,7 +414,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     setTimeout(() => setShaking(false), 380);
   }
 
-  // Fecha todos os menus ao clicar fora / pressionar Escape
+  // Fecha todos os menus ao clicar fora / pressionar Escape (e limpa seleções ao clicar fora das linhas)
   useEffect(() => {
     const closeAll = () => {
       setStatusPopover(null);
@@ -414,16 +422,23 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       setRowMenu(null);
       setContextMenu(null);
     };
+    const onWindowClick = (e: MouseEvent) => {
+      closeAll();
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-selectable-row="true"], [data-selection-keep="true"], .nx-modal-backdrop, [role="dialog"]')) {
+        setSelectedIds([]);
+      }
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeAll();
         setSelectedIds([]);
       }
     };
-    window.addEventListener('click', closeAll);
+    window.addEventListener('click', onWindowClick);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('click', closeAll);
+      window.removeEventListener('click', onWindowClick);
       window.removeEventListener('keydown', onKey);
     };
   }, []);
@@ -509,14 +524,56 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     };
   }, [monthAndSearchDocs, todayIso]);
 
-  const statusFilterTabs: Array<{ key: StatusTabFilter; label: string; count: number; dot: string }> = useMemo(
+  const statusFilterTabs: Array<{
+    key: StatusTabFilter;
+    label: string;
+    count: number;
+    dot: string;
+    tooltip: string;
+  }> = useMemo(
     () => [
-      { key: 'ALL', label: 'Todos', count: statusCounts.ALL, dot: 'bg-zinc-400' },
-      { key: 'OPEN', label: 'Em aberto', count: statusCounts.OPEN, dot: 'bg-violet-500' },
-      { key: 'PENDING', label: 'Vencendo', count: statusCounts.PENDING, dot: 'bg-amber-500' },
-      { key: 'OVERDUE', label: 'Atrasados', count: statusCounts.OVERDUE, dot: 'bg-rose-500' },
-      { key: 'PAYMENT_REPORTED', label: 'Informou pagamento', count: statusCounts.PAYMENT_REPORTED, dot: 'bg-sky-500' },
-      { key: 'PAID', label: 'Pagos', count: statusCounts.PAID, dot: 'bg-emerald-500' }
+      {
+        key: 'ALL',
+        label: 'Todos',
+        count: statusCounts.ALL,
+        dot: 'bg-zinc-400',
+        tooltip: 'Total de cobranças no mês e pesquisa selecionados.'
+      },
+      {
+        key: 'OPEN',
+        label: 'Em aberto',
+        count: statusCounts.OPEN,
+        dot: 'bg-violet-500',
+        tooltip: 'Cobranças ativas com vencimento acima de 3 dias ou sem data definida.'
+      },
+      {
+        key: 'PENDING',
+        label: 'Vencendo',
+        count: statusCounts.PENDING,
+        dot: 'bg-amber-500',
+        tooltip: 'Cobranças em aberto com vencimento hoje ou nos próximos 3 dias.'
+      },
+      {
+        key: 'OVERDUE',
+        label: 'Atrasados',
+        count: statusCounts.OVERDUE,
+        dot: 'bg-rose-500',
+        tooltip: 'Cobranças em aberto cuja data de vencimento já passou.'
+      },
+      {
+        key: 'PAYMENT_REPORTED',
+        label: 'Informou pagamento',
+        count: statusCounts.PAYMENT_REPORTED,
+        dot: 'bg-sky-500',
+        tooltip: 'Cliente enviou comprovante ou informou pagamento; aguarda conferência e baixa.'
+      },
+      {
+        key: 'PAID',
+        label: 'Pagos',
+        count: statusCounts.PAID,
+        dot: 'bg-emerald-500',
+        tooltip: 'Cobranças já quitadas e baixadas no período selecionado.'
+      }
     ],
     [statusCounts]
   );
@@ -963,6 +1020,33 @@ export const BillingTab: React.FC<BillingTabProps> = ({
     }
   }
 
+  async function handleSendEmailIds(docIds: string[]) {
+    if (docIds.length === 0) return;
+    setBusyActionId(docIds[0]);
+    try {
+      if (docIds.length === 1) {
+        const res = await apiFetch(`/api/tenants/${tenantSlug}/documents/${docIds[0]}/send-email`, {
+          method: 'POST',
+          timeoutMs: 25000
+        });
+        onNotify(`Cobrança enviada por e-mail para ${res.email}.`);
+      } else {
+        const res = await apiFetch(`/api/tenants/${tenantSlug}/documents/bulk-send-email`, {
+          method: 'POST',
+          timeoutMs: 45000,
+          body: JSON.stringify({ ids: docIds })
+        });
+        const skippedMsg = res.skippedCount > 0 ? ` (${res.skippedCount} sem e-mail válido)` : '';
+        onNotify(`${res.sentCount} de ${res.total} cobranças enviadas por e-mail${skippedMsg}.`);
+      }
+      await onRefresh();
+    } catch (err: any) {
+      onNotify(err.message || 'Não foi possível enviar a cobrança por e-mail.');
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
   async function handleDownloadSingle(docId: string, kind: 'nf' | 'boleto', fallbackName: string) {
     try {
       const savedName = await apiDownloadBlob(
@@ -1061,7 +1145,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       targetIds,
       left: pos.left,
       top: pos.top,
-      showStatusSub: false
+      showStatusSub: false,
+      showSendSub: false
     });
   }
 
@@ -1161,7 +1246,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           data-testid="billing-mobile-financial-summary"
           className="nx-spotlight-card px-3 py-3 grid grid-cols-3 divide-x divide-[var(--nx-border)] text-center"
         >
-          <div className="px-1.5 min-w-0">
+          <div
+            className="px-1.5 min-w-0 cursor-default"
+            data-tooltip="Soma dos valores de Em aberto + Vencendo + Atrasados + Informou pagamento no período filtrado."
+          >
             <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
               Em andamento
             </div>
@@ -1169,7 +1257,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               {formatMoneyStrict(financialSummary.inProgress)}
             </div>
           </div>
-          <div className="px-1.5 min-w-0">
+          <div
+            className="px-1.5 min-w-0 cursor-default"
+            data-tooltip="Soma dos valores de todas as cobranças marcadas como Pagas no período filtrado."
+          >
             <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
               Finalizados
             </div>
@@ -1177,7 +1268,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               {formatMoneyStrict(financialSummary.finalized)}
             </div>
           </div>
-          <div className="px-1.5 min-w-0">
+          <div
+            className="px-1.5 min-w-0 cursor-default"
+            data-tooltip="Soma geral de Em andamento + Finalizados no período filtrado (exclui rascunhos)."
+          >
             <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight truncate mb-0.5">
               Total
             </div>
@@ -1204,6 +1298,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 <button
                   key={`mob-${tab.key}`}
                   type="button"
+                  data-tooltip={tab.tooltip}
                   onClick={() => setStatusTab(tab.key)}
                   className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                     active
@@ -1240,6 +1335,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             return (
               <div
                 key={`mob-bill-${doc.id}`}
+                data-selectable-row="true"
+                onMouseDown={(e) => {
+                  if (e.shiftKey) e.preventDefault();
+                }}
                 onClick={(e) => handleRowSelectClick(e, idx, doc.id)}
                 onContextMenu={(e) => handleRowContextMenu(e, doc)}
                 className={`nx-card-interactive p-4 !rounded-2xl space-y-3 transition-colors ${
@@ -1355,7 +1454,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       e.stopPropagation();
                       const rect = e.currentTarget.getBoundingClientRect();
                       const pos = clampMenuPos(rect.right - 220, rect.bottom + 6, 220, 260);
-                      setRowMenu({ doc, left: pos.left, top: pos.top, showStatusSub: false });
+                      setRowMenu({ doc, left: pos.left, top: pos.top, showStatusSub: false, showSendSub: false });
                     }}
                     className="h-9 w-9 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] transition-colors flex items-center justify-center active:scale-95 shrink-0"
                     aria-label="Mais ações"
@@ -1393,6 +1492,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     key={tab.key}
                     type="button"
                     data-testid={`billing-status-tab-${tab.key}`}
+                    data-tooltip={tab.tooltip}
                     onClick={() => setStatusTab(tab.key)}
                     className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
                       active
@@ -1421,7 +1521,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             data-testid="billing-financial-summary"
             className="flex items-center gap-4 shrink-0"
           >
-            <div className="text-right">
+            <div
+              className="text-right cursor-default"
+              data-tooltip="Soma dos valores de Em aberto + Vencendo + Atrasados + Informou pagamento no período filtrado."
+            >
               <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
                 Em andamento
               </div>
@@ -1435,7 +1538,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
             <div className="w-px h-7 bg-[var(--nx-border)] shrink-0" aria-hidden="true" />
 
-            <div className="text-right">
+            <div
+              className="text-right cursor-default"
+              data-tooltip="Soma dos valores de todas as cobranças marcadas como Pagas no período filtrado."
+            >
               <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
                 Finalizados
               </div>
@@ -1449,7 +1555,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
             <div className="w-px h-7 bg-[var(--nx-border)] shrink-0" aria-hidden="true" />
 
-            <div className="text-right">
+            <div
+              className="text-right cursor-default"
+              data-tooltip="Soma geral de Em andamento + Finalizados no período filtrado (exclui rascunhos)."
+            >
               <div className="text-[11px] font-medium text-[var(--nx-muted)] leading-tight mb-0.5">
                 Total
               </div>
@@ -1492,6 +1601,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     <tr
                       key={doc.id}
                       data-testid={`billing-row-${doc.id}`}
+                      data-selectable-row="true"
+                      onMouseDown={(e) => {
+                        if (e.shiftKey) e.preventDefault();
+                      }}
                       onClick={(e) => handleRowSelectClick(e, idx, doc.id)}
                       onContextMenu={(e) => handleRowContextMenu(e, doc)}
                       className={`cursor-pointer transition-colors ${
@@ -1656,7 +1769,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                                 doc,
                                 left: pos.left,
                                 top: pos.top,
-                                showStatusSub: false
+                                showStatusSub: false,
+                                showSendSub: false
                               });
                             }}
                             title="Ações da cobrança"
@@ -1817,26 +1931,104 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               <span>Editar</span>
             </button>
 
+            {/* Enviar -> expande WhatsApp e E-mail (padrão Vendas) */}
             <button
               type="button"
-              onClick={() => {
-                const d = rowMenu.doc;
-                setRowMenu(null);
-                handleRemindIds([d.id]);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
-              title="Envia via WhatsApp (e e-mail quando conectado)"
+              data-testid="billing-menu-send-toggle"
+              onClick={() =>
+                setRowMenu((prev) =>
+                  prev ? { ...prev, showSendSub: !prev.showSendSub, showStatusSub: false } : null
+                )
+              }
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] text-left transition-colors"
             >
-              <Send className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Cobrar agora</span>
+              <span className="inline-flex items-center gap-2">
+                <Send className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+                <span>Enviar</span>
+              </span>
+              <ChevronRight
+                className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${
+                  rowMenu.showSendSub ? 'rotate-90' : ''
+                }`}
+              />
             </button>
+
+            {rowMenu.showSendSub && (() => {
+              const target = rowMenu.doc;
+              const hasPhone = Boolean(
+                String(target.customerPhone || '').replace(/\D/g, '').length >= 10
+              );
+              const hasEmail = Boolean(
+                target.customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target.customerEmail)
+              );
+              return (
+                <div
+                  data-testid="billing-menu-send-submenu"
+                  className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3"
+                >
+                  <button
+                    type="button"
+                    disabled={!hasPhone}
+                    data-testid="billing-send-whatsapp-btn"
+                    onClick={() => {
+                      if (!hasPhone) return;
+                      setRowMenu(null);
+                      handleRemindIds([target.id]);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasPhone
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <WhatsAppLogoIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          hasPhone ? 'text-[#25D366]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>WhatsApp</span>
+                    </span>
+                    {!hasPhone && <span className="text-[10px]">Sem fone</span>}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!hasEmail}
+                    data-testid="billing-send-email-btn"
+                    onClick={() => {
+                      if (!hasEmail) return;
+                      setRowMenu(null);
+                      handleSendEmailIds([target.id]);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasEmail
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Mail
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          hasEmail ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>E-mail</span>
+                    </span>
+                    {!hasEmail && <span className="text-[10px]">Sem e-mail</span>}
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Submenu Alterar status */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() =>
-                  setRowMenu((prev) => (prev ? { ...prev, showStatusSub: !prev.showStatusSub } : null))
+                  setRowMenu((prev) =>
+                    prev ? { ...prev, showStatusSub: !prev.showStatusSub, showSendSub: false } : null
+                  )
                 }
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
               >
@@ -1913,6 +2105,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         createPortal(
           <div
             data-testid="billing-context-menu"
+            data-selection-keep="true"
             onClick={(e) => e.stopPropagation()}
             style={{ left: contextMenu.left, top: contextMenu.top }}
             className="fixed z-[9994] w-64 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-2xl p-1.5 space-y-0.5"
@@ -1994,26 +2187,105 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  setContextMenu((prev) =>
+                    prev ? { ...prev, showSendSub: !prev.showSendSub, showStatusSub: false } : null
+                  )
+                }
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Send className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
+                  <span>
+                    Enviar {contextMenu.targetIds.length > 1 ? `(${contextMenu.targetIds.length})` : ''}
+                  </span>
+                </span>
+                <ChevronRight
+                  className={`w-3.5 h-3.5 opacity-60 transition-transform ${
+                    contextMenu.showSendSub ? 'rotate-90' : ''
+                  }`}
+                />
+              </button>
+              {contextMenu.showSendSub && (() => {
                 const ids = contextMenu.targetIds;
-                setContextMenu(null);
-                handleRemindIds(ids);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
-            >
-              <Send className="w-3.5 h-3.5 text-emerald-500" />
-              <span>
-                Cobrar agora {contextMenu.targetIds.length > 1 ? `(${contextMenu.targetIds.length})` : ''}
-              </span>
-            </button>
+                const phoneCount = contextDocs.filter(
+                  (d) => String(d.customerPhone || '').replace(/\D/g, '').length >= 10
+                ).length;
+                const emailCount = contextDocs.filter(
+                  (d) => d.customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.customerEmail)
+                ).length;
+                const hasAnyPhone = phoneCount > 0;
+                const hasAnyEmail = emailCount > 0;
+                return (
+                  <div className="ml-3 pl-2 border-l border-[var(--nx-border)] space-y-1 py-1">
+                    <button
+                      type="button"
+                      disabled={!hasAnyPhone}
+                      onClick={() => {
+                        if (!hasAnyPhone) return;
+                        setContextMenu(null);
+                        handleRemindIds(ids);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                        hasAnyPhone
+                          ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                          : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <WhatsAppLogoIcon
+                          className={`w-4 h-4 shrink-0 ${
+                            hasAnyPhone ? 'text-[#25D366]' : 'text-[var(--nx-muted)]'
+                          }`}
+                        />
+                        <span>
+                          WhatsApp {ids.length > 1 && hasAnyPhone ? `(${phoneCount})` : ''}
+                        </span>
+                      </span>
+                      {!hasAnyPhone && <span className="text-[10px]">Sem fone</span>}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!hasAnyEmail}
+                      onClick={() => {
+                        if (!hasAnyEmail) return;
+                        setContextMenu(null);
+                        handleSendEmailIds(ids);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                        hasAnyEmail
+                          ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                          : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Mail
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            hasAnyEmail ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                          }`}
+                        />
+                        <span>
+                          E-mail {ids.length > 1 && hasAnyEmail ? `(${emailCount})` : ''}
+                        </span>
+                      </span>
+                      {!hasAnyEmail && <span className="text-[10px]">Sem e-mail</span>}
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
 
             <div>
               <button
                 type="button"
                 onClick={() =>
-                  setContextMenu((prev) => (prev ? { ...prev, showStatusSub: !prev.showStatusSub } : null))
+                  setContextMenu((prev) =>
+                    prev ? { ...prev, showStatusSub: !prev.showStatusSub, showSendSub: false } : null
+                  )
                 }
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]"
               >

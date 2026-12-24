@@ -18,17 +18,27 @@ import {
   Edit3,
   Trash2,
   FileText,
+  Mail,
   MoreVertical,
   Users,
   List,
   CalendarDays,
+  Columns3,
   MessageSquare,
   Phone,
-  ExternalLink
+  ExternalLink,
+  CalendarOff
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import JellyRadio from '../reactbits/JellyRadio';
 import { NeoSortButton, AGENDA_SCOPE_OPTIONS } from '../NeoToolbarControls';
+import AgendaWeekView from './AgendaWeekView';
+
+const WhatsAppLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 32 32" className={`${className} shrink-0`} fill="currentColor" aria-hidden="true">
+    <path d="M16.002 3C8.832 3 3 8.832 3 16.002c0 2.295.6 4.534 1.74 6.508L3 29l6.68-1.712A12.95 12.95 0 0 0 16.002 29C23.17 29 29 23.17 29 16.002 29 8.832 23.17 3 16.002 3Zm0 23.62c-1.99 0-3.938-.535-5.635-1.547l-.404-.24-3.964 1.016 1.058-3.864-.263-.42a10.56 10.56 0 0 1-1.622-5.563c0-5.862 4.77-10.632 10.63-10.632 2.84 0 5.51 1.106 7.518 3.114a10.563 10.563 0 0 1 3.112 7.518c0 5.86-4.77 10.618-10.43 10.618Zm5.83-7.95c-.32-.16-1.89-.932-2.182-1.04-.293-.106-.506-.16-.72.16-.212.32-.824 1.04-1.01 1.253-.186.214-.373.24-.692.08-.32-.16-1.35-.498-2.572-1.588-.95-.847-1.592-1.894-1.778-2.214-.187-.32-.02-.493.14-.652.144-.143.32-.373.48-.56.16-.186.213-.32.32-.533.106-.214.053-.4-.027-.56-.08-.16-.72-1.733-.986-2.373-.26-.623-.523-.538-.72-.548l-.613-.01c-.213 0-.56.08-.853.4-.293.32-1.12 1.093-1.12 2.666 0 1.572 1.146 3.092 1.306 3.306.16.213 2.256 3.445 5.465 4.83.763.33 1.36.526 1.825.674.766.244 1.464.21 2.015.127.615-.092 1.89-.773 2.156-1.52.266-.746.266-1.386.186-1.52-.08-.133-.293-.213-.613-.373Z" />
+  </svg>
+);
 
 export interface AgendaFeaturesConfig {
   manualAgenda: boolean;
@@ -36,6 +46,51 @@ export interface AgendaFeaturesConfig {
   clientSelfBooking: boolean;
   whatsappCommand: boolean;
   confirmationLeadHours: number;
+  almostFullThresholdPct?: number;
+}
+
+export interface DayAvailabilityMeta {
+  date: string;
+  isOpen: boolean;
+  status: 'available' | 'almost_full' | 'full' | 'closed';
+  statusLabel: string;
+  occupancyPct: number;
+  isHoliday: boolean;
+  holidayName?: string | null;
+  isSpecialHours: boolean;
+  specialHoursReason?: string | null;
+  reason?: string | null;
+  periods: Array<{ open: string; close: string }>;
+  availableCount: number;
+  busyCount: number;
+  bookedMinutes: number;
+  totalCapacityMinutes: number;
+  nextFreeTime?: string | null;
+  byProfessional?: Array<{
+    id: string;
+    name: string;
+    occupancyPct: number;
+    status: 'available' | 'almost_full' | 'full' | 'closed';
+    statusLabel: string;
+  }>;
+}
+
+interface MonthAvailabilityResponse {
+  month: string;
+  durationMinutes: number;
+  almostFullThresholdPct: number;
+  activeProfessionalsCount: number;
+  professionals?: Array<{ id: string; name: string }>;
+  days: Record<string, DayAvailabilityMeta>;
+  holidays: Array<{
+    date: string;
+    dateBr: string;
+    name: string;
+    isHoliday: boolean;
+    isSpecialHours: boolean;
+    isOpen: boolean;
+    periods: Array<{ open: string; close: string }>;
+  }>;
 }
 
 export interface AgendaAppointmentItem {
@@ -44,6 +99,7 @@ export interface AgendaAppointmentItem {
   address?: string | null;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string | null;
   serviceId?: string | null;
   professionalId?: string | null;
   scheduledAt: string;
@@ -270,7 +326,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => toLocalDateKey(today), [today]);
 
-  const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
+  const [viewMode, setViewMode] = useState<'calendar' | 'week' | 'table'>('calendar');
   const [statusFilter, setStatusFilter] = useState<ConfirmationFilter>('ALL');
   const [search, setSearch] = useState('');
 
@@ -284,11 +340,126 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
   const [sendingConfId, setSendingConfId] = useState<string | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
+  const [monthStatus, setMonthStatus] = useState<MonthAvailabilityResponse | null>(null);
+  const [selectedProfId, setSelectedProfId] = useState<string>('ALL');
   const [rowMenu, setRowMenu] = useState<{
     appt: AgendaAppointmentItem;
     x: number;
     y: number;
+    showSendSub?: boolean;
   } | null>(null);
+
+  const monthKey = useMemo(
+    () => `${monthCursor.getFullYear()}-${String(monthCursor.getMonth() + 1).padStart(2, '0')}`,
+    [monthCursor]
+  );
+
+  // Busca ocupação, status (disponível/quase cheio/cheio/fechado) e feriados do mês
+  useEffect(() => {
+    let active = true;
+    if (!tenantSlug) return;
+    const profQuery =
+      selectedProfId !== 'ALL' ? `&professionalId=${encodeURIComponent(selectedProfId)}` : '';
+    apiFetch(`/api/tenants/${tenantSlug}/agenda/month-status?month=${monthKey}${profQuery}`)
+      .then((res) => {
+        if (!active || !res?.days) return;
+        setMonthStatus(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tenantSlug, monthKey, selectedProfId, appointments, agendaFeatures.almostFullThresholdPct]);
+
+  const availableProfessionals = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of monthStatus?.professionals || []) {
+      if (p?.id && p?.name) map.set(p.id, p.name);
+    }
+    for (const a of appointments) {
+      if (a.professional?.id && a.professional?.name) {
+        map.set(a.professional.id, a.professional.name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [monthStatus?.professionals, appointments]);
+
+  const profFilterOptions = useMemo(
+    () => [
+      { key: 'ALL', label: 'Toda equipe', icon: Users },
+      ...availableProfessionals.map((p) => ({
+        key: p.id,
+        label: p.name,
+        icon: Users
+      }))
+    ],
+    [availableProfessionals]
+  );
+
+  const selectedDayMeta = monthStatus?.days?.[selectedDayKey] || null;
+  const activeThreshold =
+    monthStatus?.almostFullThresholdPct ?? (Number(agendaFeatures.almostFullThresholdPct) || 80);
+
+  function buildByProfTooltipSuffix(meta?: DayAvailabilityMeta | null): string {
+    if (
+      selectedProfId !== 'ALL' ||
+      !meta?.byProfessional ||
+      meta.byProfessional.length <= 1
+    ) {
+      return '';
+    }
+    const parts = meta.byProfessional.map((p) => {
+      const tag =
+        p.status === 'full'
+          ? 'Cheio'
+          : p.status === 'almost_full'
+          ? 'Quase cheio'
+          : 'Livre';
+      return `${p.name}: ${p.occupancyPct}% (${tag})`;
+    });
+    return ` · Equipes: ${parts.join(' | ')}`;
+  }
+
+  function getDayStatusBadge(meta?: DayAvailabilityMeta | null) {
+    if (!meta) return null;
+    if (meta.status === 'closed') {
+      return {
+        label: 'Fechado',
+        barClass: 'bg-neutral-400/70',
+        badgeClass:
+          'bg-neutral-200/80 text-neutral-600 dark:bg-neutral-800/80 dark:text-neutral-300 border-neutral-300/70 dark:border-neutral-700/70',
+        tooltip: meta.holidayName
+          ? `Fechado — Feriado: ${meta.holidayName}`
+          : meta.reason || 'Estabelecimento fechado nesta data'
+      };
+    }
+    const profSuffix = buildByProfTooltipSuffix(meta);
+    if (meta.status === 'full') {
+      return {
+        label: `Cheio (${meta.occupancyPct}%)`,
+        barClass: 'bg-rose-500',
+        badgeClass:
+          'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
+        tooltip: `Agenda cheia (${meta.occupancyPct}% ocupada — nenhum horário livre para 60 min).${profSuffix}`
+      };
+    }
+    if (meta.status === 'almost_full') {
+      return {
+        label: `Quase cheio (${meta.occupancyPct}%)`,
+        barClass: 'bg-amber-500',
+        badgeClass:
+          'bg-amber-500/14 text-amber-800 dark:text-amber-300 border-amber-500/35',
+        tooltip: `Quase cheio (${meta.occupancyPct}% ocupada, limite ${activeThreshold}%). ${meta.availableCount} horário(s) livre(s) para 60 min.${profSuffix}`
+      };
+    }
+    return {
+      label: `Disponível (${meta.occupancyPct}%)`,
+      barClass: 'bg-emerald-500',
+      badgeClass:
+        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+      tooltip: `Disponível (${meta.occupancyPct}% ocupada). ${meta.availableCount} horário(s) livre(s) para 60 min.${profSuffix}`
+    };
+  }
 
   function handleCopyPhone(apptId: string, rawPhone: string) {
     const formatted = formatPhoneBrDisplay(rawPhone);
@@ -327,7 +498,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
     const menuHeight = 290;
     const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
     const y = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8));
-    setRowMenu((prev) => (prev?.appt.id === appt.id ? null : { appt, x, y }));
+    setRowMenu((prev) => (prev?.appt.id === appt.id ? null : { appt, x, y, showSendSub: false }));
   }
 
   // Contadores por status de confirmação
@@ -357,6 +528,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
     const q = search.trim().toLowerCase();
     return appointments
       .filter((a) => {
+        if (selectedProfId !== 'ALL' && a.professional?.id !== selectedProfId) return false;
         const s = String(a.confirmationStatus || 'PENDING').toUpperCase();
         if (statusFilter === 'CONFIRMED' && s !== 'CONFIRMED') return false;
         if (statusFilter === 'AWAITING_REPLY' && s !== 'AWAITING_REPLY') return false;
@@ -375,7 +547,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         );
       })
       .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
-  }, [appointments, statusFilter, search]);
+  }, [appointments, statusFilter, search, selectedProfId]);
 
   // Agrupamento por data (YYYY-MM-DD) para os dots no calendário
   const byDayMap = useMemo(() => {
@@ -455,6 +627,27 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
       );
     } catch (err: any) {
       onNotify(err.message || 'Erro ao enviar confirmação.');
+    } finally {
+      setSendingConfId(null);
+    }
+  }
+
+  async function handleSendConfirmationEmail(appt: AgendaAppointmentItem) {
+    const email = String(appt.customerEmail || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      onNotify('Cadastre o e-mail deste cliente em Pessoas → Clientes para enviar por e-mail.');
+      return;
+    }
+    setSendingConfId(appt.id);
+    try {
+      const res = await apiFetch(
+        `/api/tenants/${tenantSlug}/appointments/${appt.id}/send-email`,
+        { method: 'POST', timeoutMs: 25000 }
+      );
+      await onRefresh();
+      onNotify(`Confirmação enviada por e-mail para ${res.email}.`);
+    } catch (err: any) {
+      onNotify(err.message || 'Erro ao enviar confirmação por e-mail.');
     } finally {
       setSendingConfId(null);
     }
@@ -667,11 +860,41 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
   }
 
   const statusChipItems = [
-    { key: 'ALL' as const, label: 'Todos', count: counts.all, dot: 'bg-zinc-400' },
-    { key: 'CONFIRMED' as const, label: 'Confirmados', count: counts.confirmed, dot: 'bg-emerald-500' },
-    { key: 'AWAITING_REPLY' as const, label: 'Aguardando', count: counts.awaiting, dot: 'bg-amber-500' },
-    { key: 'DECLINED' as const, label: 'Cancelados', count: counts.declined, dot: 'bg-rose-500' },
-    { key: 'PENDING_OR_NONE' as const, label: 'Sem resposta', count: counts.pendingOrNone, dot: 'bg-orange-500' }
+    {
+      key: 'ALL' as const,
+      label: 'Todos',
+      count: counts.all,
+      dot: 'bg-zinc-400',
+      tooltip: 'Total de compromissos registrados na agenda (todos os status).'
+    },
+    {
+      key: 'CONFIRMED' as const,
+      label: 'Confirmados',
+      count: counts.confirmed,
+      dot: 'bg-emerald-500',
+      tooltip: 'Compromissos confirmados pelo cliente no WhatsApp ou manualmente pela equipe.'
+    },
+    {
+      key: 'AWAITING_REPLY' as const,
+      label: 'Aguardando',
+      count: counts.awaiting,
+      dot: 'bg-amber-500',
+      tooltip: 'Pedido de confirmação enviado no WhatsApp aguardando resposta Sim/Não do cliente.'
+    },
+    {
+      key: 'DECLINED' as const,
+      label: 'Cancelados',
+      count: counts.declined,
+      dot: 'bg-rose-500',
+      tooltip: 'Compromissos cancelados ou desconfirmados. Os horários já foram liberados na agenda.'
+    },
+    {
+      key: 'PENDING_OR_NONE' as const,
+      label: 'Sem resposta',
+      count: counts.pendingOrNone,
+      dot: 'bg-orange-500',
+      tooltip: 'Compromissos ainda sem envio de confirmação ou que não tiveram retorno no prazo.'
+    }
   ];
 
   function renderStatusStrip(keyPrefix: string) {
@@ -681,6 +904,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
         <button
           key={`${keyPrefix}-${pill.key}`}
           type="button"
+          data-tooltip={pill.tooltip}
           onClick={() => setStatusFilter(pill.key)}
           className={`inline-flex items-center gap-2 pl-[calc(0.75rem-1px)] pr-[calc(0.375rem-1px)] h-8 rounded-full text-xs font-semibold whitespace-nowrap border transition-all shrink-0 ${
             active
@@ -715,7 +939,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center justify-start xl:justify-end gap-2 w-full xl:w-auto shrink-0">
-            <div className="relative w-full sm:flex-1 xl:flex-none xl:w-60">
+            <div className="relative w-full sm:flex-1 xl:flex-none xl:w-56">
               <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -738,37 +962,60 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                 className="flex-1 sm:flex-none justify-center"
               />
 
-              <button
-                type="button"
-                onClick={() => onCreateNew(selectedDayKey)}
-                className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap flex-1 sm:flex-none justify-center sm:order-last"
-                data-testid="agenda-new-btn"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span className="leading-none">Novo Serviço</span>
-              </button>
+              {availableProfessionals.length > 1 && (
+                <NeoSortButton
+                  value={selectedProfId}
+                  onChange={setSelectedProfId}
+                  options={profFilterOptions}
+                  defaultLabel="Toda equipe"
+                  defaultIcon={Users}
+                  resetKey={selectedProfId === 'ALL' ? 0 : 1}
+                  testId="agenda-prof-filter"
+                  dropdownWidth={248}
+                  className="flex-1 sm:flex-none justify-center max-w-[190px]"
+                />
+              )}
             </div>
 
             <JellyRadio
               ariaLabel="Modo de visualização da agenda"
               variant="segmented"
-              className="h-10 w-full sm:w-auto shrink-0"
+              activeLabelOnly
+              className="h-10 w-full sm:w-[206px] shrink-0"
               size="sm"
               value={viewMode}
-              onChange={(v) => setViewMode(v as 'calendar' | 'table')}
+              onChange={(v) => setViewMode(v as 'calendar' | 'week' | 'table')}
               items={[
                 {
                   value: 'calendar',
                   icon: <CalendarDays className="w-4 h-4 shrink-0" />,
-                  label: 'Calendário'
+                  label: 'Calendário',
+                  title: 'Calendário'
+                },
+                {
+                  value: 'week',
+                  icon: <Columns3 className="w-4 h-4 shrink-0" />,
+                  label: 'Semana',
+                  title: 'Semana'
                 },
                 {
                   value: 'table',
                   icon: <List className="w-4 h-4 shrink-0" />,
-                  label: 'Tabela'
+                  label: 'Tabela',
+                  title: 'Tabela'
                 }
               ]}
             />
+
+            <button
+              type="button"
+              onClick={() => onCreateNew(selectedDayKey)}
+              className="nx-btn-primary h-10 pl-3.5 pr-[18px] text-xs leading-none whitespace-nowrap w-full sm:w-auto justify-center shrink-0"
+              data-testid="agenda-new-btn"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="leading-none">Novo Serviço</span>
+            </button>
           </div>
         </div>
       </div>
@@ -794,11 +1041,33 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-xs font-bold text-[var(--nx-text)] truncate">
-                  {calendarScope === 'upcoming'
-                    ? `Compromissos (${calendarDisplayedAppointments.length})`
-                    : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="text-xs font-bold text-[var(--nx-text)] truncate"
+                    data-tooltip={
+                      calendarScope === 'upcoming'
+                        ? 'Mostrando todos os compromissos futuros e recentes filtrados.'
+                        : 'Mostrando compromissos agendados para o dia selecionado.'
+                    }
+                  >
+                    {calendarScope === 'upcoming'
+                      ? `Compromissos (${calendarDisplayedAppointments.length})`
+                      : `Dia ${selectedDayKey.split('-').reverse().slice(0, 2).join('/')}`}
+                  </span>
+                  {calendarScope === 'day' && selectedDayMeta && (() => {
+                    const badge = getDayStatusBadge(selectedDayMeta);
+                    if (!badge) return null;
+                    return (
+                      <span
+                        data-tooltip={badge.tooltip}
+                        className={`inline-flex items-center gap-1 h-5 px-2 rounded-full text-[10px] font-semibold border shrink-0 ${badge.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${badge.barClass}`} />
+                        {badge.label}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
@@ -877,6 +1146,8 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
                   {monthCells.map((cell) => {
                     const dayAppts = byDayMap.get(cell.key) || [];
+                    const dayMeta = monthStatus?.days?.[cell.key] || null;
+                    const statusBadge = getDayStatusBadge(dayMeta);
                     const isSelected = calendarScope === 'day' && selectedDayKey === cell.key;
                     const isToday = cell.key === todayKey;
                     const hasConfirmed = dayAppts.some(
@@ -891,6 +1162,12 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
                     const circleTone = isSelected
                       ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] ring-2 ring-[var(--nx-primary)] font-bold shadow-sm'
+                      : dayMeta?.status === 'closed' && cell.inMonth
+                      ? 'bg-neutral-200/80 dark:bg-neutral-800/80 text-neutral-500 dark:text-neutral-400 font-medium'
+                      : dayMeta?.status === 'full' && cell.inMonth
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold'
+                      : dayMeta?.status === 'almost_full' && cell.inMonth
+                      ? 'bg-amber-400/25 text-amber-800 dark:text-amber-300 font-bold'
                       : dayAppts.length > 0 && cell.inMonth
                       ? hasDeclined
                         ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold'
@@ -909,6 +1186,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                       <button
                         key={`mob-cell-${cell.key}`}
                         type="button"
+                        data-tooltip={statusBadge?.tooltip}
                         onClick={() => {
                           setSelectedDayKey(cell.key);
                           setCalendarScope('day');
@@ -1036,11 +1314,11 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
             )}
           </div>
 
-          {/* Desktop (md+): Card unificado com chips de status no topo e 2 colunas (Agenda | Serviços) */}
-          <div className="hidden md:block nx-spotlight-card overflow-hidden">
+          {/* Desktop (md+): Card unificado com chips de status no topo e 2 colunas (Agenda fixa | Serviços com scroll interno) */}
+          <div className="hidden md:flex md:flex-col nx-spotlight-card overflow-hidden md:h-[calc(100dvh-152px)] md:min-h-[540px] md:max-h-[650px]">
             <div
               data-testid="agenda-status-strip"
-              className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap"
+              className="px-4 py-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] flex items-center justify-between gap-3 flex-wrap shrink-0"
             >
               <div className="relative -mx-2 min-w-0 flex-1 max-w-full">
                 <div
@@ -1057,9 +1335,9 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-12 divide-x divide-[var(--nx-border)] items-stretch">
+            <div className="grid grid-cols-12 divide-x divide-[var(--nx-border)] flex-1 min-h-0">
               {/* Coluna Esquerda: Agenda (Calendário Mensal) */}
-              <div className="col-span-5 p-5 space-y-4">
+              <div className="col-span-5 p-5 space-y-4 overflow-y-auto nx-card-scroll">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
                     Agenda
@@ -1070,7 +1348,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                   <div className="text-sm font-bold text-[var(--nx-text)]">
                     {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -1078,7 +1356,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                         setSelectedDayKey(todayKey);
                         setCalendarScope('day');
                       }}
-                      className="h-8 px-3 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center justify-center hover:border-[var(--nx-primary)]"
+                      className="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[11px] font-semibold text-[var(--nx-text)] inline-flex items-center justify-center hover:bg-[var(--nx-surface-alt)] transition-colors"
                     >
                       Hoje
                     </button>
@@ -1089,7 +1367,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                         new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1)
                       )
                     }
-                    className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center hover:border-[var(--nx-primary)]"
+                    className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center transition-colors"
                     aria-label="Mês anterior"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -1101,7 +1379,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                         new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1)
                       )
                     }
-                    className="w-8 h-8 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-bg)] text-[var(--nx-text)] flex items-center justify-center hover:border-[var(--nx-primary)]"
+                    className="w-8 h-8 rounded-lg border-0 bg-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-center transition-colors"
                     aria-label="Próximo mês"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -1121,28 +1399,42 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
 
                 {monthCells.map((cell) => {
                   const dayAppts = byDayMap.get(cell.key) || [];
+                  const dayMeta = monthStatus?.days?.[cell.key] || null;
+                  const statusBadge = getDayStatusBadge(dayMeta);
                   const isSelected = calendarScope === 'day' && selectedDayKey === cell.key;
                   const isToday = cell.key === todayKey;
+                  const cellTooltip = dayMeta
+                    ? `${cell.key.split('-').reverse().slice(0, 2).join('/')} · ${statusBadge?.tooltip || ''}${
+                        dayMeta.isHoliday && dayMeta.holidayName ? ` · Feriado: ${dayMeta.holidayName}` : ''
+                      }${dayMeta.isSpecialHours ? ` · Horário especial (${dayMeta.specialHoursReason || 'Exceção'})` : ''}`
+                    : undefined;
 
                   return (
                     <button
                       key={cell.key}
                       type="button"
+                      data-tooltip={cellTooltip}
                       onClick={() => {
                         setSelectedDayKey(cell.key);
                         setCalendarScope('day');
                       }}
-                      className={`h-11 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
+                      className={`h-12 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all relative overflow-hidden ${
                         isSelected
                           ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00] font-bold'
                           : isToday
                           ? 'bg-[var(--nx-primary-soft)] text-[var(--nx-text)] border-[var(--nx-primary)] font-bold'
-                          : cell.inMonth
-                          ? 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-transparent hover:border-[var(--nx-border-strong)]'
-                          : 'bg-transparent text-[var(--nx-subtle)] opacity-45 border-transparent'
+                          : !cell.inMonth
+                          ? 'bg-transparent text-[var(--nx-subtle)] opacity-40 border-transparent'
+                          : dayMeta?.status === 'closed'
+                          ? 'bg-neutral-100/90 dark:bg-neutral-900/60 text-neutral-400 dark:text-neutral-500 border-transparent hover:border-[var(--nx-border-strong)]'
+                          : dayMeta?.status === 'full'
+                          ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25 hover:border-rose-500/50'
+                          : dayMeta?.status === 'almost_full'
+                          ? 'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:border-amber-500/55'
+                          : 'bg-[var(--nx-bg)] text-[var(--nx-text)] border-transparent hover:border-[var(--nx-border-strong)]'
                       }`}
                     >
-                      <span className="text-xs tabular-data leading-none">
+                      <span className="text-xs tabular-data leading-none flex items-center gap-0.5">
                         {cell.date.getDate()}
                       </span>
                       <div className="flex items-center gap-0.5 h-1.5">
@@ -1155,97 +1447,217 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
                           />
                         ))}
                       </div>
+                      {cell.inMonth && dayMeta && statusBadge && (
+                        <span
+                          aria-hidden="true"
+                          className={`w-5 h-[3px] rounded-full ${statusBadge.barClass} ${
+                            isSelected ? 'opacity-80' : 'opacity-70'
+                          }`}
+                        />
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Legenda de cores */}
-              <div className="pt-3 border-t border-[var(--nx-border)] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[var(--nx-muted)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Confirmado
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  Aguardando
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  Cancelado
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
-                  Pendente
-                </span>
+              {/* Legenda de Ocupação */}
+              <div className="pt-3 border-t border-[var(--nx-border)] space-y-2.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-[var(--nx-muted)]">
+                  <span className="inline-flex items-center gap-1.5" data-tooltip="Dia aberto com capacidade livre abaixo do limite configurado.">
+                    <span className="w-2.5 h-1.5 rounded-full bg-emerald-500" />
+                    Disponível
+                  </span>
+                  <span className="inline-flex items-center gap-1.5" data-tooltip={`Dia com ocupação igual ou superior a ${activeThreshold}% (ajustável em Configurações > Dados Comerciais).`}>
+                    <span className="w-2.5 h-1.5 rounded-full bg-amber-500" />
+                    Quase cheio
+                  </span>
+                  <span className="inline-flex items-center gap-1.5" data-tooltip="Dia sem horários livres que comportem a duração padrão (60 min).">
+                    <span className="w-2.5 h-1.5 rounded-full bg-rose-500" />
+                    Cheio
+                  </span>
+                  <span className="inline-flex items-center gap-1.5" data-tooltip="Dia fechado por expediente semanal, feriado ou exceção cadastrada.">
+                    <span className="w-2.5 h-1.5 rounded-full bg-neutral-400/80" />
+                    Fechado
+                  </span>
+                </div>
+
+                {monthStatus?.holidays && monthStatus.holidays.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--nx-border)]/70 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                      Feriados e datas especiais em {MONTH_NAMES[monthCursor.getMonth()]}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {monthStatus.holidays.map((h) => (
+                        <button
+                          key={h.date}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDayKey(h.date);
+                            setCalendarScope('day');
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10.5px] font-medium transition-colors ${
+                            h.isSpecialHours
+                              ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 hover:border-sky-500/50'
+                              : 'bg-orange-500/10 text-orange-800 dark:text-orange-300 border-orange-500/25 hover:border-orange-500/50'
+                          }`}
+                        >
+                          <span className="font-bold tabular-data">{h.dateBr}</span>
+                          <span className="truncate max-w-[140px]">{h.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Coluna Direita: Serviços (Lista do dia selecionado ou Todos) */}
-            <div className="col-span-7 p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
-                    Serviços
-                  </span>
-                  <span className="text-[var(--nx-border-strong)]">·</span>
-                  <span className="text-xs font-bold text-[var(--nx-text)] truncate">
-                    {calendarScope === 'upcoming'
-                      ? `Todos os compromissos (${calendarDisplayedAppointments.length})`
-                      : `Dia ${selectedDayKey.split('-').reverse().join('/')} (${calendarDisplayedAppointments.length})`}
-                  </span>
+            {/* Coluna Direita: Serviços (Cabeçalho fixo + Lista rolável interna) */}
+            <div className="col-span-7 flex flex-col min-h-0">
+              <div className="px-5 pt-5 pb-3 shrink-0 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--nx-subtle)]">
+                      Serviços
+                    </span>
+                    <span className="text-[var(--nx-border-strong)]">·</span>
+                    <span
+                      className="text-xs font-bold text-[var(--nx-text)] truncate"
+                      data-tooltip={
+                        calendarScope === 'upcoming'
+                          ? 'Total de compromissos exibidos considerando a busca e o status selecionados.'
+                          : 'Total de compromissos neste dia considerando a busca e o status selecionados.'
+                      }
+                    >
+                      {calendarScope === 'upcoming'
+                        ? `Todos os compromissos (${calendarDisplayedAppointments.length})`
+                        : `Dia ${selectedDayKey.split('-').reverse().join('/')} (${calendarDisplayedAppointments.length})`}
+                    </span>
+                  </div>
+
+                  {calendarScope === 'day' && selectedDayMeta && (() => {
+                    const badge = getDayStatusBadge(selectedDayMeta);
+                    if (!badge) return null;
+                    return (
+                      <span
+                        data-testid="agenda-selected-day-status"
+                        data-tooltip={badge.tooltip}
+                        className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-semibold border shrink-0 ${badge.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${badge.barClass}`} />
+                        <span>{badge.label}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
+
+                {calendarScope === 'day' &&
+                  selectedDayMeta &&
+                  (selectedDayMeta.isHoliday || selectedDayMeta.isSpecialHours || !selectedDayMeta.isOpen) && (
+                    <div
+                      className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs ${
+                        selectedDayMeta.isSpecialHours
+                          ? 'bg-sky-500/10 border-sky-500/25 text-sky-800 dark:text-sky-200'
+                          : 'bg-orange-500/10 border-orange-500/25 text-orange-800 dark:text-orange-200'
+                      }`}
+                    >
+                      <CalendarOff className="w-4 h-4 shrink-0" />
+                      <span className="leading-snug">
+                        {selectedDayMeta.isHoliday && selectedDayMeta.holidayName ? (
+                          <>
+                            <strong>Feriado: {selectedDayMeta.holidayName}</strong>
+                            {selectedDayMeta.isSpecialHours && selectedDayMeta.periods.length > 0
+                              ? ` · Horário especial: ${selectedDayMeta.periods.map((p) => `${p.open}–${p.close}`).join(' e ')}`
+                              : ' · Agenda fechada neste dia.'}
+                          </>
+                        ) : selectedDayMeta.isSpecialHours && selectedDayMeta.periods.length > 0 ? (
+                          <>
+                            <strong>{selectedDayMeta.specialHoursReason || 'Horário especial'}</strong>
+                            {` · Atendimento: ${selectedDayMeta.periods.map((p) => `${p.open}–${p.close}`).join(' e ')}`}
+                          </>
+                        ) : (
+                          <strong>{selectedDayMeta.reason || 'Estabelecimento fechado nesta data.'}</strong>
+                        )}
+                      </span>
+                    </div>
+                  )}
               </div>
 
-              {loading && calendarDisplayedAppointments.length === 0 ? (
-                <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-bg)] p-8 text-center text-xs text-[var(--nx-muted)]">
-                  Carregando agenda...
-                </div>
-              ) : calendarDisplayedAppointments.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-bg)] p-10 text-center space-y-3">
-                  <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-60" />
-                  <div className="text-sm font-bold text-[var(--nx-text)]">
-                    {calendarScope === 'day'
-                      ? 'Nenhum compromisso neste dia'
-                      : 'Nenhum compromisso encontrado'}
+              <div className="flex-1 min-h-0 overflow-y-auto nx-card-scroll px-5 pb-5">
+                {loading && calendarDisplayedAppointments.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-bg)] p-8 text-center text-xs text-[var(--nx-muted)]">
+                    Carregando agenda...
                   </div>
-                  <p className="text-xs text-[var(--nx-muted)] max-w-sm mx-auto">
-                    {calendarScope === 'day'
-                      ? 'Selecione outro dia na agenda, altere o filtro no topo para "Mostrar todos" ou cadastre um novo serviço.'
-                      : 'Adicione um serviço manualmente ou use o comando !agenda no WhatsApp.'}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                    {calendarScope === 'day' && appointments.length > 0 && (
+                ) : calendarDisplayedAppointments.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-bg)] p-10 text-center space-y-3">
+                    <Calendar className="w-8 h-8 text-[var(--nx-subtle)] mx-auto opacity-60" />
+                    <div className="text-sm font-bold text-[var(--nx-text)]">
+                      {calendarScope === 'day'
+                        ? 'Nenhum compromisso neste dia'
+                        : 'Nenhum compromisso encontrado'}
+                    </div>
+                    <p className="text-xs text-[var(--nx-muted)] max-w-sm mx-auto">
+                      {calendarScope === 'day'
+                        ? 'Selecione outro dia na agenda, altere o filtro no topo para "Mostrar todos" ou cadastre um novo serviço.'
+                        : 'Adicione um serviço manualmente ou use o comando !agenda no WhatsApp.'}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {calendarScope === 'day' && appointments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCalendarScope('upcoming')}
+                          className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)]"
+                        >
+                          Mostrar todos ({appointments.length})
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setCalendarScope('upcoming')}
-                        className="px-4 py-2 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-xs font-semibold text-[var(--nx-text)]"
+                        onClick={() => onCreateNew(selectedDayKey)}
+                        className="nx-btn-primary px-4 py-2 text-xs"
                       >
-                        Mostrar todos ({appointments.length})
+                        <Plus className="w-3.5 h-3.5" />
+                        Novo Serviço
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onCreateNew(selectedDayKey)}
-                      className="nx-btn-primary px-4 py-2 text-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Novo Serviço
-                    </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))}
-                </div>
-              )}
+                ) : (
+                  <div className="space-y-3">
+                    {calendarDisplayedAppointments.map((appt) => renderAppointmentCard(appt))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           </div>
         </div>
       )}
 
-      {/* VISÃO 2: TABELA (Desktop) / LISTA COMPLETA (Mobile) */}
+      {/* VISÃO 2: SEMANA (Grade de horários estilo Notion Calendar) */}
+      {viewMode === 'week' && (
+        <AgendaWeekView
+          tenantSlug={tenantSlug}
+          appointments={filteredAppointments}
+          agendaFeatures={agendaFeatures}
+          selectedDayKey={selectedDayKey}
+          onSelectDay={(dayKey) => {
+            setSelectedDayKey(dayKey);
+            setCalendarScope('day');
+          }}
+          onCreateNew={(preset) => onCreateNew(preset)}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onVoucher={onVoucher}
+          onSendConfirmation={handleSendConfirmation}
+          sendingConfId={sendingConfId}
+          onQuickConfirmationStatus={handleQuickConfirmationStatus}
+          updatingStatusId={updatingStatusId}
+          statusStrip={renderStatusStrip('wk')}
+          selectedProfId={selectedProfId}
+          onOpenRowMenu={openRowMenu}
+        />
+      )}
+
+      {/* VISÃO 3: TABELA (Desktop) / LISTA COMPLETA (Mobile) */}
       {viewMode === 'table' && (
         <>
           {/* Mobile cards */}
@@ -1432,7 +1844,7 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
           <div
             data-agenda-row-menu
             style={{ top: rowMenu.y, left: rowMenu.x }}
-            className="fixed z-[160] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 text-xs animate-fade-up"
+            className="fixed z-[175] w-56 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 text-xs animate-fade-up"
           >
             <button
               type="button"
@@ -1484,6 +1896,93 @@ export const AgendaViewTab: React.FC<AgendaViewTabProps> = ({
               <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)]" />
               Comprovante
             </button>
+
+            <button
+              type="button"
+              data-testid="agenda-menu-send-toggle"
+              onClick={() =>
+                setRowMenu((prev) => (prev ? { ...prev, showSendSub: !prev.showSendSub } : null))
+              }
+              className="w-full px-2.5 py-2 rounded-lg text-left text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] flex items-center justify-between gap-2 font-medium"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Send className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+                <span>Enviar</span>
+              </span>
+              <ChevronRight
+                className={`w-3.5 h-3.5 text-[var(--nx-subtle)] transition-transform ${
+                  rowMenu.showSendSub ? 'rotate-90' : ''
+                }`}
+              />
+            </button>
+
+            {rowMenu.showSendSub && (() => {
+              const target = rowMenu.appt;
+              const hasPhone = Boolean(
+                String(target.customerPhone || '').replace(/\D/g, '').length >= 10
+              );
+              const hasEmail = Boolean(
+                target.customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target.customerEmail)
+              );
+              return (
+                <div
+                  data-testid="agenda-menu-send-submenu"
+                  className="pl-3 pr-1 py-1 space-y-0.5 border-l-2 border-[var(--nx-border)] ml-3"
+                >
+                  <button
+                    type="button"
+                    disabled={!hasPhone || sendingConfId === target.id}
+                    data-testid="agenda-send-whatsapp-btn"
+                    onClick={() => {
+                      if (!hasPhone) return;
+                      setRowMenu(null);
+                      handleSendConfirmation(target);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasPhone
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <WhatsAppLogoIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          hasPhone ? 'text-[#25D366]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>WhatsApp</span>
+                    </span>
+                    {!hasPhone && <span className="text-[10px]">Sem fone</span>}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!hasEmail || sendingConfId === target.id}
+                    data-testid="agenda-send-email-btn"
+                    onClick={() => {
+                      if (!hasEmail) return;
+                      setRowMenu(null);
+                      handleSendConfirmationEmail(target);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                      hasEmail
+                        ? 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                        : 'text-[var(--nx-muted)] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Mail
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          hasEmail ? 'text-[var(--nx-primary)]' : 'text-[var(--nx-muted)]'
+                        }`}
+                      />
+                      <span>E-mail</span>
+                    </span>
+                    {!hasEmail && <span className="text-[10px]">Sem e-mail</span>}
+                  </button>
+                </div>
+              );
+            })()}
             {buildWhatsAppUrl(rowMenu.appt.customerPhone) && (
               <a
                 href={buildWhatsAppUrl(rowMenu.appt.customerPhone) || '#'}

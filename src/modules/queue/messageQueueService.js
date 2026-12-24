@@ -622,8 +622,8 @@ class MessageQueueService {
         });
     }
 
-    // 8.7 Envio de PDFs (NF/Boleto) em aberto quando a IA emitir [SEND_BILLING_FILES]
-    if (aiResult.sendBillingFiles) {
+    // 8.7 Envio de PDFs (NF/Boleto) em aberto quando a IA emitir [SEND_BILLING_FILES] (pula se já enviado por tool)
+    if (aiResult.sendBillingFiles && !(aiResult.toolSideEffects?.billingFilesSent?.length > 0)) {
       const sentRes = await billingService
         .sendOpenBillingAttachmentsForCustomer(tenant, customerPhone, {
           pushName: customerName || '',
@@ -635,10 +635,12 @@ class MessageQueueService {
           return { sentFiles: [] };
         });
       sideEffects.billingFilesSent = sentRes.sentFiles || [];
+    } else if (aiResult.toolSideEffects?.billingFilesSent?.length > 0) {
+      sideEffects.billingFilesSent = aiResult.toolSideEffects.billingFilesSent;
     }
 
-    // 8.8 Envio de PDF de orçamento (Vendas) pertencente ao cliente quando a IA emitir [SEND_QUOTE_PDF:{...}]
-    if (aiResult.sendQuotePdf) {
+    // 8.8 Envio de PDF de orçamento (Vendas) pertencente ao cliente quando a IA emitir [SEND_QUOTE_PDF:{...}] (pula se já enviado por tool)
+    if (aiResult.sendQuotePdf && !aiResult.toolSideEffects?.quotePdfSent?.sent) {
       sideEffects.quotePdfSent = await salesService
         .sendOwnedSalesQuotePdfForCustomer(tenant, customerPhone, {
           quoteId: aiResult.sendQuotePdf.quoteId,
@@ -650,6 +652,8 @@ class MessageQueueService {
           logger.warn({ err: err.message, tenantId: tenant.id }, 'Falha ao enviar PDF de orçamento via IA');
           return { sent: false, reason: 'error' };
         });
+    } else if (aiResult.toolSideEffects?.quotePdfSent) {
+      sideEffects.quotePdfSent = aiResult.toolSideEffects.quotePdfSent;
     }
 
     return sideEffects;
@@ -883,6 +887,41 @@ class MessageQueueService {
         }
       }
 
+      // 0.45 Resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
+      // roda ANTES dos bloqueios isBlocked/isPaused para que respostas a pedidos de confirmação
+      // da Agenda atualizem o status mesmo se um humano interagiu com o cliente hoje!
+      if ((consolidatedText || activeAudios.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
+        const confEarly = await agendaService.tryHandleConfirmationReply({
+          tenant,
+          customerPhone,
+          text: consolidatedText,
+          audioParts: activeAudios,
+          instanceName,
+          lastMessageKey,
+          syncPrefs,
+          overrideCfg,
+          typingSession
+        });
+        if (confEarly?.handled) {
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'user',
+            content: mediaSummaryLabel,
+            mediaType,
+            mediaUrl: savedAudioUrl,
+            metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
+          });
+          return {
+            text: confEarly.text,
+            isHandoff: false,
+            isNoResponse: false,
+            photoCodes: [],
+            agendaConfirmation: confEarly
+          };
+        }
+      }
+
       // 0.5 Verifica se o contato está na Lista de Bloqueio da IA
       // Se o colaborador autorizado com Função Agenda mandar áudio/texto de agenda, liberamos o pipeline em Modo Operador
       const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
@@ -907,6 +946,51 @@ class MessageQueueService {
           (!session.pausedUntil || new Date(session.pausedUntil) <= new Date())
       );
       const isPaused = await chatSessionService.isSessionPaused(session);
+
+      // 1.2 Contexto opcional de Prospecção Regional (Caixa Limpa + Triagem IA)
+      let activeProspectLead = null;
+      let prospectingContext = '';
+      if (session.prospectLeadId) {
+        activeProspectLead = await prisma.prospectLead
+          .findFirst({
+            where: { id: session.prospectLeadId, tenantId: tenant.id }
+          })
+          .catch(() => null);
+        if (activeProspectLead) {
+          await prisma.prospectLead
+            .update({ where: { id: activeProspectLead.id }, data: { lastReplyAt: new Date() } })
+            .catch(() => {});
+          if (activeProspectLead.status === 'OPT_OUT') {
+            await chatSessionService.appendMessage({
+              tenantId: tenant.id,
+              customerPhone,
+              role: 'user',
+              content: mediaSummaryLabel,
+              mediaType,
+              mediaUrl: savedAudioUrl,
+              metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined,
+              silent: Boolean(session.hideFromInbox)
+            });
+            return { text: '', isNoResponse: true, blockedByProspectOptOut: true };
+          }
+          const prospectingService = require('../prospecting/prospectingService');
+          const pCfg = prospectingService.getProspectingConfig(tenant);
+          prospectingContext =
+            `### CONTEXTO DE PROSPECÇÃO ATIVA (TRIAGEM AUTOMÁTICA)\n` +
+            `Você abordou recentemente o estabelecimento "${activeProspectLead.name}"` +
+            `${activeProspectLead.category ? ` (${activeProspectLead.category})` : ''}` +
+            `${activeProspectLead.city ? ` em ${activeProspectLead.city}` : ''}.\n` +
+            (pCfg.offerPitch ? `Oferta/proposta da empresa: ${pCfg.offerPitch}\n` : '') +
+            `Critério de interesse: ${pCfg.qualificationCriteria}\n` +
+            (pCfg.objectionHandling ? `Como lidar com dúvidas/objeções: ${pCfg.objectionHandling}\n` : '') +
+            `REGRAS OBRIGATÓRIAS:\n` +
+            `- Se o contato pedir para parar/não chamar mais: agradeça em 1 frase educada sem insistir e CHAME \`classificar_lead_prospeccao\` com \`stage: "OPT_OUT"\`.\n` +
+            `- Se recusar com educação ("obrigado, não precisamos", "já temos fornecedor"): agradeça com leveza sem insistir e CHAME \`classificar_lead_prospeccao\` com \`stage: "REJECTED"\`.\n` +
+            `- Se demonstrar curiosidade, pedir detalhes/preço/orçamento ou quiser saber como funciona: responda naturalmente com dados REAIS das ferramentas e CHAME \`classificar_lead_prospeccao\` com \`stage: "INTERESTED"\` ou \`"HOT"\` (se quiser fechar/orçar/agendar já).\n`;
+          const realtimeBus = require('../realtime/realtimeBus');
+          realtimeBus.emitTenantEvent(tenant.id, 'prospecting_updated', { leadId: activeProspectLead.id });
+        }
+      }
 
       if (isPaused) {
         logger.info(
@@ -950,32 +1034,9 @@ class MessageQueueService {
         content: mediaSummaryLabel,
         mediaType,
         mediaUrl: savedAudioUrl,
-        metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined
+        metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined,
+        silent: Boolean(session.hideFromInbox)
       });
-
-      // 3.25 Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
-      if (consolidatedText || activeAudios.length > 0) {
-        const confResult = await agendaService.tryHandleConfirmationReply({
-          tenant,
-          customerPhone,
-          text: consolidatedText,
-          audioParts: activeAudios,
-          instanceName,
-          lastMessageKey,
-          syncPrefs,
-          overrideCfg,
-          typingSession
-        });
-        if (confResult?.handled) {
-          return {
-            text: confResult.text,
-            isHandoff: false,
-            isNoResponse: false,
-            photoCodes: [],
-            agendaConfirmation: confResult
-          };
-        }
-      }
 
       // 3.35 Intercepta consulta do cliente sobre cobranças/boletos em aberto (contato ou CPF/CNPJ)
       if (consolidatedText && activeImages.length === 0 && activeDocs.length === 0) {
@@ -1118,10 +1179,12 @@ class MessageQueueService {
         typingSession.start(0);
       }
 
-      // 5. Gera resposta com o Gemini (Multimodal: texto + fotos + áudios + PDFs)
+      // 5. Gera resposta com o Gemini (Multimodal: texto + fotos + áudios + PDFs + Ferramentas em tempo real)
       const aiResult = await aiService.generateResponse({
         tenant,
         customerText: fallbackPromptText,
+        customerPhone,
+        customerName: session.customerName || pushName || '',
         chatHistory: history,
         stockContext,
         imageParts: activeImages,
@@ -1135,7 +1198,11 @@ class MessageQueueService {
         customerQuotesContext,
         staffAgendaContext,
         isAgendaStaff,
-        resumedFromPreviousDayHandoff: hadExpiredHandoff
+        resumedFromPreviousDayHandoff: hadExpiredHandoff,
+        instanceName,
+        overrideCfg,
+        activeProspectLead,
+        prospectingContext
       });
 
       // 6. Verifica silêncio inteligente
@@ -1276,6 +1343,20 @@ class MessageQueueService {
         aiResult.isHandoff = false;
       }
 
+      // Guarda anti-handoff prematuro: se a IA pediu CPF/CNPJ ao cliente (sem irritação), NÃO pausa a sessão
+      if (
+        aiResult.isHandoff &&
+        aiResult.sentiment !== 'FRUSTRATED' &&
+        /\b(cpf|cnpj)\b/i.test(aiResult.text || '') &&
+        /\?/.test(aiResult.text || '')
+      ) {
+        aiResult.isHandoff = false;
+        logger.info(
+          { tenantId: tenant.id, customerPhone },
+          'Handoff ignorado temporariamente porque a IA está aguardando o cliente informar CPF/CNPJ.'
+        );
+      }
+
       // 8. Se houver Handoff (ou Alerta Vermelho de Sentimento), pausa a IA pelo restante do dia atual
       // (retornando automaticamente no dia seguinte se o cliente enviar nova mensagem)
       if (aiResult.isHandoff) {
@@ -1308,7 +1389,8 @@ class MessageQueueService {
           reviewSent: sideEffects.reviewSent,
           ...(aiSentWaIds.length > 0 ? { waMessageIds: aiSentWaIds } : {}),
           ...(aiSentResults?.[0]?.key ? { waMessageKey: aiSentResults[0].key } : {})
-        }
+        },
+        silent: Boolean(session.hideFromInbox && !aiResult?.toolCallsExecuted?.some((t) => t.name === 'classificar_lead_prospeccao' && t.result?.promotedToInbox))
       });
 
       return { ...aiResult, resolvedMedia, sideEffects };
@@ -1633,6 +1715,42 @@ class MessageQueueService {
       }
     }
 
+    // Resposta Sim/Não de confirmação da Agenda roda ANTES de isBlocked/isPaused
+    if ((text || audioItems.length > 0) && agendaService.getAgendaFeatures(tenant).autoConfirmation) {
+      const confEarly = await agendaService.tryHandleConfirmationReply({
+        tenant,
+        customerPhone,
+        text: text || '',
+        audioParts: audioItems,
+        instanceName: null
+      });
+      if (confEarly?.handled) {
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: userLabel,
+          mediaType,
+          mediaUrl: savedAudioUrl
+        });
+        return {
+          text: confEarly.text,
+          replyText: confEarly.text,
+          isNoResponse: false,
+          isHandoff: false,
+          agendaConfirmation: confEarly,
+          photoCodes: [],
+          resolvedMedia: [],
+          sentiment: 'NEUTRAL',
+          imageAnalyzed: false,
+          audioAnalyzed: audioItems.length > 0,
+          documentAnalyzed: false,
+          matchedStockCount: 0,
+          sampleMatchedStock: []
+        };
+      }
+    }
+
     // Verifica filtro de bloqueio de IA por contato
     const isBlocked = await crmExtensions.isPhoneAiBlocked(tenant.id, customerPhone);
     if (isBlocked && !isAgendaStaff) {
@@ -1702,34 +1820,6 @@ class MessageQueueService {
       mediaType,
       mediaUrl: savedAudioUrl
     });
-
-    // Intercepta resposta Sim/Não (texto ou áudio) de confirmação de serviço agendado
-    if (text || audioItems.length > 0) {
-      const confResult = await agendaService.tryHandleConfirmationReply({
-        tenant,
-        customerPhone,
-        text: text || '',
-        audioParts: audioItems,
-        instanceName: null
-      });
-      if (confResult?.handled) {
-        return {
-          text: confResult.text,
-          replyText: confResult.text,
-          isNoResponse: false,
-          isHandoff: false,
-          agendaConfirmation: confResult,
-          photoCodes: [],
-          resolvedMedia: [],
-          sentiment: 'NEUTRAL',
-          imageAnalyzed: false,
-          audioAnalyzed: audioItems.length > 0,
-          documentAnalyzed: false,
-          matchedStockCount: 0,
-          sampleMatchedStock: []
-        };
-      }
-    }
 
     // Intercepta consulta do cliente sobre cobranças/boletos em aberto (por contato ou CPF/CNPJ)
     if (text && mediaItems.length === 0 && documentItems.length === 0) {
@@ -1834,6 +1924,8 @@ class MessageQueueService {
     const aiResult = await aiService.generateResponse({
       tenant,
       customerText: promptText,
+      customerPhone,
+      customerName: session?.customerName || '',
       chatHistory: history,
       stockContext,
       imageParts: mediaItems,

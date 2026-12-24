@@ -1,0 +1,620 @@
+{
+  "brand": {
+    "name": "NEO",
+    "legalName": "NEO | Soluções Digitais & IA (Neoxy.ai)",
+    "alternateName": "Neoxy.ai",
+    "siteUrl": "https://useneo.tech",
+    "email": "contato@useneo.tech",
+    "phoneDisplay": "(51) 99758-2102",
+    "phoneDisplayIntl": "+55 (51) 99758-2102",
+    "phoneE164": "+5551997582102",
+    "whatsappUrl": "https://wa.me/5551997582102?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.",
+    "communityWhatsappUrl": "https://wa.me/5551997582102?text=Ol%C3%A1%2C%20quero%20entrar%20na%20comunidade%20da%20NEO%20no%20WhatsApp.",
+    "instagramUrl": "https://instagram.com/useneo.tech",
+    "facebookUrl": "https://facebook.com/useneo.tech",
+    "logoPath": "/brand/neo_logo.png",
+    "faviconPath": "/brand/neo_favicon.png",
+    "areaServed": "BR",
+    "inLanguage": "pt-BR",
+    "hoursDisplay": "Segunda a sexta, das 08h às 18h (horário de Brasília)"
+  },
+  "pages": {
+    "home": {
+      "path": "/",
+      "title": "NEO | IA para WhatsApp, Landing Pages e Software",
+      "description": "Automatize seu WhatsApp com IA humanizada, crie landing pages rápidas, agregadores de links e software sob medida. Planos a partir de R$ 197/mês.",
+      "ogImage": "/og/neo-home.png",
+      "ogImageAlt": "NEO — IA para WhatsApp, Landing Pages e Software sob medida",
+      "priority": "1.0",
+      "changefreq": "weekly"
+    },
+    "about": {
+      "path": "/sobre",
+      "title": "Sobre a NEO | Tecnologia, IA Humanizada e Software",
+      "description": "Conheça a NEO: engenharia de software, IA humanizada sem menus robóticos, isolamento multi-tenant, LGPD e soluções digitais feitas para negócios reais.",
+      "ogImage": "/og/neo-sobre.png",
+      "ogImageAlt": "Sobre a NEO — Engenharia de software e IA humanizada",
+      "priority": "0.8",
+      "changefreq": "monthly"
+    },
+    "services": {
+      "path": "/servicos",
+      "title": "Serviços NEO | IA Multicanal, Sites e Software",
+      "description": "Explore os serviços da NEO: IA para WhatsApp, Instagram e E-mail, landing pages, agregador de links personalizado e software sob medida.",
+      "ogImage": "/og/neo-servicos.png",
+      "ogImageAlt": "Catálogo de Serviços NEO — IA Multicanal, Web e Software",
+      "priority": "0.9",
+      "changefreq": "weekly"
+    }
+  },
+  "plans": [
+    {
+      "name": "Mensal",
+      "subhead": "Flexibilidade total para começar",
+      "price": "297",
+      "priceNumber": 297,
+      "period": "/mês",
+      "description": "Para testar a IA de WhatsApp no dia a dia da operação sem compromisso de longo prazo.",
+      "features": [
+        "WhatsApp com IA humanizada e visão de fotos",
+        "Agenda, Ordens de Serviço e Catálogo",
+        "Importação de estoque em CSV e Excel",
+        "Pausa para atendimento humano em 1 clique",
+        "Cancelamento livre a qualquer momento"
+      ],
+      "cta": "Começar no Mensal",
+      "featured": false
+    },
+    {
+      "name": "Semestral",
+      "subhead": "Previsibilidade e economia real",
+      "price": "247",
+      "priceNumber": 247,
+      "period": "/mês",
+      "description": "Equilíbrio entre economia e previsibilidade para empresas em crescimento.",
+      "features": [
+        "Tudo do plano Mensal incluso",
+        "Sincronização de preços com API PDV",
+        "Equipe, comissões e preços por porte",
+        "Suporte prioritário na configuração",
+        "Economia de R$ 300 no semestre"
+      ],
+      "cta": "Escolher Semestral",
+      "featured": false
+    },
+    {
+      "name": "Anual",
+      "subhead": "Máximo retorno operacional",
+      "price": "197",
+      "priceNumber": 197,
+      "period": "/mês",
+      "badge": "Mais escolhido",
+      "description": "Melhor custo-benefício para operar o WhatsApp e o balcão o ano todo.",
+      "features": [
+        "Tudo do plano Semestral incluso",
+        "Onboarding assistido para sua equipe",
+        "Envio de fotos e vídeos do catálogo no bot",
+        "Ciclos de retorno automático de clientes",
+        "Economia de R$ 1.200 no ano"
+      ],
+      "cta": "Garantir plano Anual",
+      "featured": true
+    }
+  ],
+  "billingPolicy": {
+    "title": "Pagamento e cancelamento transparentes",
+    "paymentSummary": "Aceitamos pagamento via PIX, cartão de crédito e boleto bancário, conforme o ciclo escolhido, sem taxas ocultas.",
+    "cancellationSummary": "No plano Mensal você pode cancelar a qualquer momento, sem multa, mantendo acesso até o fim do período já pago. Nos planos Semestral e Anual a contratação é por ciclo fechado com economia garantida e opção de cancelar a renovação antes do próximo vencimento.",
+    "items": [
+      {
+        "label": "Formas de pagamento",
+        "text": "PIX, cartão de crédito ou boleto bancário, com comprovante e histórico claros."
+      },
+      {
+        "label": "Sem fidelidade no Mensal",
+        "text": "Cancele quando quiser sem multa; o painel permanece ativo até o último dia pago."
+      },
+      {
+        "label": "Renovação nos ciclos fechados",
+        "text": "Semestral e Anual travam o desconto do período e permitem desativar a renovação antes do vencimento."
+      }
+    ]
+  },
+  "homeFaqs": [
+    {
+      "q": "Quanto custa a NEO? Qual é o preço dos planos e projetos?",
+      "a": "Os planos da plataforma NEO para WhatsApp com IA custam R$ 297/mês no Mensal, R$ 247/mês no Semestral (economia de R$ 300) e R$ 197/mês no Anual (economia de R$ 1.200). Landing pages, agregadores de links, IA para Instagram/e-mail e softwares sob medida têm orçamento fechado após o briefing conforme escopo."
+    },
+    {
+      "q": "Qual é o prazo de implantação da IA e de entrega dos projetos?",
+      "a": "A implantação da IA para WhatsApp leva em média de 2 a 5 dias úteis após o envio das informações de produtos, serviços e horários. Agregadores de links ficam prontos em 3 a 5 dias úteis, landing pages em 7 a 14 dias úteis e softwares sob medida têm cronograma definido por etapas após o briefing."
+    },
+    {
+      "q": "Posso trocar o número de WhatsApp depois sem perder meus dados?",
+      "a": "Sim. Se você precisar trocar o chip ou conectar outro número de WhatsApp, basta desconectar o número anterior e escanear o novo QR Code no painel. Seu histórico de clientes, catálogo, serviços, agendamentos, orçamentos e cobranças permanece 100% preservado."
+    },
+    {
+      "q": "A NEO segue a LGPD? Como ficam a segurança e a privacidade dos dados?",
+      "a": "Sim. A NEO opera em conformidade com a LGPD, com isolamento estrito por empresa (multi-tenant), criptografia em trânsito (HTTPS/TLS), controle de acesso por permissões e proteções contra ataques web (OWASP). Os dados são usados exclusivamente para operar o seu atendimento e podem ser atualizados ou excluídos via contato@useneo.tech."
+    },
+    {
+      "q": "Posso contratar apenas uma landing page, agregador de links ou IA separadamente?",
+      "a": "Sim. Todas as frentes da NEO funcionam de forma independente ou integradas. Você pode começar com uma landing page ou agregador de links personalizado e depois ativar a IA no WhatsApp, Instagram ou e-mail no mesmo ecossistema."
+    },
+    {
+      "q": "Como funciona a IA no WhatsApp, Instagram e E-mail e há risco de bloqueio?",
+      "a": "Treinamos a IA apenas com os dados reais da sua empresa (estoque, preços, serviços, horários e regras). Ela entende texto, fotos, áudios e PDFs, responde em linguagem natural brasileira e permite pausa humana em 1 clique. Os envios seguem fila cadenciada e ritmo humanizado, sem spam não solicitado."
+    },
+    {
+      "q": "Como funcionam o pagamento e o cancelamento dos planos?",
+      "a": "Você pode pagar via PIX, cartão de crédito ou boleto bancário. No plano Mensal não há fidelidade nem multa de cancelamento: o acesso segue ativo até o fim do período pago. Nos planos Semestral e Anual o desconto vale pelo ciclo fechado, com liberdade para cancelar a renovação antes do próximo vencimento."
+    }
+  ],
+  "services": [
+    {
+      "slug": "ia-whatsapp",
+      "path": "/servicos/ia-whatsapp",
+      "name": "IA para WhatsApp Humanizada",
+      "shortName": "IA para WhatsApp",
+      "category": "IA Multicanal",
+      "title": "IA para WhatsApp Humanizada 24h | NEO",
+      "description": "Automatize seu WhatsApp com IA que conversa como gente, lê fotos, áudios e PDFs, consulta estoque real, agenda e pausa em 1 clique. Desde R$ 197/mês.",
+      "ogImage": "/og/ia-whatsapp.png",
+      "screenImage": "/assets/screens/screen-inbox-whatsapp.png",
+      "screenAlt": "Tela do painel de conversas WhatsApp da NEO com IA ativa, transcrição de áudio e pausa humana em 1 clique",
+      "directAnswer": "A IA para WhatsApp da NEO atende clientes 24 horas por dia em linguagem natural brasileira, lê fotos, áudios e PDFs, consulta seu estoque e agenda reais e permite pausa para atendimento humano em 1 clique.",
+      "whatIs": [
+        "É um atendente virtual conectado ao seu próprio número de WhatsApp e alimentado exclusivamente com as informações oficiais do seu negócio: catálogo de produtos, preços, serviços, horários de funcionamento, endereço e regras de atendimento.",
+        "Em vez de menus rígidos de \"digite 1 ou 2\", a IA conversa de forma natural, transcreve áudios, interpreta imagens de peças ou comprovantes PDF, agenda horários, responde dúvidas de cobrança e transfere casos sensíveis para a sua equipe sem perder o histórico."
+      ],
+      "forWho": [
+        "Comércios, ferragens e lojas que recebem centenas de consultas de preço e estoque por dia.",
+        "Prestadores de serviços (desentupidoras, oficinas, assistência técnica, estética e manutenção).",
+        "Clínicas, pet shops e consultórios que precisam agendar e confirmar horários automaticamente.",
+        "Empresas que desejam responder rápido fora do horário comercial sem aumentar a equipe."
+      ],
+      "howItWorks": [
+        {
+          "title": "Coleta de dados reais",
+          "detail": "Importamos seus serviços, catálogo (CSV/Excel ou PDV), horários, formas de pagamento e tom de voz da marca."
+        },
+        {
+          "title": "Conexão do seu número",
+          "detail": "Você conecta seu WhatsApp existente via QR Code em poucos segundos, mantendo o histórico e podendo trocar de número depois sem perder dados."
+        },
+        {
+          "title": "Atendimento humanizado + fila segura",
+          "detail": "A IA responde em ritmo natural com debounce, lê mídias e dispara confirmações e lembretes em fila anti-spam cadenciada."
+        },
+        {
+          "title": "Controle humano total",
+          "detail": "Quando um atendente assume a conversa manualmente ou pelo painel, a IA pausa automaticamente para aquele cliente no dia e retorna apenas quando solicitado."
+        }
+      ],
+      "timeline": {
+        "summary": "Implantação de 2 a 5 dias úteis",
+        "details": "Após o envio das informações básicas do negócio (lista de serviços/produtos, horários e regras), configuramos os prompts, realizamos testes guiados com você e colocamos o atendimento no ar em 2 a 5 dias úteis."
+      },
+      "howToHire": {
+        "summary": "Escolha o plano Mensal (R$ 297/mês), Semestral (R$ 247/mês) ou Anual (R$ 197/mês) e fale com a equipe NEO para iniciar o onboarding.",
+        "priceSummary": "A partir de R$ 197/mês (plano Anual) · Sem fidelidade no Mensal",
+        "steps": [
+          "Solicite seu acesso pelo formulário de projetos ou WhatsApp oficial (51) 99758-2102.",
+          "Escolha o ciclo de pagamento (PIX, cartão de crédito ou boleto).",
+          "Envie seu catálogo, serviços e horários para configuração assistida.",
+          "Escaneie o QR Code e acompanhe as conversas ao vivo pelo painel."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "A IA inventa preço ou produto que não está no estoque?",
+          "a": "Não. A IA da NEO responde estritamente com base nos dados cadastrados no seu painel ou planilha sincronizada. Quando não encontra o item, ela registra a demanda perdida e avisa a equipe em vez de inventar valores."
+        },
+        {
+          "q": "Posso trocar o número de WhatsApp depois?",
+          "a": "Sim. Ao desconectar o número antigo e ler o QR Code do novo aparelho, todos os clientes, orçamentos, cobranças, agendas e histórico permanecem intactos."
+        },
+        {
+          "q": "O que acontece quando um funcionário responde manualmente?",
+          "a": "A IA detecta automaticamente a intervenção humana e pausa as respostas para aquele cliente durante o dia, evitando mensagens atravessadas."
+        },
+        {
+          "q": "Como funciona o pagamento e o cancelamento?",
+          "a": "Pagamento via PIX, cartão ou boleto. No plano Mensal o cancelamento é livre e sem multa, mantendo acesso até o fim do período já pago."
+        }
+      ],
+      "relatedSlugs": ["ia-instagram", "ia-email", "software-sob-medida"]
+    },
+    {
+      "slug": "ia-instagram",
+      "path": "/servicos/ia-instagram",
+      "name": "IA para Instagram Direct e Comentários",
+      "shortName": "IA para Instagram",
+      "category": "IA Multicanal",
+      "title": "IA para Instagram Direct e Comentários | NEO",
+      "description": "Responda Directs e comentários do Instagram em segundos com IA treinada no seu negócio. Qualifique leads e direcione para o WhatsApp ou compra sem atraso.",
+      "ogImage": "/og/ia-instagram.png",
+      "screenImage": "https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?auto=format&fit=crop&w=1000&q=82",
+      "screenAlt": "Automação de atendimento para Instagram Direct e comentários desenvolvida pela NEO",
+      "directAnswer": "A IA para Instagram da NEO responde Directs e comentários automaticamente em segundos, tira dúvidas de preço e disponibilidade, qualifica o interesse do lead e conduz o contato direto para o WhatsApp ou página de vendas.",
+      "whatIs": [
+        "É uma automação conversacional conectada ao perfil profissional da sua empresa no Instagram. Em vez de deixar seguidores esperando horas por \"valor?\" ou \"ainda tem?\", a IA responde imediatamente com o tom da sua marca.",
+        "Além de responder mensagens no Direct, pode reagir a comentários em posts e campanhas de tráfego pago, enviando links, informações do catálogo ou encaminhando leads quentes para o atendimento humano."
+      ],
+      "forWho": [
+        "Lojas, hamburguerias, clínicas e marcas que investem em anúncios e Reels no Instagram.",
+        "Equipes pequenas que perdem vendas por demorar para responder Directs à noite e nos fins de semana.",
+        "Negócios que querem unificar atendimento do Instagram com WhatsApp e painel NEO."
+      ],
+      "howItWorks": [
+        {
+          "title": "Mapeamento de dúvidas e funil",
+          "detail": "Definimos quais perguntas mais chegam no Direct e comentários (preços, entregas, agenda, horários e localização)."
+        },
+        {
+          "title": "Integração com catálogo e links",
+          "detail": "Conectamos a IA às informações reais da empresa e aos links da sua landing page ou agregador de links NEO."
+        },
+        {
+          "title": "Respostas naturais 24h",
+          "detail": "Leads recebem resposta imediata e humanizada, sem textos genéricos repetitivos."
+        },
+        {
+          "title": "Handoff rápido",
+          "detail": "Conversas prontas para fechar são encaminhadas ao WhatsApp ou sinalizadas para a equipe humana assumir."
+        }
+      ],
+      "timeline": {
+        "summary": "Implantação de 3 a 7 dias úteis",
+        "details": "Inclui mapeamento das regras de resposta, conexão segura da conta profissional e testes de conversa antes da ativação pública."
+      },
+      "howToHire": {
+        "summary": "Contratação sob medida conforme volume de mensagens e integração desejada com WhatsApp e catálogo.",
+        "priceSummary": "Orçamento sob medida após briefing rápido",
+        "steps": [
+          "Preencha o formulário de projeto sob medida ou chame no WhatsApp (51) 99758-2102.",
+          "Informamos escopo, valor mensal ou de implantação e cronograma exato.",
+          "Aprovado o projeto, conectamos sua conta e fazemos a bateria de testes.",
+          "Ativação assistida com acompanhamento inicial das primeiras conversas."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "Preciso ter conta comercial no Instagram?",
+          "a": "Sim. A integração oficial utiliza contas Profissionais (Comercial ou Criador) vinculadas à página da empresa."
+        },
+        {
+          "q": "Funciona junto com a IA de WhatsApp da NEO?",
+          "a": "Sim. Os dois canais compartilham as mesmas regras de negócio, catálogo e horários para manter respostas consistentes."
+        },
+        {
+          "q": "Posso responder manualmente quando eu quiser?",
+          "a": "Sim. Sempre que sua equipe intervir no Direct, você mantém controle total da conversa."
+        }
+      ],
+      "relatedSlugs": ["ia-whatsapp", "agregador-de-links", "landing-pages"]
+    },
+    {
+      "slug": "ia-email",
+      "path": "/servicos/ia-email",
+      "name": "IA para E-mail Corporativo e Triagem",
+      "shortName": "IA para E-mail",
+      "category": "IA Multicanal",
+      "title": "IA para E-mail Corporativo e Triagem | NEO",
+      "description": "Automatize a leitura, triagem e resposta de e-mails corporativos com IA. Organize orçamentos, anexos PDF e chamados sem deixar clientes esperando.",
+      "ogImage": "/og/ia-email.png",
+      "screenImage": "https://images.unsplash.com/photo-1596526131083-e8c633c948d2?auto=format&fit=crop&w=1000&q=82",
+      "screenAlt": "Automação e triagem inteligente de e-mails corporativos com IA da NEO",
+      "directAnswer": "A IA para E-mail da NEO lê mensagens recebidas, classifica prioridade e assunto, interpreta anexos e prepara ou envia respostas contextualizadas automaticamente, reduzindo o tempo de retorno da sua caixa de entrada.",
+      "whatIs": [
+        "É um fluxo inteligente conectado ao e-mail profissional da sua empresa para triagem de solicitações, pedidos de orçamento, dúvidas recorrentes, documentos e chamados de suporte.",
+        "Você escolhe o nível de autonomia: apenas gerar rascunhos prontos para revisão da equipe ou responder automaticamente os temas padronizados, encaminhando assuntos complexos para o setor responsável."
+      ],
+      "forWho": [
+        "Escritórios, contabilidades, administradoras e prestadores B2B com alto volume de e-mails.",
+        "Equipes comerciais que recebem pedidos de orçamento com anexos e especificações.",
+        "Empresas que querem padronizar qualidade e tempo de resposta sem contratar plantonistas."
+      ],
+      "howItWorks": [
+        {
+          "title": "Classificação de fluxos",
+          "detail": "Mapeamos os tipos de e-mail recebidos (orçamentos, financeiro, suporte, fornecedores e urgências)."
+        },
+        {
+          "title": "Base de conhecimento real",
+          "detail": "Configuramos respostas oficiais, políticas, prazos e destinatários internos para encaminhamento."
+        },
+        {
+          "title": "Modo rascunho ou automático",
+          "detail": "A IA redige respostas claras em português natural ou envia automaticamente nas categorias autorizadas."
+        },
+        {
+          "title": "Histórico e alertas",
+          "detail": "Mensagens críticas geram alerta imediato para o responsável com resumo objetivo do pedido."
+        }
+      ],
+      "timeline": {
+        "summary": "Implantação de 3 a 7 dias úteis",
+        "details": "Configuração da caixa postal, regras de triagem, validação de segurança e testes com e-mails reais em modo supervisionado."
+      },
+      "howToHire": {
+        "summary": "Projeto sob medida de acordo com o número de caixas de e-mail e integrações necessárias (CRM, WhatsApp ou ERP).",
+        "priceSummary": "Orçamento sob medida após briefing rápido",
+        "steps": [
+          "Solicite uma proposta pelo formulário de projetos ou WhatsApp (51) 99758-2102.",
+          "Definimos quais caixas e fluxos serão automatizados e o nível de supervisão.",
+          "Realizamos implantação segura com testes controlados.",
+          "Ativação com ajustes finos durante a primeira semana de uso."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "A IA pode apenas salvar rascunhos antes de enviar?",
+          "a": "Sim. Muitas empresas começam no modo supervisionado (rascunho pronto) e ativam envio automático apenas nos assuntos mais simples."
+        },
+        {
+          "q": "Funciona com Gmail, Google Workspace e Outlook/Microsoft 365?",
+          "a": "Sim. Configuramos integrações compatíveis com os principais provedores corporativos."
+        },
+        {
+          "q": "Os dados dos e-mails ficam protegidos pela LGPD?",
+          "a": "Sim. O processamento é isolado por empresa, com acesso restrito e tráfego criptografado."
+        }
+      ],
+      "relatedSlugs": ["ia-whatsapp", "ia-instagram", "software-sob-medida"]
+    },
+    {
+      "slug": "landing-pages",
+      "path": "/servicos/landing-pages",
+      "name": "Landing Pages de Alta Conversão",
+      "shortName": "Landing Pages",
+      "category": "Web & Links",
+      "title": "Landing Pages de Alta Conversão | NEO",
+      "description": "Landing pages rápidas, responsivas e preparadas para SEO e IA, com design sob medida para transformar visitantes do Google e anúncios em contatos.",
+      "ogImage": "/og/landing-pages.png",
+      "screenImage": "/assets/screens/screen-landing-page.png",
+      "screenAlt": "Preview de landing page de alta conversão desenvolvida pela NEO com foco em mobile e SEO",
+      "directAnswer": "A NEO cria landing pages sob medida com carregamento rápido no celular, design focado em conversão, SEO técnico completo e integração direta com WhatsApp, formulários e campanhas de tráfego pago.",
+      "whatIs": [
+        "É uma página estratégica criada exclusivamente para apresentar sua oferta com clareza, responder objeções reais e levar o visitante a clicar no WhatsApp, solicitar orçamento ou comprar.",
+        "Diferente de templates pesados e genéricos, toda landing page da NEO nasce com HTML semântico, metadados para Google e buscadores com IA, imagens otimizadas, domínio próprio e identidade visual fiel à sua marca."
+      ],
+      "forWho": [
+        "Empresas que investem em Google Ads ou Meta Ads e precisam converter mais cliques em leads.",
+        "Prestadores de serviços, clínicas e escritórios que ainda não têm site profissional.",
+        "Lançamentos de produtos, novos serviços ou campanhas sazonais."
+      ],
+      "howItWorks": [
+        {
+          "title": "Briefing e estratégia de copy",
+          "detail": "Entendemos seu público, oferta principal, diferenciais e dúvidas frequentes para estruturar a narrativa de conversão."
+        },
+        {
+          "title": "Design mobile-first e identidade",
+          "detail": "Desenvolvemos o layout exclusivo com a paleta e tipografia da sua marca, priorizando leitura clara no celular."
+        },
+        {
+          "title": "Desenvolvimento + SEO/AEO",
+          "detail": "Implementamos código leve, metadados Open Graph, dados estruturados, formulário/WhatsApp e métricas de desempenho."
+        },
+        {
+          "title": "Publicação no seu domínio",
+          "detail": "Conectamos ao seu domínio com HTTPS, testamos velocidade em celular e entregamos pronta para rodar campanhas."
+        }
+      ],
+      "timeline": {
+        "summary": "Entrega de 7 a 14 dias úteis",
+        "details": "O prazo varia conforme quantidade de seções, disponibilidade do material da marca (logo, fotos e textos) e aprovações."
+      },
+      "howToHire": {
+        "summary": "Projeto com escopo, valor e prazo fechados após briefing rápido.",
+        "priceSummary": "Orçamento fechado sob medida após briefing",
+        "steps": [
+          "Clique em Solicitar projeto ou envie mensagem no WhatsApp (51) 99758-2102.",
+          "Compartilhe seu nicho, objetivo e referências desejadas.",
+          "Receba proposta com escopo, investimento e prazo em até 1 dia útil.",
+          "Acompanhe o preview real antes da publicação no domínio."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "A landing page já vem pronta para Google e buscas por IA?",
+          "a": "Sim. Entregamos HTML semântico, title, description, canonical, Open Graph, dados estruturados (JSON-LD), sitemap e carregamento otimizado no celular."
+        },
+        {
+          "q": "Vocês conectam a página ao meu WhatsApp e Pixel/Google Tag?",
+          "a": "Sim. Deixamos todos os botões de conversão, formulários e tags de rastreamento configurados para suas campanhas."
+        },
+        {
+          "q": "Preciso contratar a IA para fazer uma landing page?",
+          "a": "Não. A landing page pode ser contratada de forma totalmente independente e integrada à IA depois se fizer sentido."
+        }
+      ],
+      "relatedSlugs": ["agregador-de-links", "ia-whatsapp", "software-sob-medida"]
+    },
+    {
+      "slug": "agregador-de-links",
+      "path": "/servicos/agregador-de-links",
+      "name": "Agregador de Links Personalizado",
+      "shortName": "Agregador de Links",
+      "category": "Web & Links",
+      "title": "Agregador de Links Personalizado na Bio | NEO",
+      "description": "Hub de links na bio com a identidade da sua marca, domínio próprio, cupom copiável, vitrine visual e métricas de cliques em tempo real.",
+      "ogImage": "/og/agregador-de-links.png",
+      "screenImage": "/assets/bento/linkhub-brasa.png",
+      "screenAlt": "Exemplo real de agregador de links personalizado da NEO com identidade visual própria e botões de ação",
+      "directAnswer": "O agregador de links da NEO substitui ferramentas genéricas por uma página própria com a cara da sua marca, domínio personalizado, vitrine de produtos, cupons copiáveis, métricas de cliques e conexão direta com o WhatsApp.",
+      "whatIs": [
+        "É uma página mobile-first feita para ficar na bio do Instagram, em QR Codes impressos e em campanhas, reunindo todos os canais importantes do seu negócio em uma experiência rápida e visualmente marcante.",
+        "Diferente de listas simples de botões, o módulo Web → Links da NEO inclui carrossel visual, blocos de produtos/destaques, cupom com cópia em 1 toque, horários e painel próprio de insights (visualizações, cliques, CTR e origens)."
+      ],
+      "forWho": [
+        "Negócios locais, restaurantes, hamburguerias, clínicas e salões que recebem tráfego pelo Instagram.",
+        "Empresas que desejam usar domínio próprio (ex.: suaempresa.com.br) em vez de link de terceiros.",
+        "Marcas que querem medir quais botões, cupons e produtos geram mais clientes."
+      ],
+      "howItWorks": [
+        {
+          "title": "Identidade visual da marca",
+          "detail": "Aplicamos suas cores, logo, fotos reais, fontes e estilo de cards para ficar reconhecível em qualquer tela."
+        },
+        {
+          "title": "Organização dos blocos",
+          "detail": "Estruturamos WhatsApp, cardápio/catálogo, localização no Google Maps/Waze, cupons e redes sociais."
+        },
+        {
+          "title": "Painel de edição e métricas",
+          "detail": "Você pode editar links, banners e cupons a qualquer momento e acompanhar visualizações, cliques e CTR."
+        },
+        {
+          "title": "Domínio próprio e QR Code",
+          "detail": "Publicamos em link curto NEO ou no seu domínio próprio, pronto para bio e materiais físicos."
+        }
+      ],
+      "timeline": {
+        "summary": "Entrega de 3 a 5 dias úteis",
+        "details": "Após o recebimento do logo, links e fotos da empresa, entregamos a página pronta para validação em até 5 dias úteis."
+      },
+      "howToHire": {
+        "summary": "Contratação rápida e independente, com opção de gerenciamento pelo painel NEO.",
+        "priceSummary": "Orçamento sob medida após briefing rápido",
+        "steps": [
+          "Solicite seu agregador pelo formulário de projetos ou WhatsApp (51) 99758-2102.",
+          "Envie logo, redes, WhatsApp e principais produtos ou serviços.",
+          "Receba o preview mobile interativo para aprovação.",
+          "Ativação imediata no link da bio ou domínio próprio."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "Posso usar meu próprio domínio no agregador de links?",
+          "a": "Sim. Nossa arquitetura suporta tanto link curto NEO quanto domínio próprio via apontamento DNS simples."
+        },
+        {
+          "q": "Consigo alterar links, cupons e banners depois?",
+          "a": "Sim. Pelo painel NEO você atualiza blocos, ordem, imagens e cupons em segundos sem depender de programação."
+        },
+        {
+          "q": "Ele mostra quantas pessoas clicaram em cada botão?",
+          "a": "Sim. O painel de Insights exibe visualizações, visitantes únicos, cliques por botão, CTR, cupons copiados e origem do acesso."
+        }
+      ],
+      "relatedSlugs": ["landing-pages", "ia-instagram", "ia-whatsapp"]
+    },
+    {
+      "slug": "software-sob-medida",
+      "path": "/servicos/software-sob-medida",
+      "name": "Software Sob Medida e Automações",
+      "shortName": "Software Sob Medida",
+      "category": "Engenharia",
+      "title": "Software Sob Medida e Automações Web | NEO",
+      "description": "Desenvolvemos painéis operacionais, sistemas web, integrações de API/ERP e automações sob medida com segurança OWASP e isolamento multi-tenant.",
+      "ogImage": "/og/software-sob-medida.png",
+      "screenImage": "/assets/screens/screen-agenda.png",
+      "screenAlt": "Tela real da Agenda Inteligente NEO com indicadores de ocupação, feriados e controle de equipe",
+      "directAnswer": "A NEO desenvolve softwares web sob medida, painéis operacionais, integrações com ERPs e APIs e automações internas para substituir planilhas espalhadas e processos manuais por um sistema único, seguro e escalável.",
+      "whatIs": [
+        "É o desenvolvimento de soluções digitais desenhadas especificamente para o fluxo real da sua empresa — desde extensões sobre o painel NEO (módulos de vendas, orçamentos PDF, cobranças, agenda, clientes PF/CNPJ e estoque) até sistemas completos do zero.",
+        "Todo projeto segue boas práticas de engenharia, controle de acesso por usuário, isolamento de dados e proteção OWASP contra vulnerabilidades web."
+      ],
+      "forWho": [
+        "Empresas que já tentaram usar ferramentas prontas mas precisam de regras específicas de operação.",
+        "Negócios que perdem tempo redigitando dados entre WhatsApp, planilhas, financeiro e ERP.",
+        "Empreendedores que querem lançar um portal interno, sistema de orçamentos ou SaaS próprio."
+      ],
+      "howItWorks": [
+        {
+          "title": "Diagnóstico e escopo",
+          "detail": "Mapeamos gargalos atuais, telas necessárias, perfis de usuário e integrações com sistemas que você já usa."
+        },
+        {
+          "title": "Arquitetura e protótipo",
+          "detail": "Definimos banco de dados, segurança, fluxos principais e entregamos uma prévia clara antes de codificar tudo."
+        },
+        {
+          "title": "Entregas incrementais",
+          "detail": "Construímos em etapas testáveis para sua equipe validar cada módulo no dia a dia."
+        },
+        {
+          "title": "Implantação e evolução",
+          "detail": "Subimos em produção com monitoramento, documentação, treinamento e suporte contínuo opcional."
+        }
+      ],
+      "timeline": {
+        "summary": "Cronograma definido por etapas após briefing",
+        "details": "Automações e integrações pontuais costumam levar de 1 a 3 semanas. Sistemas web completos são divididos em marcos claros com entregas quinzenais."
+      },
+      "howToHire": {
+        "summary": "Orçamento técnico transparente com escopo, entregáveis e cronograma definidos antes do início.",
+        "priceSummary": "Orçamento fechado por etapa após diagnóstico",
+        "steps": [
+          "Envie o resumo da sua necessidade pelo formulário de projetos ou WhatsApp (51) 99758-2102.",
+          "Fazemos uma conversa rápida de diagnóstico técnico para entender seu fluxo.",
+          "Enviamos proposta detalhada com escopo, prazos e investimento por etapa.",
+          "Iniciamos o desenvolvimento com validação contínua."
+        ]
+      },
+      "faqs": [
+        {
+          "q": "Vocês integram com planilhas, ERPs ou APIs existentes?",
+          "a": "Sim. Conectamos Excel/CSV, webhooks, gateways de pagamento, APIs de terceiros e ERPs conforme disponibilidade técnica."
+        },
+        {
+          "q": "O sistema funciona bem no celular e no computador?",
+          "a": "Sim. Todo software NEO é projetado de forma responsiva para uso prático em campo (celular) e na gestão (desktop)."
+        },
+        {
+          "q": "Como é garantida a segurança dos dados?",
+          "a": "Aplicamos isolamento multi-tenant, validação estrita de entrada (anti-XSS/anti-IDOR/anti-SSRF), autenticação segura por token e tráfego criptografado."
+        }
+      ],
+      "relatedSlugs": ["ia-whatsapp", "ia-email", "landing-pages"]
+    }
+  ],
+  "about": {
+    "directAnswer": "A NEO (Neoxy.ai) é uma empresa brasileira de tecnologia, software e inteligência artificial que ajuda negócios locais e digitais a vender mais e atender melhor com sistemas rápidos, seguros e sem cara de robô.",
+    "mission": "Combinamos design de produto, engenharia de software e inteligência artificial aplicada para tirar empresas do improviso — unindo presença digital (landing pages e agregadores de links), atendimento multicanal humanizado e gestão operacional em um só lugar.",
+    "pillars": [
+      {
+        "title": "Atendimento Zero-Robô",
+        "body": "Nossas IAs usam linguagem natural brasileira, entendem fotos, áudios e PDFs e nunca prendem o cliente em menus rígidos de \"digite 1\"."
+      },
+      {
+        "title": "Zero invenção de dados",
+        "body": "A automação responde apenas com preços, estoque, horários e regras reais cadastrados pela sua empresa, preservando credibilidade no balcão e no WhatsApp."
+      },
+      {
+        "title": "Segurança OWASP e LGPD",
+        "body": "Arquitetura multi-tenant com isolamento estrito por empresa, criptografia em trânsito, auditoria automatizada de segurança e conformidade com a LGPD."
+      }
+    ],
+    "howWeWork": [
+      {
+        "title": "Escopo direto e sem enrolação",
+        "detail": "Entendemos sua rotina real antes de recomendar qualquer módulo ou integração."
+      },
+      {
+        "title": "Implantação assistida",
+        "detail": "Configuramos junto com você, validamos respostas reais e acompanhamos os primeiros atendimentos."
+      },
+      {
+        "title": "Evolução modular",
+        "detail": "Você começa pelo que gera retorno agora e adiciona novos canais ou módulos conforme o negócio cresce."
+      }
+    ],
+    "faqs": [
+      {
+        "q": "A NEO atende empresas de todo o Brasil?",
+        "a": "Sim. Todo o processo de briefing, implantação, suporte e acompanhamento é realizado online para empresas em qualquer estado do Brasil."
+      },
+      {
+        "q": "A NEO é apenas um bot de WhatsApp?",
+        "a": "Não. Além da IA para WhatsApp, criamos IA para Instagram e e-mail, landing pages, agregadores de links personalizados e software web sob medida."
+      },
+      {
+        "q": "Qual é o canal oficial de contato da NEO?",
+        "a": "Nossos canais oficiais são o WhatsApp (51) 99758-2102 e o e-mail contato@useneo.tech, além do Instagram e Facebook @useneo.tech."
+      }
+    ]
+  }
+}

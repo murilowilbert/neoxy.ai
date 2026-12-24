@@ -23,7 +23,7 @@ const chatSessionService = require('../src/modules/chat/chatSessionService');
 
 const createdApptIds = [];
 const createdNotifIds = [];
-const testPhones = ['5551977770001', '5551977770002', '5551977770003', '5551977770004', '5551977770005', '5551977770006', '5551977770007'];
+const testPhones = ['5551977770001', '5551977770002', '5551977770003', '5551977770004', '5551977770005', '5551977770006', '5551977770007', '5551977770088'];
 
 function pass(label) {
   console.log(`  ✅ ${label}`);
@@ -227,7 +227,8 @@ async function main() {
 
     // 5. Motor de disponibilidade & conflito por duração + Autoagendamento IA condicional
     const disabledPrompt = await agendaService.buildAvailabilityPromptContext(guri);
-    assert.strictEqual(disabledPrompt, '', 'Com clientSelfBooking=false, prompt não deve oferecer autoagendamento');
+    assert(!disabledPrompt.includes('[BOOK_APPOINTMENT:'), 'Com clientSelfBooking=false, prompt não deve oferecer autoagendamento');
+    assert(disabledPrompt.includes('GERENCIADA PELA EQUIPE'), 'Com clientSelfBooking=false, prompt deve expor modo gerenciado pela equipe');
 
     const blockedBook = await agendaService.createBotBookedAppointment({
       tenant: guri,
@@ -253,7 +254,13 @@ async function main() {
     nextWed.setDate(nextWed.getDate() + ((3 - nextWed.getDay() + 7) % 7 || 7));
     const wedIso = `${nextWed.getFullYear()}-${String(nextWed.getMonth() + 1).padStart(2, '0')}-${String(nextWed.getDate()).padStart(2, '0')}`;
 
-    // Grava agendamento de 90 min às 10:00 via bot
+    // Grava agendamento de 90 min às 10:00 via bot no 1º profissional ativo (valida capacidade multi-equipe)
+    const firstProf = await prisma.professional.findFirst({
+      where: { tenantId: guri.id, active: true },
+      select: { id: true }
+    });
+    const targetProfId = firstProf?.id || null;
+
     const bookedOk = await agendaService.createBotBookedAppointment({
       tenant: guriClinic,
       customerPhone: testPhones[4],
@@ -263,7 +270,8 @@ async function main() {
         serviceName: 'Consulta Especial',
         date: wedIso,
         time: '10:00',
-        durationMinutes: 90
+        durationMinutes: 90,
+        professionalId: targetProfId
       }
     });
     assert.strictEqual(bookedOk.created, true, `Autoagendamento deve gravar horário livre (${bookedOk.reason || ''})`);
@@ -276,15 +284,19 @@ async function main() {
     });
     if (botNotif) createdNotifIds.push(botNotif.id);
 
-    // Verifica que 10:00, 10:30, 11:00 ficam indisponíveis e 11:30 fica livre
-    const avail = await agendaService.getAvailableSlots(guriClinic, wedIso, 60);
+    // Verifica que 10:00, 10:30, 11:00 ficam indisponíveis; 11:30 não comporta 60m antes do almoço (12:00),
+    // mas comporta 30m, e 13:30 fica livre para 60m no turno da tarde
+    const avail = await agendaService.getAvailableSlots(guriClinic, wedIso, 60, targetProfId);
     assert.strictEqual(avail.isOpen, true);
     assert(!avail.availableTimes.includes('10:00'), '10:00 deve estar ocupado');
     assert(!avail.availableTimes.includes('10:30'), '10:30 deve estar ocupado (duração 90m)');
     assert(!avail.availableTimes.includes('11:00'), '11:00 deve estar ocupado (duração 90m)');
-    assert(avail.availableTimes.includes('11:30'), '11:30 deve estar livre após 90m');
+    assert(!avail.availableTimes.includes('11:30'), '11:30 não comporta 60m antes do intervalo das 12:00');
+    assert(avail.availableTimes.includes('13:30'), '13:30 deve estar livre no turno da tarde');
+    const avail30 = await agendaService.getAvailableSlots(guriClinic, wedIso, 30, targetProfId);
+    assert(avail30.availableTimes.includes('11:30'), '11:30 deve estar livre para serviço de 30m (11:30-12:00)');
 
-    // Tenta agendar em conflito às 10:30 -> deve rejeitar
+    // Tenta agendar em conflito às 10:30 no mesmo profissional -> deve rejeitar
     const conflictAttempt = await agendaService.createBotBookedAppointment({
       tenant: guriClinic,
       customerPhone: testPhones[4],
@@ -293,7 +305,8 @@ async function main() {
         date: wedIso,
         time: '10:30',
         serviceName: 'Consulta',
-        durationMinutes: 60
+        durationMinutes: 60,
+        professionalId: targetProfId
       }
     });
     assert.strictEqual(conflictAttempt.created, false);
@@ -497,6 +510,279 @@ async function main() {
     await prisma.mediaAsset.delete({ where: { id: audioRow.id } }).catch(() => {});
 
     pass('9. PDF do comprovante, filtro anti-@lid em fetchContacts e persistência segura de áudio em MediaAsset');
+
+    // 10. Agenda Inteligente: feriados, horário especial, duração inteira, ocupação configurável, lock simultâneo, cancelamento e duração na mensagem WhatsApp
+    const origBh = guri.parsedSettings?.businessHours ? JSON.parse(JSON.stringify(guri.parsedSettings.businessHours)) : {};
+    const businessModuleService = require('../src/modules/business/businessModuleService');
+    const smartApptIds = [];
+
+    try {
+      // Configura expediente fixo de teste: Seg-Sáb 08:00-18:00, exceção closed em 2027-01-15, horario_especial no feriado 2027-01-01 (08:00-12:00)
+      const testTenant = {
+        ...guri,
+        parsedSettings: {
+          ...guri.parsedSettings,
+          businessHours: {
+            timezone: 'America/Sao_Paulo',
+            autoNationalHolidays: true,
+            schedule: {
+              '0': [],
+              '1': [{ start: '08:00', end: '18:00' }],
+              '2': [{ start: '08:00', end: '18:00' }],
+              '3': [{ start: '08:00', end: '18:00' }],
+              '4': [{ start: '08:00', end: '18:00' }],
+              '5': [{ start: '08:00', end: '18:00' }],
+              '6': [{ start: '08:00', end: '12:00' }]
+            },
+            exceptions: [
+              { date: '2027-01-15', type: 'closed', reason: 'Manutenção interna' },
+              { date: '2027-01-01', type: 'horario_especial', reason: 'Plantão Ano Novo', specialHours: { open: '08:00', close: '12:00' } }
+            ]
+          },
+          agendaFeatures: {
+            ...agendaService.getAgendaFeatures(guri),
+            almostFullThresholdPct: 70
+          }
+        }
+      };
+
+      // 10a. Feriado nacional (2027-12-25 Natal) fecha por padrão; horário especial reabre 2027-01-01; exceção 'closed' fecha 2027-01-15
+      const natalMeta = agendaService.getDayScheduleMeta(testTenant, '2027-12-25');
+      assert.strictEqual(natalMeta.isOpen, false, 'Feriado nacional deve fechar por padrão');
+      assert.strictEqual(natalMeta.isHoliday, true);
+      assert.strictEqual(natalMeta.holidayName, 'Natal');
+
+      const plantaoMeta = agendaService.getDayScheduleMeta(testTenant, '2027-01-01');
+      assert.strictEqual(plantaoMeta.isOpen, true, 'Exceção horario_especial deve reabrir feriado');
+      assert.strictEqual(plantaoMeta.isHoliday, true);
+      assert.strictEqual(plantaoMeta.isSpecialHours, true);
+      assert.strictEqual(plantaoMeta.periods[0].open, '08:00');
+      assert.strictEqual(plantaoMeta.periods[0].close, '12:00');
+
+      const closedExMeta = agendaService.getDayScheduleMeta(testTenant, '2027-01-15');
+      assert.strictEqual(closedExMeta.isOpen, false, 'Exceção type="closed" deve fechar o dia');
+
+      // 10b. Duração inteira precisa caber antes do fechamento
+      const fitFail = await agendaService.validateAppointmentSlot(testTenant, {
+        scheduledAt: agendaService.buildDateInTimeZone(2027, 2, 10, 17, 0, 'America/Sao_Paulo'),
+        durationMinutes: 90
+      });
+      assert.strictEqual(fitFail.ok, false, 'Serviço de 90 min às 17:00 (fecha 18:00) deve ser recusado');
+      assert.strictEqual(fitFail.code, 'INSUFFICIENT_DURATION');
+
+      const fitOk = await agendaService.validateAppointmentSlot(testTenant, {
+        scheduledAt: agendaService.buildDateInTimeZone(2027, 2, 10, 17, 0, 'America/Sao_Paulo'),
+        durationMinutes: 60
+      });
+      assert.strictEqual(fitOk.ok, true, 'Serviço de 60 min às 17:00 (fecha 18:00) deve caber perfeitamente');
+
+      // 10c. Threshold configurável de Quase cheio (70%) + cancelamento liberando horário
+      const profCount = Math.max(1, await prisma.professional.count({ where: { tenantId: guri.id, active: true } }));
+      // Cria compromissos para testar exatamente 1 slot concorrente (usando 1 profissional ou sem prof)
+      const busyDate = agendaService.buildDateInTimeZone(2027, 3, 18, 9, 0, 'America/Sao_Paulo');
+      const [r1, r2] = await Promise.allSettled([
+        businessModuleService.createOrUpdateAppointment(
+          guri.id,
+          {
+            customerName: 'Concorrente A',
+            customerPhone: '5551977770091',
+            title: 'Teste Lock A',
+            scheduledAt: busyDate.toISOString(),
+            agreedDuration: 60
+          },
+          testTenant
+        ),
+        businessModuleService.createOrUpdateAppointment(
+          guri.id,
+          {
+            customerName: 'Concorrente B',
+            customerPhone: '5551977770092',
+            title: 'Teste Lock B',
+            scheduledAt: busyDate.toISOString(),
+            agreedDuration: 60
+          },
+          testTenant
+        )
+      ]);
+      if (r1.status === 'fulfilled') smartApptIds.push(r1.value.id);
+      if (r2.status === 'fulfilled') smartApptIds.push(r2.value.id);
+
+      if (profCount <= 1) {
+        const fulfilledCount = [r1, r2].filter((r) => r.status === 'fulfilled').length;
+        const rejectedCount = [r1, r2].filter((r) => r.status === 'rejected' && r.reason?.statusCode === 409).length;
+        assert.strictEqual(fulfilledCount, 1, 'Lock simultâneo deve permitir apenas 1 marcação no mesmo horário/profissional');
+        assert.strictEqual(rejectedCount, 1, 'A segunda marcação simultânea deve receber 409 SLOT_CONFLICT');
+      } else {
+        // Se houver mais de 1 profissional ativo, testa lock específico no mesmo profissional
+        const oneProf = await prisma.professional.findFirst({ where: { tenantId: guri.id, active: true } });
+        const lockDate = agendaService.buildDateInTimeZone(2027, 3, 19, 10, 0, 'America/Sao_Paulo');
+        const [p1, p2] = await Promise.allSettled([
+          businessModuleService.createOrUpdateAppointment(
+            guri.id,
+            {
+              customerName: 'Prof Lock A',
+              customerPhone: '5551977770093',
+              title: 'Teste Prof Lock A',
+              professionalId: oneProf.id,
+              scheduledAt: lockDate.toISOString(),
+              agreedDuration: 60
+            },
+            testTenant
+          ),
+          businessModuleService.createOrUpdateAppointment(
+            guri.id,
+            {
+              customerName: 'Prof Lock B',
+              customerPhone: '5551977770094',
+              title: 'Teste Prof Lock B',
+              professionalId: oneProf.id,
+              scheduledAt: lockDate.toISOString(),
+              agreedDuration: 60
+            },
+            testTenant
+          )
+        ]);
+        if (p1.status === 'fulfilled') smartApptIds.push(p1.value.id);
+        if (p2.status === 'fulfilled') smartApptIds.push(p2.value.id);
+        assert.strictEqual([p1, p2].filter((r) => r.status === 'fulfilled').length, 1);
+        assert.strictEqual([p1, p2].filter((r) => r.status === 'rejected' && r.reason?.statusCode === 409).length, 1);
+
+        // Cancela e valida liberação imediata do horário
+        const winnerId = p1.status === 'fulfilled' ? p1.value.id : p2.value.id;
+        const avBefore = await agendaService.getDayAvailability(testTenant, '2027-03-19', {
+          durationMinutes: 60,
+          professionalId: oneProf.id
+        });
+        assert.ok(!avBefore.availableTimes.includes('10:00'), 'Horário 10:00 deve estar bloqueado antes do cancelamento');
+
+        await agendaService.updateConfirmationStatus(guri.id, winnerId, 'DECLINED', 'Cancelado no teste');
+        const avAfter = await agendaService.getDayAvailability(testTenant, '2027-03-19', {
+          durationMinutes: 60,
+          professionalId: oneProf.id
+        });
+        assert.ok(avAfter.availableTimes.includes('10:00'), 'Horário 10:00 deve voltar a ficar livre imediatamente após cancelar');
+      }
+
+      // 10d. Duração exibida e editável na mensagem de comprovação do WhatsApp
+      const draftMsg = agendaService.formatAgendaConfirmationMessage(
+        {
+          customerName: 'Carlos Duração',
+          customerPhone: '5551999887766',
+          scheduledAt: agendaService.buildDateInTimeZone(2027, 4, 12, 14, 0, 'America/Sao_Paulo').toISOString(),
+          durationMinutes: 90,
+          serviceTitle: 'Limpeza de Caixa de Gordura',
+          localAddress: 'Rua Central, 50',
+          city: 'Igrejinha'
+        },
+        { hasConflict: false, conflicts: [] },
+        'America/Sao_Paulo',
+        { dayAvailability: { status: 'almost_full', occupancyPct: 85 } }
+      );
+      assert.ok(draftMsg.includes('Duração: *1h 30min*'), 'Mensagem de comprovação WhatsApp deve incluir campo Duração formatado');
+      assert.ok(draftMsg.includes('quase cheio (85% ocupado)'), 'Mensagem deve alertar quando o dia estiver quase cheio');
+
+      const parsedDur1 = aiService.fallbackParseOperatorDraftFollowUp('muda a duração para 2 horas');
+      assert.strictEqual(parsedDur1.action, 'UPDATE');
+      assert.strictEqual(parsedDur1.patch.durationMinutes, 120);
+
+      const parsedDur2 = aiService.fallbackParseOperatorDraftFollowUp('vai levar 1 hora e meia');
+      assert.strictEqual(parsedDur2.action, 'UPDATE');
+      assert.strictEqual(parsedDur2.patch.durationMinutes, 90);
+
+      // 10e. Resumo mensal e próximos dias disponíveis
+      const monthSum = await agendaService.getMonthAvailabilitySummary(testTenant, '2027-12');
+      assert.strictEqual(monthSum.days['2027-12-25'].status, 'closed');
+      assert.strictEqual(monthSum.days['2027-12-25'].holidayName, 'Natal');
+      assert.ok(monthSum.holidays.some((h) => h.date === '2027-12-25'), 'Feriado de Natal deve aparecer na lista do mês');
+
+      const nextDays = await agendaService.findNextAvailableDays(testTenant, {
+        fromDate: '2027-12-25',
+        durationMinutes: 60,
+        limit: 3
+      });
+      assert.ok(nextDays.length >= 1 && nextDays[0].date > '2027-12-25', 'Deve pular o feriado e sugerir próximo dia aberto');
+
+      pass('10. Feriados, horário especial, duração inteira, lock simultâneo 409, cancelamento liberando horário e duração na mensagem WhatsApp');
+
+      // 11. Regressão: confirmação/cancelamento com telefone mascarado + sessão pausada + prioridade confirmationSentAt DESC
+      const regPhoneClean = testPhones[7]; // 5551977770088
+      const regPhoneMasked = '(51) 97777-0088';
+
+      // Cria 2 agendamentos AWAITING_REPLY com telefone mascarado; o 2º teve confirmação enviada mais recentemente
+      const oldSentAt = new Date(Date.now() - 3600 * 1000);
+      const newSentAt = new Date(Date.now() - 60 * 1000);
+      const regApptOlder = await prisma.appointment.create({
+        data: {
+          tenantId: guri.id,
+          customerName: 'Regressão Antigo',
+          customerPhone: regPhoneMasked,
+          title: 'Serviço Antigo',
+          scheduledAt: agendaService.buildDateInTimeZone(2027, 5, 10, 9, 0, 'America/Sao_Paulo'),
+          agreedDuration: 60,
+          status: 'SCHEDULED',
+          confirmationStatus: 'AWAITING_REPLY',
+          confirmationSentAt: oldSentAt,
+          source: 'PANEL'
+        }
+      });
+      smartApptIds.push(regApptOlder.id);
+
+      const regApptNewer = await prisma.appointment.create({
+        data: {
+          tenantId: guri.id,
+          customerName: 'Regressão Recente',
+          customerPhone: regPhoneMasked,
+          title: 'Serviço Recente',
+          scheduledAt: agendaService.buildDateInTimeZone(2027, 5, 12, 10, 0, 'America/Sao_Paulo'),
+          agreedDuration: 60,
+          status: 'SCHEDULED',
+          confirmationStatus: 'AWAITING_REPLY',
+          confirmationSentAt: newSentAt,
+          source: 'PANEL'
+        }
+      });
+      smartApptIds.push(regApptNewer.id);
+
+      // Pausa a sessão simulando atendimento humano no mesmo dia (HUMAN_HANDOFF)
+      await chatSessionService.getOrCreateSession(guri.id, regPhoneClean);
+      await prisma.chatSession.update({
+        where: { tenantId_customerPhone: { tenantId: guri.id, customerPhone: regPhoneClean } },
+        data: {
+          state: 'HUMAN_HANDOFF',
+          pausedUntil: new Date(Date.now() + 8 * 3600 * 1000)
+        }
+      });
+
+      // Resposta "pode confirmar" deve atualizar o agendamento mais recente mesmo com sessão pausada e telefone mascarado
+      const confirmReply = await messageQueueService.processQueueItemDirect({
+        tenant: testTenant,
+        customerPhone: regPhoneClean,
+        text: 'pode confirmar'
+      });
+      assert.strictEqual(confirmReply?.agendaConfirmation?.handled, true, '"pode confirmar" deve ser interceptado mesmo com sessão pausada');
+      const afterConfirmNewer = await prisma.appointment.findUnique({ where: { id: regApptNewer.id } });
+      const afterConfirmOlder = await prisma.appointment.findUnique({ where: { id: regApptOlder.id } });
+      assert.strictEqual(afterConfirmNewer.confirmationStatus, 'CONFIRMED', 'Agendamento com confirmationSentAt mais recente deve virar CONFIRMED');
+      assert.strictEqual(afterConfirmOlder.confirmationStatus, 'AWAITING_REPLY', 'Agendamento mais antigo deve permanecer AWAITING_REPLY');
+
+      // Resposta "não vou poder, pode cancelar" deve cancelar o restante (mais antigo) mesmo com sessão pausada
+      const cancelReply = await messageQueueService.processQueueItemDirect({
+        tenant: testTenant,
+        customerPhone: regPhoneClean,
+        text: 'não vou poder, pode cancelar'
+      });
+      assert.strictEqual(cancelReply?.agendaConfirmation?.handled, true, '"não vou poder, pode cancelar" deve ser interceptado mesmo com sessão pausada');
+      const afterCancelOlder = await prisma.appointment.findUnique({ where: { id: regApptOlder.id } });
+      assert.strictEqual(afterCancelOlder.confirmationStatus, 'DECLINED', 'Agendamento restante deve virar DECLINED');
+      assert.strictEqual(afterCancelOlder.status, 'CANCELLED', 'Status operacional deve virar CANCELLED');
+
+      pass('11. Regressão: confirmação/cancelamento com telefone mascarado, sessão pausada (HUMAN_HANDOFF) e prioridade confirmationSentAt DESC');
+    } finally {
+      if (smartApptIds.length > 0) {
+        await prisma.appointment.deleteMany({ where: { id: { in: smartApptIds } } }).catch(() => {});
+      }
+      await tenantService.updateTenantSettings('desentupidora-guri', { businessHours: origBh }).catch(() => {});
+    }
   } finally {
     // Restaura configuração original da Desentupidora Guri (Modo Equipe)
     await agendaService
@@ -506,7 +792,7 @@ async function main() {
     await prisma.$disconnect();
   }
 
-  console.log('\n✅ [PASS] Todos os 6 blocos de teste do Módulo de Agenda passaram!\n');
+  console.log('\n✅ [PASS] Todos os 11 blocos de teste do Módulo de Agenda passaram!\n');
 }
 
 main().catch((err) => {

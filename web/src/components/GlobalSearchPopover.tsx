@@ -19,6 +19,7 @@ import {
   QrCode,
   Sliders,
   Store,
+  Radar,
   Layers,
   Building2,
   Lock,
@@ -34,7 +35,7 @@ export interface SearchableItem {
   group: 'Funções & Páginas' | 'Produtos' | 'Serviços' | 'Contatos' | 'Respostas Rápidas';
   keywords: string;
   tab: string;
-  expandMenu?: 'whatsapp' | 'catalog' | 'services' | 'people' | 'profile';
+  expandMenu?: 'whatsapp' | 'catalog' | 'services' | 'sales' | 'people' | 'profile';
   prefillSearch?: string;
   icon: React.FC<{ className?: string }>;
 }
@@ -93,6 +94,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
   const hasStock = enabledModules.includes('stock');
   const hasServices = enabledModules.includes('services');
   const hasSales = enabledModules.includes('sales');
+  const hasProspecting = enabledModules.includes('prospecting');
   const hasAppointments = enabledModules.includes('appointments');
   const hasDocuments = enabledModules.includes('documents');
 
@@ -244,7 +246,21 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
         group: 'Funções & Páginas',
         keywords: 'vendas orcamentos proposta pdf assinatura pix rascunho cnpj',
         tab: 'sales',
+        expandMenu: 'sales',
         icon: Store
+      });
+    }
+
+    if (hasProspecting) {
+      list.push({
+        id: 'feat-prospecting',
+        title: 'Prospecção Regional',
+        subtitle: 'Buscar empresas no mapa, curadoria, fila anti-ban e triagem IA',
+        group: 'Funções & Páginas',
+        keywords: 'prospeccao leads mapa google maps captacao clientes cold outreach',
+        tab: 'prospecting',
+        expandMenu: 'sales',
+        icon: Radar
       });
     }
 
@@ -331,7 +347,7 @@ export const GlobalSearchPopover: React.FC<GlobalSearchPopoverProps> = ({
     }
 
     return list;
-  }, [hasStock, hasServices, hasAppointments, hasDocuments, isSuperAdmin]);
+  }, [hasStock, hasServices, hasSales, hasProspecting, hasAppointments, hasDocuments, isSuperAdmin]);
 
   // Autocomplete combinado: funções do sistema + dados reais do tenant
   const results = useMemo<SearchableItem[]>(() => {

@@ -9,6 +9,13 @@ const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const antiBanService = require('../whatsapp/antiBanService');
 const outboundQueueService = require('../whatsapp/outboundQueueService');
 const { humanizeWhatsAppReply } = require('../ai/humanizerFilter');
+const emailService = require('../notifications/emailService');
+const {
+  isValidEmail,
+  resolveTenantContactEmail,
+  resolveTenantPublicLogoUrl,
+  renderTenantEmailTemplate
+} = require('../notifications/emailTemplate');
 const { createZipBuffer } = require('./zipBuilder');
 const {
   sanitizeOrganizedFileName,
@@ -1066,10 +1073,152 @@ async function dispatchBillingReminder(
     messageText,
     bubbles,
     attachmentsSent,
-    emailStatus: 'pending_integration',
-    emailNote: enriched.customerEmail
-      ? 'WhatsApp enviado. O disparo automático por e-mail será ativado após conectar o servidor de e-mail.'
-      : 'WhatsApp enviado.'
+    emailStatus: 'manual_available',
+    emailNote: 'Cobrança enviada no WhatsApp.'
+  };
+}
+
+/**
+ * Envia lembrete de cobrança por e-mail usando o template multi-tenant neutro NEO
+ * e anexando automaticamente os PDFs de Nota Fiscal e/ou Boleto, quando presentes.
+ */
+async function sendBillingReminderEmail(tenant, documentId, { now = new Date() } = {}) {
+  const docRaw = await prisma.documentSubmission.findFirst({
+    where: { id: String(documentId), tenantId: tenant.id }
+  });
+  if (!docRaw) {
+    throw new Error('Cobrança não encontrada ou sem permissão para este estabelecimento.');
+  }
+
+  const enriched = enrichBillingRecord(docRaw, null, getBrtNowParts(now).todayIso);
+  let targetEmail = String(enriched.customerEmail || '').trim();
+
+  if (!isValidEmail(targetEmail) && enriched.clientId) {
+    const linkedClient = await prisma.client.findFirst({
+      where: { id: enriched.clientId, tenantId: tenant.id },
+      select: { email: true }
+    });
+    if (linkedClient?.email) {
+      targetEmail = String(linkedClient.email).trim();
+    }
+  }
+
+  if (!isValidEmail(targetEmail)) {
+    throw new Error('Esta cobrança não possui um e-mail válido cadastrado para envio.');
+  }
+
+  if (!emailService.isEmailConfigured()) {
+    throw new Error('Servidor de e-mail SMTP não configurado.');
+  }
+
+  const attachments = [];
+  const candidates = [];
+  if (isPdfAsset(enriched.nfFileUrl, enriched.nfMimeType)) {
+    candidates.push({
+      url: enriched.nfFileUrl,
+      fileName: enriched.nfFileName || 'Nota_Fiscal.pdf',
+      mimeType: enriched.nfMimeType || 'application/pdf'
+    });
+  }
+  if (isPdfAsset(enriched.boletoFileUrl, enriched.boletoMimeType)) {
+    candidates.push({
+      url: enriched.boletoFileUrl,
+      fileName: enriched.boletoFileName || 'Boleto.pdf',
+      mimeType: enriched.boletoMimeType || 'application/pdf'
+    });
+  }
+
+  for (const c of candidates) {
+    const asset = await readBillingAssetBuffer(c.url, tenant.id).catch(() => null);
+    if (asset?.buffer && asset.buffer.length > 0) {
+      attachments.push({
+        filename: c.fileName,
+        content: asset.buffer,
+        contentType: asset.mimeType || c.mimeType || 'application/pdf'
+      });
+    }
+  }
+
+  const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+  const companyEmail = await resolveTenantContactEmail(tenant);
+  const publicLogoUrl = resolveTenantPublicLogoUrl(tenant);
+  const companyPhones =
+    Array.isArray(storeInfo.contactPhones) && storeInfo.contactPhones.length > 0
+      ? storeInfo.contactPhones
+      : storeInfo.phone
+      ? [storeInfo.phone]
+      : [];
+
+  const eff = String(enriched.effectiveStatus || enriched.status || '').toUpperCase();
+  const badgeText =
+    eff === 'OVERDUE'
+      ? 'COBRANÇA EM ATRASO'
+      : eff === 'PENDING' || eff === 'DUE_SOON'
+      ? 'COBRANÇA VENCENDO'
+      : 'COBRANÇA';
+  const title = eff === 'OVERDUE' ? 'Lembrete de cobrança em aberto' : 'Lembrete de cobrança';
+  const dueDateBr =
+    enriched.dueDate && /^\d{4}-\d{2}-\d{2}/.test(enriched.dueDate)
+      ? enriched.dueDate.replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1')
+      : '';
+  const amountStr =
+    Number.isFinite(Number(enriched.amount)) && Number(enriched.amount) > 0
+      ? formatMoneyBr(enriched.amount)
+      : 'Sob consulta';
+
+  const attachmentNames = attachments.map((a) => a.filename);
+  const introText =
+    attachmentNames.length > 0
+      ? `Enviamos este lembrete referente à cobrança com a ${tenant.name}. Os documentos em PDF seguem anexados abaixo.\n\nCaso você já tenha efetuado o pagamento, pode desconsiderar este aviso.`
+      : `Enviamos este lembrete referente à cobrança com a ${tenant.name}.\n\nCaso você já tenha efetuado o pagamento, pode desconsiderar este aviso.`;
+
+  const summaryRows = [
+    { label: 'Descrição', value: enriched.title || 'Cobrança' },
+    ...(dueDateBr ? [{ label: 'Vencimento', value: dueDateBr }] : []),
+    { label: 'Status', value: statusLabelPt(eff) },
+    { label: 'Valor', value: amountStr, highlight: true }
+  ];
+
+  const runtimeEmailCfg = emailService.getRuntimeConfig();
+  const { html, text } = renderTenantEmailTemplate({
+    tenant,
+    customerName: enriched.customerName,
+    badgeText,
+    title,
+    introText,
+    summaryRows,
+    attachmentLabel: attachmentNames.join(', '),
+    companyEmail,
+    companyPhones,
+    companyAddress: storeInfo.address || '',
+    logoUrl: publicLogoUrl,
+    senderEmail: runtimeEmailCfg.senderAddress
+  });
+
+  await emailService.sendEmail({
+    to: targetEmail,
+    fromName: tenant.name,
+    replyTo: companyEmail,
+    subject: `Lembrete de cobrança — ${tenant.name}`,
+    html,
+    text,
+    attachments
+  });
+
+  await prisma.documentSubmission.update({
+    where: { id: docRaw.id },
+    data: {
+      lastRemindedAt: new Date(),
+      reminderCount: { increment: 1 }
+    }
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'document' });
+
+  return {
+    sentEmail: true,
+    email: targetEmail,
+    attachmentsSent: attachmentNames
   };
 }
 
@@ -1421,6 +1570,13 @@ function isOpenBillingInquiryIntent(text) {
   const norm = normalizeText(text);
   if (!norm || norm.length < 4) return false;
 
+  // Perguntas explicativas sobre o conteúdo de uma cobrança já recebida devem ir para a IA com ferramentas completas
+  const isExplanatoryDetailQuestion =
+    /\b(referente|do que se trata|sobre o que|sobre oq|qual servico|quais servicos|detalhe|detalhes|equipe|responsavel|observacao|observacoes|orcamento)\b/.test(
+      norm
+    );
+  if (isExplanatoryDetailQuestion) return false;
+
   const isReceiptUpload =
     /\b(segue|enviei|mandei|ta ai|tá aí|acabei de pagar|ja paguei|já paguei|fiz o pix|comprovante)\b/.test(
       norm
@@ -1539,12 +1695,12 @@ async function findRecentOpenBillingsForCustomer(
   let identified = false;
 
   if (documentDigits) {
-    identified = true;
     matchedClient = clients.find((c) => normalizeDigits(c.document) === documentDigits) || null;
     matchedDocs = allDocs.filter((d) => {
       if (matchedClient && d.clientId && d.clientId === matchedClient.id) return true;
       return normalizeDigits(d.customerDocument) === documentDigits;
     });
+    identified = Boolean(matchedClient || matchedDocs.length > 0);
   } else {
     // Tenta identificar pelo contato (telefone OU nome salvo na agenda / pushName)
     const candidateNames = Array.from(
@@ -1603,7 +1759,7 @@ async function findRecentOpenBillingsForCustomer(
     .filter((d) => isRecentOpenBilling(d, todayIso))
     .map((d) => enrichBillingRecord(d, null, todayIso))
     .sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')))
-    .slice(0, 3);
+    .slice(0, 15);
 
   const clientDisplayName =
     matchedClient?.tradeName ||
@@ -1782,6 +1938,7 @@ async function tryHandleCustomerBillingInquiry({
   const lines = lookup.openBillings.map((b, i) => {
     const dueDisp = formatDateDisplayBr(b.dueDate);
     const valDisp = b.amount !== null && b.amount !== undefined ? ` — *${formatMoneyBr(b.amount)}*` : '';
+    const statusTxt = statusLabelPt(b.effectiveStatus || b.status);
     const dueLabel =
       b.dueDate === todayIso
         ? `vence *hoje (${dueDisp})*`
@@ -1789,8 +1946,13 @@ async function tryHandleCustomerBillingInquiry({
         ? `com vencimento em *${dueDisp}*`
         : `vence em *${dueDisp}*`;
     const prefix = lookup.openBillings.length > 1 ? `${i + 1}. ` : '';
-    return `${prefix}*${b.title}*${valDisp} (${dueLabel})`;
+    return `${prefix}*${b.title}*${valDisp} — Status: *${statusTxt}* (${dueLabel})`;
   });
+
+  const totalOpenAmount = lookup.openBillings.reduce((acc, b) => {
+    const num = Number(b.amount);
+    return Number.isFinite(num) && num > 0 ? acc + num : acc;
+  }, 0);
 
   const attachments = [];
   for (const b of lookup.openBillings) {
@@ -1812,14 +1974,18 @@ async function tryHandleCustomerBillingInquiry({
         caption: 'Segue *Boleto* ☝️'
       });
     }
-    if (attachments.length >= 4) break;
+    if (attachments.length >= 6) break;
   }
 
   const intro =
     lookup.openBillings.length === 1
       ? `Olá${greetingPart}! Encontrei esta cobrança recente em aberto:`
       : `Olá${greetingPart}! Encontrei estas ${lookup.openBillings.length} cobranças recentes em aberto:`;
-  const mainText = humanizeWhatsAppReply(`${intro}\n\n${lines.join('\n')}`);
+  const totalLine =
+    lookup.openBillings.length > 1 && totalOpenAmount > 0
+      ? `\n\nTotal em aberto: *${formatMoneyBr(totalOpenAmount)}*`
+      : '';
+  const mainText = humanizeWhatsAppReply(`${intro}\n\n${lines.join('\n')}${totalLine}`);
   const closingText = humanizeWhatsAppReply(buildBillingClosingBubble());
   const replyText = `${mainText}\n\n${closingText}`;
 
@@ -1945,17 +2111,339 @@ async function sendCustomerBillingReply({
   return sentFiles;
 }
 
+function phonesMatchLastDigitsBilling(a, b) {
+  const da = normalizeDigits(a);
+  const db = normalizeDigits(b);
+  if (!da || !db || da.length < 8 || db.length < 8) return false;
+  return da === db || da.slice(-9) === db.slice(-9) || da.slice(-8) === db.slice(-8);
+}
+
+function parseJsonSafeBilling(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function formatQuoteAddressBilling(q) {
+  if (!q) return '';
+  const streetPart = [q.addressStreet, q.addressNumber].filter(Boolean).join(', ');
+  const cityState = [q.addressCity, q.addressState].filter(Boolean).join(' - ');
+  return [
+    streetPart,
+    q.addressDistrict,
+    cityState,
+    q.addressCep ? `CEP ${q.addressCep}` : ''
+  ]
+    .filter((p) => String(p || '').trim() !== '')
+    .join(', ');
+}
+
+function extractQuoteCodeFromBillingText(doc) {
+  const text = `${doc?.title || ''}\n${doc?.notes || ''}`;
+  const m = text.match(/(?:or[çc]amento|venda)\s*#?([A-Z0-9]{3,10})\b/i);
+  return m ? m[1].toUpperCase() : '';
+}
+
+const QUOTE_STATUS_LABELS_PT = {
+  IN_PROGRESS: 'Em andamento',
+  FINALIZED: 'Finalizado',
+  DRAFT: 'Rascunho'
+};
+
+const PAYMENT_METHOD_LABELS_PT = {
+  TO_DEFINE: 'A definir',
+  CASH: 'Dinheiro',
+  PIX: 'PIX',
+  CREDIT_CARD: 'Cartão de Crédito',
+  DEBIT_CARD: 'Cartão de Débito',
+  BOLETO: 'Boleto'
+};
+
+async function attachLinkedQuotesToBillings(tenantId, billings = [], salesConfig = null) {
+  if (!tenantId || !Array.isArray(billings) || billings.length === 0) return billings;
+
+  const billingIds = billings.map((b) => b.id).filter(Boolean);
+  const extractedCodes = Array.from(
+    new Set(billings.map((b) => extractQuoteCodeFromBillingText(b)).filter(Boolean))
+  );
+
+  const orClauses = [];
+  if (billingIds.length > 0) orClauses.push({ billingDocumentId: { in: billingIds } });
+  if (extractedCodes.length > 0) {
+    orClauses.push({ code: { in: extractedCodes } });
+    orClauses.push({ code: { in: extractedCodes.map((c) => `#${c}`) } });
+  }
+  if (orClauses.length === 0) return billings.map((b) => ({ ...b, linkedQuote: null }));
+
+  const quotes = await prisma.salesQuote.findMany({
+    where: { tenantId, OR: orClauses }
+  });
+  if (quotes.length === 0) return billings.map((b) => ({ ...b, linkedQuote: null }));
+
+  const profIds = Array.from(new Set(quotes.map((q) => q.professionalId).filter(Boolean)));
+  const profs =
+    profIds.length > 0
+      ? await prisma.professional.findMany({
+          where: { tenantId, id: { in: profIds } },
+          select: { id: true, name: true }
+        })
+      : [];
+  const profMap = new Map(profs.map((p) => [p.id, p.name]));
+  const customFieldDefs = Array.isArray(salesConfig?.customFields) ? salesConfig.customFields : [];
+
+  const serializeLinked = (q) => {
+    const services = (Array.isArray(parseJsonSafeBilling(q.selectedServices, []))
+      ? parseJsonSafeBilling(q.selectedServices, [])
+      : []
+    )
+      .map((s) => {
+        if (!s) return null;
+        if (typeof s === 'string') return { name: s, price: null };
+        const name = String(s.name || '').trim();
+        if (!name) return null;
+        const p = Number(s.price);
+        return { name, price: Number.isFinite(p) && p > 0 ? p : null };
+      })
+      .filter(Boolean);
+
+    const equipment = (Array.isArray(parseJsonSafeBilling(q.selectedEquipment, []))
+      ? parseJsonSafeBilling(q.selectedEquipment, [])
+      : []
+    )
+      .map((e) => (typeof e === 'string' ? e : String(e?.name || '').trim()))
+      .filter(Boolean);
+
+    const customObj = parseJsonSafeBilling(q.customFieldsData, {});
+    const customFields =
+      customObj && typeof customObj === 'object'
+        ? Object.entries(customObj)
+            .map(([k, v]) => {
+              const valueStr = Array.isArray(v) ? v.filter(Boolean).join(', ') : String(v ?? '').trim();
+              if (!valueStr) return null;
+              const def = customFieldDefs.find((f) => f && f.id === k);
+              return { label: def?.label || k, value: valueStr };
+            })
+            .filter(Boolean)
+        : [];
+
+    const cleanCode = String(q.code || '').replace(/^#/, '').toUpperCase();
+    const [y, m, d] = String(q.quoteDate || '').split('-');
+    const quoteDateBr = d && m && y ? `${d}/${m}/${y}` : q.quoteDate || null;
+
+    return {
+      id: q.id,
+      code: cleanCode,
+      status: q.status,
+      statusLabel: QUOTE_STATUS_LABELS_PT[q.status] || q.status,
+      quoteDate: q.quoteDate || null,
+      quoteDateBr,
+      services,
+      servicesSummary: services.map((s) => s.name).join(', ') || null,
+      professionalName:
+        String(q.professionalName || '').trim() ||
+        (q.professionalId && profMap.get(q.professionalId)) ||
+        null,
+      equipment,
+      linearMeters: Number(q.linearMeters) > 0 ? Number(q.linearMeters) : null,
+      cubicMeters: Number(q.cubicMeters) > 0 ? Number(q.cubicMeters) : null,
+      address: formatQuoteAddressBilling(q) || null,
+      paymentMethod: q.paymentMethod || 'TO_DEFINE',
+      paymentMethodLabel: PAYMENT_METHOD_LABELS_PT[q.paymentMethod] || q.paymentMethod || 'A definir',
+      notes: q.notes ? String(q.notes).trim() : null,
+      customFields
+    };
+  };
+
+  return billings.map((b) => {
+    const codeHint = extractQuoteCodeFromBillingText(b);
+    const matched =
+      quotes.find((q) => q.billingDocumentId && q.billingDocumentId === b.id) ||
+      (codeHint
+        ? quotes.find((q) => String(q.code || '').replace(/^#/, '').toUpperCase() === codeHint)
+        : null) ||
+      null;
+    return {
+      ...b,
+      linkedQuote: matched ? serializeLinked(matched) : null
+    };
+  });
+}
+
 /**
- * Monta resumo enxuto das cobranças em aberto deste cliente para o contexto da IA,
- * permitindo respostas adaptativas sobre boletos/notas fiscais em qualquer ponto da conversa.
+ * Busca detalhada de TODAS as cobranças em aberto (sem corte de janela 35/45d) + histórico pago recente
+ * para a IA responder com precisão completa e vincular automaticamente ao orçamento de origem.
+ */
+async function findCustomerBillingsDetailed(
+  tenant,
+  { customerPhone = '', pushName = '', documentDigits = null, includePaid = true, limit = 20 } = {}
+) {
+  const tenantId = tenant?.id;
+  if (!tenantId) {
+    return {
+      identified: false,
+      searchedDocument: documentDigits || null,
+      clientName: '',
+      openBillings: [],
+      paidBillings: [],
+      billings: []
+    };
+  }
+
+  const todayIso = getBrtNowParts().todayIso;
+  const phoneDigits = normalizeDigits(customerPhone);
+  const phoneVariants = phoneVariantsBr(customerPhone);
+  const phoneSet = new Set(phoneVariants);
+
+  const [clients, allDocs, waContact] = await Promise.all([
+    prisma.client.findMany({
+      where: { tenantId },
+      select: {
+        id: true,
+        document: true,
+        tradeName: true,
+        legalName: true,
+        representativeName: true,
+        phone: true,
+        linkedContactPhone: true,
+        email: true
+      }
+    }),
+    prisma.documentSubmission.findMany({
+      where: { tenantId },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }]
+    }),
+    phoneVariants.length > 0
+      ? prisma.whatsAppContact.findFirst({
+          where: { tenantId, phone: { in: phoneVariants } },
+          select: { id: true, name: true, pushName: true, phone: true }
+        })
+      : Promise.resolve(null)
+  ]);
+
+  let matchedClient = null;
+  let matchedDocs = [];
+  let identified = false;
+
+  if (documentDigits) {
+    matchedClient = clients.find((c) => normalizeDigits(c.document) === documentDigits) || null;
+    matchedDocs = allDocs.filter((d) => {
+      if (matchedClient && d.clientId && d.clientId === matchedClient.id) return true;
+      return normalizeDigits(d.customerDocument) === documentDigits;
+    });
+    identified = Boolean(matchedClient || matchedDocs.length > 0);
+  } else {
+    const candidateNames = Array.from(
+      new Set(
+        [waContact?.name, waContact?.pushName, pushName]
+          .map((n) => normalizeText(n))
+          .filter((n) => n.length >= 4)
+      )
+    );
+
+    if (phoneDigits.length >= 8) {
+      matchedClient =
+        clients.find((c) => {
+          const p1 = normalizeDigits(c.linkedContactPhone);
+          const p2 = normalizeDigits(c.phone);
+          return (
+            (p1 && (phoneSet.has(p1) || phonesMatchLastDigitsBilling(p1, phoneDigits))) ||
+            (p2 && (phoneSet.has(p2) || phonesMatchLastDigitsBilling(p2, phoneDigits)))
+          );
+        }) || null;
+    }
+
+    if (!matchedClient && candidateNames.length > 0) {
+      matchedClient =
+        clients.find((c) => {
+          const tn = normalizeText(c.tradeName);
+          const ln = normalizeText(c.legalName);
+          const rn = normalizeText(c.representativeName);
+          return candidateNames.some(
+            (cn) =>
+              (tn && (tn === cn || tn.includes(cn) || cn.includes(tn))) ||
+              (ln && (ln === cn || ln.includes(cn) || cn.includes(ln))) ||
+              (rn && rn === cn)
+          );
+        }) || null;
+    }
+
+    matchedDocs = allDocs.filter((d) => {
+      if (matchedClient && d.clientId && d.clientId === matchedClient.id) return true;
+      if (matchedClient) {
+        const cDoc = normalizeDigits(matchedClient.document);
+        if (cDoc && normalizeDigits(d.customerDocument) === cDoc) return true;
+      }
+      const dPhone = normalizeDigits(d.customerPhone);
+      if (dPhone && (phoneSet.has(dPhone) || phonesMatchLastDigitsBilling(dPhone, phoneDigits))) {
+        return true;
+      }
+      const dName = normalizeText(d.customerName);
+      if (dName && candidateNames.some((cn) => dName === cn || (cn.length >= 6 && dName.includes(cn)))) {
+        return true;
+      }
+      return false;
+    });
+
+    identified = Boolean(matchedClient || matchedDocs.length > 0);
+  }
+
+  const enrichedAll = matchedDocs
+    .filter((d) => !['DRAFT', 'ARCHIVED'].includes(String(d.status || '').toUpperCase()))
+    .map((d) => enrichBillingRecord(d, null, todayIso));
+
+  const openRaw = enrichedAll
+    .filter((d) => !['PAID', 'REVIEWED'].includes(String(d.effectiveStatus || d.status || '').toUpperCase()))
+    .sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')))
+    .slice(0, limit);
+
+  const paidRaw = includePaid
+    ? enrichedAll
+        .filter((d) => ['PAID', 'REVIEWED'].includes(String(d.effectiveStatus || d.status || '').toUpperCase()))
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
+        .slice(0, 5)
+    : [];
+
+  const salesConfig = tenant?.parsedSettings?.salesQuoteConfig || null;
+  const combinedWithQuotes = await attachLinkedQuotesToBillings(tenantId, [...openRaw, ...paidRaw], salesConfig);
+  const openBillings = combinedWithQuotes.slice(0, openRaw.length);
+  const paidBillings = combinedWithQuotes.slice(openRaw.length);
+
+  const clientDisplayName =
+    matchedClient?.tradeName ||
+    matchedClient?.legalName ||
+    matchedDocs[0]?.customerName ||
+    waContact?.name ||
+    waContact?.pushName ||
+    pushName ||
+    '';
+
+  return {
+    identified,
+    searchedDocument: documentDigits || null,
+    clientName: clientDisplayName,
+    openBillings,
+    paidBillings,
+    billings: [...openBillings, ...paidBillings]
+  };
+}
+
+/**
+ * Monta resumo detalhado das cobranças deste cliente (em aberto + pagas recentes + orçamento vinculado)
+ * para o contexto da IA, sem jamais afirmar "TUDO QUITADO" quando existe qualquer pendência aberta.
  */
 async function buildCustomerBillingContext(tenant, customerPhone, pushName = '') {
   const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
   if (!mods.includes('billing') && !mods.includes('documents')) return '';
 
-  const lookup = await findRecentOpenBillingsForCustomer(tenant.id, {
+  const lookup = await findCustomerBillingsDetailed(tenant, {
     customerPhone,
-    pushName
+    pushName,
+    includePaid: true,
+    limit: 6
   });
 
   if (!lookup.identified) {
@@ -1965,34 +2453,224 @@ async function buildCustomerBillingContext(tenant, customerPhone, pushName = '')
     ].join('\n');
   }
 
-  if (lookup.openBillings.length === 0) {
-    return [
-      `=== COBRANÇAS DESTE CLIENTE (${lookup.clientName || 'Cliente'}) ===`,
-      'Status financeiro atual: TUDO QUITADO (nenhuma cobrança recente em aberto no momento).',
-      'Se o cliente perguntar sobre cobranças/boletos, informe que está tudo quitado.'
-    ].join('\n');
-  }
-
   const todayIso = getBrtNowParts().todayIso;
-  const lines = lookup.openBillings.map((b) => {
+  const formatBillingLine = (b) => {
     const dueDisp = formatDateDisplayBr(b.dueDate);
     const valDisp = b.amount !== null && b.amount !== undefined ? formatMoneyBr(b.amount) : 'valor a confirmar';
+    const eff = String(b.effectiveStatus || b.status || '').toUpperCase();
     const statusTxt =
-      b.dueDate === todayIso ? 'vence hoje' : b.dueDate && b.dueDate < todayIso ? 'vencido' : 'a vencer';
+      eff === 'PAID'
+        ? 'pago'
+        : eff === 'PAYMENT_REPORTED'
+        ? 'informou pagamento'
+        : b.dueDate === todayIso
+        ? 'vence hoje'
+        : b.dueDate && b.dueDate < todayIso
+        ? 'vencido'
+        : 'a vencer';
     const hasFiles = [
       isPdfAsset(b.nfFileUrl, b.nfMimeType) ? 'NF PDF' : null,
       isPdfAsset(b.boletoFileUrl, b.boletoMimeType) ? 'Boleto PDF' : null
     ]
       .filter(Boolean)
       .join(' + ');
-    return `- ${b.title} | Valor: ${valDisp} | Vencimento: ${dueDisp} (${statusTxt})${hasFiles ? ` | Anexos disponíveis: ${hasFiles}` : ''}`;
-  });
+
+    const extras = [];
+    if (b.notes) extras.push(`Obs.: ${String(b.notes).replace(/\s+/g, ' ').trim()}`);
+    if (b.aiSummary) extras.push(`Resumo: ${String(b.aiSummary).replace(/\s+/g, ' ').trim()}`);
+    if (b.linkedQuote) {
+      const lq = b.linkedQuote;
+      const qParts = [`Orçamento vinculado #${lq.code}`];
+      if (lq.servicesSummary) qParts.push(`Serviços: ${lq.servicesSummary}`);
+      if (lq.professionalName) qParts.push(`Equipe/Resp.: ${lq.professionalName}`);
+      if (lq.equipment?.length) qParts.push(`Equip.: ${lq.equipment.join(', ')}`);
+      if (lq.address) qParts.push(`End.: ${lq.address}`);
+      if (lq.notes) qParts.push(`Obs. orç.: ${lq.notes.replace(/\s+/g, ' ')}`);
+      extras.push(qParts.join(' | '));
+    }
+    return `- [ID: ${b.id}] ${b.title} | Valor: ${valDisp} | Vencimento: ${dueDisp} (${statusTxt})${hasFiles ? ` | Anexos disponíveis: ${hasFiles}` : ' | Sem PDF NF/Boleto anexado'}${extras.length ? ` | ${extras.join(' | ')}` : ''}`;
+  };
+
+  if (lookup.openBillings.length === 0) {
+    const paidLines = lookup.paidBillings.slice(0, 3).map(formatBillingLine);
+    return [
+      `=== COBRANÇAS DESTE CLIENTE (${lookup.clientName || 'Cliente'}) ===`,
+      'Status financeiro atual: TUDO QUITADO (nenhuma cobrança em aberto no momento).',
+      ...(paidLines.length > 0 ? ['Últimas cobranças pagas:', ...paidLines] : []),
+      'Se o cliente perguntar sobre cobranças/boletos, informe que está tudo quitado (e use o histórico pago acima se perguntar de alguma cobrança específica).'
+    ].join('\n');
+  }
+
+  const openLines = lookup.openBillings.map(formatBillingLine);
+  const paidLines = lookup.paidBillings.slice(0, 2).map(formatBillingLine);
 
   return [
     `=== COBRANÇAS EM ABERTO DESTE CLIENTE (${lookup.clientName || 'Cliente'}) ===`,
-    ...lines,
-    'Se o cliente perguntar sobre cobrança, boleto ou nota fiscal, informe os dados acima com clareza. Se houver anexos PDF disponíveis e o cliente quiser o boleto/NF ou segunda via, inclua no final a tag oculta [SEND_BILLING_FILES] para o sistema enviar os PDFs automaticamente.'
+    ...openLines,
+    ...(paidLines.length > 0 ? ['Cobranças pagas recentemente (para referência caso pergunte):', ...paidLines] : []),
+    'Se o cliente perguntar do que se refere uma cobrança, qual serviço, equipe/responsável, endereço ou observações, responda diretamente com os dados exatos acima (ou chame `consultar_cobrancas_e_orcamentos`).',
+    'Se o cliente quiser o boleto/NF ou segunda via, chame `enviar_documentos_cobranca` (se não houver PDF de NF/Boleto e houver orçamento vinculado, chame `enviar_orcamento_pdf`).'
   ].join('\n');
+}
+
+/**
+ * Envia anexos PDF (NF/Boleto) ou e-mail de cobrança pertencente EXCLUSIVAMENTE a este cliente e tenant.
+ */
+async function sendOwnedBillingAttachmentsForCustomer(
+  tenant,
+  customerPhone,
+  { billingId = '', query = '', amount = null, cpfCnpj = '', channel = 'whatsapp', pushName = '', instanceName = null, overrideCfg = null } = {}
+) {
+  const rawDocDigits = normalizeDigits(cpfCnpj);
+  const documentDigits = rawDocDigits.length === 11 || rawDocDigits.length === 14 ? rawDocDigits : null;
+
+  const lookup = await findCustomerBillingsDetailed(tenant, {
+    customerPhone,
+    pushName,
+    documentDigits,
+    includePaid: true,
+    limit: 20
+  });
+  if (!lookup.identified || lookup.billings.length === 0) {
+    return { sent: false, reason: 'not_found' };
+  }
+
+  const parsedAmount =
+    amount !== null && amount !== undefined && amount !== ''
+      ? Number(String(amount).replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3})/g, '').replace(',', '.'))
+      : null;
+  const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const normQuery = normalizeText(query || '');
+
+  let targets = [];
+  if (billingId) {
+    const found = lookup.billings.find((b) => b.id === String(billingId).trim());
+    if (!found) return { sent: false, reason: 'not_found_or_unauthorized' };
+    targets = [found];
+  } else if (normQuery) {
+    targets = lookup.billings.filter((b) => {
+      const hay = normalizeText(`${b.title || ''} ${b.notes || ''} ${b.linkedQuote?.code || ''} ${b.linkedQuote?.servicesSummary || ''}`);
+      return hay.includes(normQuery);
+    });
+  } else if (hasAmount) {
+    targets = lookup.billings.filter((b) => {
+      const ba = Number(b.amount);
+      return Number.isFinite(ba) && Math.abs(ba - parsedAmount) <= 0.05;
+    });
+    if (targets.length > 1) {
+      const openOnly = targets.filter((b) => !['PAID', 'REVIEWED'].includes(String(b.effectiveStatus || b.status).toUpperCase()));
+      if (openOnly.length > 0) targets = openOnly;
+    }
+  } else {
+    targets = lookup.openBillings.length > 0 ? lookup.openBillings : [lookup.billings[0]];
+  }
+
+  if (targets.length === 0) {
+    return { sent: false, reason: 'not_found' };
+  }
+
+  const normalizedChannel = String(channel || 'whatsapp').trim().toLowerCase();
+  if (normalizedChannel === 'email') {
+    const primary = targets[0];
+    try {
+      const emailRes = await sendBillingReminderEmail(tenant, primary.id);
+      return {
+        sent: Boolean(emailRes?.sentEmail),
+        channel: 'email',
+        email: emailRes?.email || '',
+        billingId: primary.id,
+        attachmentsSent: emailRes?.attachmentsSent || []
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        channel: 'email',
+        reason: 'email_failed',
+        error: err.message,
+        billingId: primary.id,
+        linkedQuoteId: primary.linkedQuote?.id || null,
+        linkedQuoteCode: primary.linkedQuote?.code || null
+      };
+    }
+  }
+
+  const attachments = [];
+  for (const b of targets) {
+    if (isPdfAsset(b.nfFileUrl, b.nfMimeType)) {
+      attachments.push({
+        docId: b.id,
+        kind: 'NF',
+        url: b.nfFileUrl,
+        fileName: b.nfFileName,
+        caption: 'Segue *Nota Fiscal* ☝️'
+      });
+    }
+    if (isPdfAsset(b.boletoFileUrl, b.boletoMimeType)) {
+      attachments.push({
+        docId: b.id,
+        kind: 'BOLETO',
+        url: b.boletoFileUrl,
+        fileName: b.boletoFileName,
+        caption: 'Segue *Boleto* ☝️'
+      });
+    }
+    if (attachments.length >= 4) break;
+  }
+
+  if (attachments.length === 0) {
+    const first = targets[0];
+    return {
+      sent: false,
+      reason: 'no_billing_pdfs',
+      billingId: first.id,
+      title: first.title,
+      linkedQuoteId: first.linkedQuote?.id || null,
+      linkedQuoteCode: first.linkedQuote?.code || null
+    };
+  }
+
+  let sentFiles = [];
+  if (instanceName) {
+    const override = overrideCfg || whatsappSyncService.getOverrideCfg(tenant);
+    sentFiles = await sendPdfAttachmentsWithCaptions({
+      tenantId: tenant.id,
+      phone: customerPhone,
+      attachments,
+      instanceName,
+      overrideCfg: override,
+      delayMs: 900
+    });
+
+    if (sentFiles.length > 0) {
+      const sentMeta = sentFiles.map((name) => {
+        const matched = attachments.find((a) => a.fileName === name);
+        return { name, docId: matched?.docId || null, kind: matched?.kind || 'PDF' };
+      });
+      await prisma.chatMessage
+        .create({
+          data: {
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'model',
+            content: `📎 Documentos enviados: ${sentFiles.join(', ')}`,
+            mediaType: 'document',
+            metadata: JSON.stringify({ attachments: sentMeta })
+          }
+        })
+        .catch(() => {});
+      realtimeBus.emitTenantEvent(tenant.id, 'inbox_updated', { customerPhone });
+    }
+  } else {
+    sentFiles = attachments.map((a) => a.fileName);
+  }
+
+  return {
+    sent: Boolean(instanceName) ? sentFiles.length > 0 : true,
+    prepared: true,
+    channel: 'whatsapp',
+    billingIds: targets.map((t) => t.id),
+    sentFiles
+  };
 }
 
 /**
@@ -2201,6 +2879,7 @@ module.exports = {
   buildInformativeDueMessages,
   buildInformativeDueMessage,
   dispatchBillingReminder,
+  sendBillingReminderEmail,
   runDueDateCheck,
   startDueDateScheduler,
   downloadSingleFile,
@@ -2209,8 +2888,10 @@ module.exports = {
   isOpenBillingInquiryIntent,
   extractCpfOrCnpjFromText,
   findRecentOpenBillingsForCustomer,
+  findCustomerBillingsDetailed,
   buildCustomerBillingContext,
   sendOpenBillingAttachmentsForCustomer,
+  sendOwnedBillingAttachmentsForCustomer,
   tryHandleCustomerBillingInquiry,
   reconcileCustomerPaymentReceipt
 };

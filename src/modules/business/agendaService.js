@@ -12,13 +12,21 @@ const antiBanService = require('../whatsapp/antiBanService');
 const outboundQueueService = require('../whatsapp/outboundQueueService');
 const holidaysService = require('./holidaysService');
 const realtimeBus = require('../realtime/realtimeBus');
+const emailService = require('../notifications/emailService');
+const {
+  isValidEmail,
+  resolveTenantContactEmail,
+  resolveTenantPublicLogoUrl,
+  renderTenantEmailTemplate
+} = require('../notifications/emailTemplate');
 
 const DEFAULT_AGENDA_FEATURES = {
   manualAgenda: true,
   autoConfirmation: true,
   clientSelfBooking: false,
   whatsappCommand: true,
-  confirmationLeadHours: 24
+  confirmationLeadHours: 24,
+  almostFullThresholdPct: 80
 };
 
 const AGENDA_PRESETS = {
@@ -27,16 +35,51 @@ const AGENDA_PRESETS = {
     autoConfirmation: true,
     clientSelfBooking: false,
     whatsappCommand: true,
-    confirmationLeadHours: 24
+    confirmationLeadHours: 24,
+    almostFullThresholdPct: 80
   },
   clinic_self_booking: {
     manualAgenda: true,
     autoConfirmation: true,
     clientSelfBooking: true,
     whatsappCommand: true,
-    confirmationLeadHours: 24
+    confirmationLeadHours: 24,
+    almostFullThresholdPct: 80
   }
 };
+
+// Mutex sequencial em memória por tenantId para impedir conflitos em marcações simultâneas
+const tenantAgendaLocks = new Map();
+
+async function withTenantAgendaLock(tenantId, fn) {
+  const key = String(tenantId || 'global');
+  const prev = tenantAgendaLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current, () => current);
+  tenantAgendaLocks.set(key, chained);
+
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (tenantAgendaLocks.get(key) === chained) {
+      tenantAgendaLocks.delete(key);
+    }
+  }
+}
+
+function formatDurationBr(minutes) {
+  const total = Math.max(15, Math.round(Number(minutes) || 60));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${String(m).padStart(2, '0')}min`;
+}
 
 function normalizeDigits(phone) {
   return String(phone || '').replace(/\D/g, '');
@@ -72,6 +115,17 @@ function phoneVariants(phone) {
     add9thVariants(digits);
   }
   return Array.from(set);
+}
+
+/**
+ * Compara dois telefones tolerando máscara `(51) 99910-6294`, prefixo `55` e 9º dígito celular BR.
+ */
+function phonesMatchByVariants(storedPhone, incomingPhone) {
+  const a = phoneVariants(storedPhone);
+  const b = phoneVariants(incomingPhone);
+  if (a.length === 0 || b.length === 0) return false;
+  const setA = new Set(a);
+  return b.some((v) => setA.has(v));
 }
 
 async function isAuthorizedAgendaOperator(tenantId, customerPhone) {
@@ -687,19 +741,43 @@ async function resolveContactForAgendaDraft(
 function formatAgendaConfirmationMessage(
   draft,
   conflictInfo = { hasConflict: false, conflicts: [] },
-  timeZone = 'America/Sao_Paulo'
+  timeZone = 'America/Sao_Paulo',
+  availabilityInfo = null
 ) {
   const isEdit = draft?.mode === 'EDIT' && Boolean(draft?.editAppointmentId);
   const prev = draft?.previousSummary || {};
   const dateFull = formatDateFullBr(draft.scheduledAt, timeZone);
   const timeBr = formatTimeBr(draft.scheduledAt, timeZone);
+  const durationLabel = formatDurationBr(draft.durationMinutes || 60);
   const phoneDisplay = draft.customerPhone ? `*${formatPhoneBr(draft.customerPhone)}*` : '(A preencher)';
   const localDisplay = draft.localAddress ? `*${draft.localAddress}*` : '(A preencher)';
   const cityDisplay = draft.city ? `*${draft.city}*` : '(A preencher)';
   const serviceDisplay = draft.serviceTitle ? `*${draft.serviceTitle}*` : '(A preencher)';
-  const conflictWarning = conflictInfo?.hasConflict
-    ? `⚠️ _Atenção: já existe "${conflictInfo.conflicts[0].title}" próximo deste horário._\n`
-    : '';
+
+  const warnings = [];
+  if (conflictInfo?.hasConflict) {
+    warnings.push(
+      `⚠️ _Atenção: já existe "${conflictInfo.conflicts[0].title}" próximo deste horário._`
+    );
+  }
+  if (availabilityInfo) {
+    if (availabilityInfo.code === 'DAY_CLOSED') {
+      warnings.push(
+        `⚠️ _Atenção: dia fechado (${availabilityInfo.dayAvailability?.holidayName ? `Feriado: ${availabilityInfo.dayAvailability.holidayName}` : availabilityInfo.dayAvailability?.reason || 'fora do expediente'})._`
+      );
+    } else if (availabilityInfo.code === 'INSUFFICIENT_DURATION') {
+      warnings.push(
+        `⚠️ _Atenção: o horário não comporta a duração inteira (${durationLabel}) dentro do expediente._`
+      );
+    } else if (availabilityInfo.dayAvailability?.status === 'full') {
+      warnings.push(`⚠️ _Atenção: este dia está cheio (100% ocupado)._`);
+    } else if (availabilityInfo.dayAvailability?.status === 'almost_full') {
+      warnings.push(
+        `⚠️ _Atenção: este dia está quase cheio (${availabilityInfo.dayAvailability.occupancyPct}% ocupado)._`
+      );
+    }
+  }
+  const conflictWarning = warnings.length > 0 ? `${warnings.join('\n')}\n` : '';
 
   const diffTag = (currentVal, prevVal) =>
     isEdit && prevVal && String(prevVal).trim() !== String(currentVal).trim()
@@ -718,6 +796,7 @@ function formatAgendaConfirmationMessage(
     `Celular: ${phoneDisplay}\n` +
     `Data: *${dateFull}*${diffTag(dateFull, prev.dateFull)}\n` +
     `Horário: *${timeBr}h*${diffTag(`${timeBr}h`, prev.timeBr ? `${prev.timeBr}h` : '')}\n` +
+    `Duração: *${durationLabel}*${diffTag(durationLabel, prev.durationLabel || '')}\n` +
     `Local: ${localDisplay}${diffTag(draft.localAddress || '', prev.localAddress)}\n` +
     `Cidade: ${cityDisplay}${diffTag(draft.city || '', prev.city)}\n` +
     `Serviço: ${serviceDisplay}${diffTag(draft.serviceTitle || '', prev.serviceTitle)}\n` +
@@ -752,6 +831,12 @@ function minutesToTime(totalMinutes) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+function normalizeAlmostFullThreshold(value, fallback = 80) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(50, Math.min(99, Math.round(n)));
+}
+
 function getAgendaFeatures(tenant) {
   const raw = tenant?.parsedSettings?.agendaFeatures || {};
   const lead = Number(raw.confirmationLeadHours);
@@ -760,7 +845,8 @@ function getAgendaFeatures(tenant) {
     autoConfirmation: raw.autoConfirmation !== false,
     clientSelfBooking: Boolean(raw.clientSelfBooking),
     whatsappCommand: raw.whatsappCommand !== false,
-    confirmationLeadHours: Number.isFinite(lead) && lead >= 1 && lead <= 168 ? lead : 24
+    confirmationLeadHours: Number.isFinite(lead) && lead >= 1 && lead <= 168 ? lead : 24,
+    almostFullThresholdPct: normalizeAlmostFullThreshold(raw.almostFullThresholdPct, 80)
   };
 }
 
@@ -771,10 +857,16 @@ async function updateTenantAgendaFeatures(slug, payload = {}) {
   }
 
   let nextFeatures;
+  const current = getAgendaFeatures(tenant);
   if (payload.preset && AGENDA_PRESETS[payload.preset]) {
-    nextFeatures = { ...AGENDA_PRESETS[payload.preset] };
+    nextFeatures = {
+      ...AGENDA_PRESETS[payload.preset],
+      almostFullThresholdPct:
+        payload.almostFullThresholdPct !== undefined
+          ? normalizeAlmostFullThreshold(payload.almostFullThresholdPct, current.almostFullThresholdPct)
+          : current.almostFullThresholdPct
+    };
   } else {
-    const current = getAgendaFeatures(tenant);
     const lead = Number(payload.confirmationLeadHours);
     nextFeatures = {
       manualAgenda:
@@ -794,7 +886,11 @@ async function updateTenantAgendaFeatures(slug, payload = {}) {
       confirmationLeadHours:
         Number.isFinite(lead) && lead >= 1 && lead <= 168
           ? Math.round(lead)
-          : current.confirmationLeadHours
+          : current.confirmationLeadHours,
+      almostFullThresholdPct:
+        payload.almostFullThresholdPct !== undefined
+          ? normalizeAlmostFullThreshold(payload.almostFullThresholdPct, current.almostFullThresholdPct)
+          : current.almostFullThresholdPct
     };
   }
 
@@ -811,6 +907,28 @@ async function updateTenantAgendaFeatures(slug, payload = {}) {
     metaUpdates
   );
 
+  return {
+    tenant: updated,
+    agendaFeatures: getAgendaFeatures(updated)
+  };
+}
+
+/**
+ * Permite ao próprio tenant ajustar o limiar de ocupação "Quase cheio" (%) sem alterar flags de Super Admin.
+ */
+async function updateTenantAgendaPreferences(slug, { almostFullThresholdPct } = {}) {
+  const tenant = await tenantService.getTenantBySlug(slug);
+  if (!tenant) {
+    throw new Error('Estabelecimento não encontrado.');
+  }
+  const current = getAgendaFeatures(tenant);
+  const nextThreshold = normalizeAlmostFullThreshold(almostFullThresholdPct, current.almostFullThresholdPct);
+  const nextFeatures = {
+    ...current,
+    almostFullThresholdPct: nextThreshold
+  };
+  const updated = await tenantService.updateTenantSettings(slug, { agendaFeatures: nextFeatures });
+  realtimeBus.emitTenantEvent(updated.id, 'appointments_updated', { reason: 'preferences' });
   return {
     tenant: updated,
     agendaFeatures: getAgendaFeatures(updated)
@@ -843,22 +961,528 @@ async function createAgendaBellNotification(tenantId, { title, message, category
 }
 
 /**
- * Calcula conflitos de horário na agenda de um tenant considerando duração real do serviço.
+ * Helpers internos de cálculo de expediente, equipe, ocupação e conflitos por duração.
+ */
+function parseDateIsoParts(dateIso, timeZone = 'America/Sao_Paulo') {
+  const m = String(dateIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const weekday = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0)).getUTCDay();
+    return {
+      year: y,
+      month: mo,
+      day: d,
+      dow: weekday,
+      iso: `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    };
+  }
+  const nowParts = getDatePartsInTimeZone(new Date(), timeZone);
+  const weekday = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day, 12, 0, 0)).getUTCDay();
+  return {
+    year: nowParts.year,
+    month: nowParts.month,
+    day: nowParts.day,
+    dow: weekday,
+    iso: `${nowParts.yyyy}-${nowParts.mm}-${nowParts.dd}`
+  };
+}
+
+function getDayBoundsInTimeZone(dateIso, timeZone = 'America/Sao_Paulo') {
+  const p = parseDateIsoParts(dateIso, timeZone);
+  const dayStart = buildDateInTimeZone(p.year, p.month, p.day, 0, 0, timeZone);
+  const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1, 12, 0, 0));
+  const nextStart = buildDateInTimeZone(
+    nextDay.getUTCFullYear(),
+    nextDay.getUTCMonth() + 1,
+    nextDay.getUTCDate(),
+    0,
+    0,
+    timeZone
+  );
+  return {
+    parts: p,
+    dayStart,
+    dayEnd: new Date(nextStart.getTime() - 1)
+  };
+}
+
+function getHolidayMapForYear(year, cache = null) {
+  const y = Number(year) || new Date().getFullYear();
+  if (cache && cache.has(y)) return cache.get(y);
+  const list = holidaysService.buildLocalBrazilHolidays(y) || [];
+  const map = new Map();
+  for (const h of list) {
+    if (h?.date) map.set(h.date, h);
+  }
+  if (cache) cache.set(y, map);
+  return map;
+}
+
+function extractPeriodsFromException(ex) {
+  if (!ex) return [];
+  if (Array.isArray(ex.periods) && ex.periods.length > 0) {
+    return ex.periods
+      .map((p) => ({ open: p.open || p.start, close: p.close || p.end }))
+      .filter((p) => parseTimeToMinutes(p.open) !== null && parseTimeToMinutes(p.close) !== null);
+  }
+  const spOpen = ex.specialHours?.open || ex.open || '';
+  const spClose = ex.specialHours?.close || ex.close || '';
+  if (parseTimeToMinutes(spOpen) !== null && parseTimeToMinutes(spClose) !== null) {
+    return [{ open: spOpen, close: spClose }];
+  }
+  return [];
+}
+
+/**
+ * Resolve metadados de funcionamento de uma data com prioridade estrita:
+ *   1. Exceções cadastradas (`closed`/`fechado` ou `horario_especial`) — permite abrir ou fechar datas específicas, inclusive feriados
+ *   2. Feriados nacionais (prioridade sobre horário semanal regular; aparecem sempre na agenda)
+ *   3. Horário comercial semanal (`businessHours.schedule`)
+ */
+function getDayScheduleMeta(tenant, dateIso, holidayCache = null) {
+  const tz = getTenantTimeZone(tenant);
+  const parts = parseDateIsoParts(dateIso, tz);
+  const bh = tenant?.parsedSettings?.businessHours || {};
+  const exceptions = Array.isArray(bh.exceptions) ? bh.exceptions : [];
+  const customException = exceptions.find((ex) => ex && ex.date === parts.iso) || null;
+  const holidayMap = getHolidayMapForYear(parts.year, holidayCache);
+  const holidayHit = holidayMap.get(parts.iso) || null;
+  const autoNationalHolidays = bh.autoNationalHolidays !== false;
+
+  const isHoliday = Boolean(holidayHit && autoNationalHolidays);
+  const holidayName = isHoliday ? holidayHit.name : null;
+
+  // Prioridade 1: exceção explícita (fechado ou horário especial)
+  if (customException) {
+    const exType = String(customException.type || '').toLowerCase();
+    if (exType === 'closed' || exType === 'fechado') {
+      return {
+        date: parts.iso,
+        isOpen: false,
+        source: 'exception_closed',
+        isHoliday,
+        holidayName,
+        isSpecialHours: false,
+        specialHoursReason: null,
+        reason: customException.reason || (holidayName ? `Feriado: ${holidayName}` : 'Fechado (exceção cadastrada)'),
+        periods: []
+      };
+    }
+    if (exType === 'horario_especial') {
+      const spPeriods = extractPeriodsFromException(customException);
+      if (spPeriods.length > 0) {
+        return {
+          date: parts.iso,
+          isOpen: true,
+          source: 'exception_special',
+          isHoliday,
+          holidayName,
+          isSpecialHours: true,
+          specialHoursReason: customException.reason || 'Horário especial',
+          reason: null,
+          periods: spPeriods
+        };
+      }
+    }
+  }
+
+  // Prioridade 2: feriado nacional (fechado por padrão quando não há horario_especial)
+  if (isHoliday && holidayHit) {
+    return {
+      date: parts.iso,
+      isOpen: false,
+      source: 'holiday',
+      isHoliday: true,
+      holidayName: holidayHit.name,
+      isSpecialHours: false,
+      specialHoursReason: null,
+      reason: `Feriado: ${holidayHit.name}`,
+      periods: []
+    };
+  }
+
+  // Prioridade 3: horário comercial semanal
+  const dayKeys = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
+  const dayKey = dayKeys[parts.dow];
+  const numericKey = String(parts.dow);
+  let periods = [];
+
+  if (bh.schedule && Array.isArray(bh.schedule[numericKey])) {
+    const ranges = bh.schedule[numericKey];
+    periods = ranges
+      .map((r) => ({ open: r.start || r.open, close: r.end || r.close }))
+      .filter((r) => parseTimeToMinutes(r.open) !== null && parseTimeToMinutes(r.close) !== null);
+    if (periods.length === 0) {
+      return {
+        date: parts.iso,
+        isOpen: false,
+        source: 'weekly_closed',
+        isHoliday: false,
+        holidayName: null,
+        isSpecialHours: false,
+        specialHoursReason: null,
+        reason: 'Estabelecimento fechado neste dia da semana',
+        periods: []
+      };
+    }
+  } else if (bh.schedule && bh.schedule[dayKey]) {
+    const dayCfg = bh.schedule[dayKey];
+    if (dayCfg.closed) {
+      return {
+        date: parts.iso,
+        isOpen: false,
+        source: 'weekly_closed',
+        isHoliday: false,
+        holidayName: null,
+        isSpecialHours: false,
+        specialHoursReason: null,
+        reason: 'Estabelecimento fechado neste dia da semana',
+        periods: []
+      };
+    }
+    if (Array.isArray(dayCfg.periods) && dayCfg.periods.length > 0) {
+      periods = dayCfg.periods
+        .map((p) => ({ open: p.open || p.start, close: p.close || p.end }))
+        .filter((r) => parseTimeToMinutes(r.open) !== null && parseTimeToMinutes(r.close) !== null);
+    } else if (dayCfg.open && dayCfg.close) {
+      periods = [{ open: dayCfg.open, close: dayCfg.close }];
+    }
+    if (periods.length === 0) {
+      return {
+        date: parts.iso,
+        isOpen: false,
+        source: 'weekly_closed',
+        isHoliday: false,
+        holidayName: null,
+        isSpecialHours: false,
+        specialHoursReason: null,
+        reason: 'Estabelecimento fechado neste dia da semana',
+        periods: []
+      };
+    }
+  } else {
+    // Fallback comercial padrão (Seg-Sáb 08:00-18:00)
+    if (parts.dow === 0) {
+      return {
+        date: parts.iso,
+        isOpen: false,
+        source: 'weekly_closed',
+        isHoliday: false,
+        holidayName: null,
+        isSpecialHours: false,
+        specialHoursReason: null,
+        reason: 'Fechado aos domingos',
+        periods: []
+      };
+    }
+    periods = [{ open: '08:00', close: '18:00' }];
+  }
+
+  const normalizedPeriods = periods
+    .map((p) => {
+      const startMin = parseTimeToMinutes(p.open);
+      const endMin = parseTimeToMinutes(p.close);
+      return startMin !== null && endMin !== null && endMin > startMin
+        ? { open: minutesToTime(startMin), close: minutesToTime(endMin), startMin, endMin }
+        : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMin - b.startMin);
+
+  if (normalizedPeriods.length === 0) {
+    return {
+      date: parts.iso,
+      isOpen: false,
+      source: 'weekly_closed',
+      isHoliday,
+      holidayName,
+      isSpecialHours: false,
+      specialHoursReason: null,
+      reason: 'Sem horários configurados para este dia',
+      periods: []
+    };
+  }
+
+  return {
+    date: parts.iso,
+    isOpen: true,
+    source: 'weekly_schedule',
+    isHoliday,
+    holidayName,
+    isSpecialHours: false,
+    specialHoursReason: null,
+    reason: null,
+    periods: normalizedPeriods
+  };
+}
+
+function getMinutesOfDayInTimeZone(date, timeZone = 'America/Sao_Paulo') {
+  const p = getDatePartsInTimeZone(date, timeZone);
+  return p.hour * 60 + p.minute;
+}
+
+function intervalOverlaps(startA, endA, startB, endB) {
+  return startA < endB && endA > startB;
+}
+
+function checkIntervalBlockedByAppointments(slotStart, slotEnd, dayAppts, { professionalId = null, activeProfessionalsCount = 1, timeZone = 'America/Sao_Paulo', targetDateIso = '' } = {}) {
+  const overlapping = [];
+  for (const appt of dayAppts) {
+    const aDateParts = getDatePartsInTimeZone(appt.scheduledAt, timeZone);
+    if (targetDateIso && `${aDateParts.yyyy}-${aDateParts.mm}-${aDateParts.dd}` !== targetDateIso) continue;
+    const aStart = aDateParts.hour * 60 + aDateParts.minute;
+    const aDur = Math.max(15, Number(appt.agreedDuration || appt.service?.durationMinutes || 60));
+    const aEnd = aStart + aDur;
+    if (intervalOverlaps(slotStart, slotEnd, aStart, aEnd)) {
+      overlapping.push({ appt, aStart, aEnd, aDur });
+    }
+  }
+  if (overlapping.length === 0) return { blocked: false, conflicts: [] };
+
+  const capacity = Math.max(1, Number(activeProfessionalsCount) || 1);
+  if (professionalId) {
+    const profHits = overlapping.filter((o) => {
+      if (o.appt.professionalId && String(o.appt.professionalId) === String(professionalId)) return true;
+      // Quando há somente 1 profissional ativo, compromisso sem profissional ocupa a mesma agenda
+      if (!o.appt.professionalId && capacity <= 1) return true;
+      return false;
+    });
+    return { blocked: profHits.length > 0, conflicts: profHits.map((h) => h.appt) };
+  }
+
+  // Sem profissional especificado: bloqueia se a equipe inteira estiver ocupada no intervalo
+  if (capacity <= 1) {
+    return { blocked: true, conflicts: overlapping.map((h) => h.appt) };
+  }
+
+  // Sweep line: verifica pico de atendimentos simultâneos dentro de [slotStart, slotEnd)
+  const events = [];
+  for (const o of overlapping) {
+    const s = Math.max(slotStart, o.aStart);
+    const e = Math.min(slotEnd, o.aEnd);
+    if (e > s) {
+      events.push({ t: s, delta: 1 });
+      events.push({ t: e, delta: -1 });
+    }
+  }
+  events.sort((a, b) => a.t - b.t || a.delta - b.delta);
+  let concurrent = 0;
+  let peak = 0;
+  for (const ev of events) {
+    concurrent += ev.delta;
+    if (concurrent > peak) peak = concurrent;
+  }
+  return { blocked: peak >= capacity, conflicts: peak >= capacity ? overlapping.map((h) => h.appt) : [] };
+}
+
+function computeOccupancyStats({ periods, dayAppts, professionalId = null, activeProfessionalsCount = 1, timeZone = 'America/Sao_Paulo', targetDateIso = '' }) {
+  const normalizedPeriods = (periods || [])
+    .map((p) => {
+      const startMin = typeof p.startMin === 'number' ? p.startMin : parseTimeToMinutes(p.open);
+      const endMin = typeof p.endMin === 'number' ? p.endMin : parseTimeToMinutes(p.close);
+      return startMin !== null && endMin !== null && endMin > startMin ? { startMin, endMin } : null;
+    })
+    .filter(Boolean);
+
+  const openMinutes = normalizedPeriods.reduce((acc, p) => acc + (p.endMin - p.startMin), 0);
+  const capacityCount = professionalId ? 1 : Math.max(1, Number(activeProfessionalsCount) || 1);
+  const totalCapacityMinutes = openMinutes * capacityCount;
+
+  let bookedMinutes = 0;
+  for (const appt of dayAppts) {
+    if (professionalId) {
+      const matchesProf =
+        (appt.professionalId && String(appt.professionalId) === String(professionalId)) ||
+        (!appt.professionalId && Math.max(1, Number(activeProfessionalsCount) || 1) <= 1);
+      if (!matchesProf) continue;
+    }
+    const aParts = getDatePartsInTimeZone(appt.scheduledAt, timeZone);
+    if (targetDateIso && `${aParts.yyyy}-${aParts.mm}-${aParts.dd}` !== targetDateIso) continue;
+    const aStart = aParts.hour * 60 + aParts.minute;
+    const aDur = Math.max(15, Number(appt.agreedDuration || appt.service?.durationMinutes || 60));
+    const aEnd = aStart + aDur;
+    for (const p of normalizedPeriods) {
+      const overlapStart = Math.max(aStart, p.startMin);
+      const overlapEnd = Math.min(aEnd, p.endMin);
+      if (overlapEnd > overlapStart) bookedMinutes += overlapEnd - overlapStart;
+    }
+  }
+
+  const occupancyPct =
+    totalCapacityMinutes > 0
+      ? Math.min(100, Math.round((bookedMinutes / totalCapacityMinutes) * 100))
+      : 100;
+
+  return { openMinutes, capacityCount, totalCapacityMinutes, bookedMinutes, occupancyPct };
+}
+
+function classifyDayStatus({ isOpen, availableCount, occupancyPct, almostFullThresholdPct = 80 }) {
+  if (!isOpen) return { status: 'closed', statusLabel: 'Fechado' };
+  if (availableCount === 0 || occupancyPct >= 100) return { status: 'full', statusLabel: 'Cheio' };
+  if (occupancyPct >= almostFullThresholdPct) return { status: 'almost_full', statusLabel: 'Quase cheio' };
+  return { status: 'available', statusLabel: 'Disponível' };
+}
+
+function computeDayAvailabilityFromLoadedData({
+  tenant,
+  dateIso,
+  durationMinutes = 60,
+  professionalId = null,
+  dayAppts = [],
+  activeProfessionalsCount = 1,
+  includePastToday = false,
+  holidayCache = null
+}) {
+  const tz = getTenantTimeZone(tenant);
+  const dur = Math.max(15, Math.min(480, Number(durationMinutes) || 60));
+  const threshold = getAgendaFeatures(tenant).almostFullThresholdPct;
+  const meta = getDayScheduleMeta(tenant, dateIso, holidayCache);
+
+  const relevantAppts = (dayAppts || []).filter((a) => {
+    if (a.status === 'CANCELLED' || a.confirmationStatus === 'DECLINED') return false;
+    const ap = getDatePartsInTimeZone(a.scheduledAt, tz);
+    return `${ap.yyyy}-${ap.mm}-${ap.dd}` === meta.date;
+  });
+
+  if (!meta.isOpen) {
+    return {
+      date: meta.date,
+      isOpen: false,
+      status: 'closed',
+      statusLabel: 'Fechado',
+      occupancyPct: 0,
+      almostFullThresholdPct: threshold,
+      isHoliday: meta.isHoliday,
+      holidayName: meta.holidayName,
+      isSpecialHours: meta.isSpecialHours,
+      specialHoursReason: meta.specialHoursReason,
+      reason: meta.reason,
+      periods: [],
+      durationMinutes: dur,
+      bookedMinutes: 0,
+      totalCapacityMinutes: 0,
+      activeProfessionalsCount: Math.max(1, Number(activeProfessionalsCount) || 1),
+      busyCount: relevantAppts.length,
+      slots: [],
+      availableTimes: []
+    };
+  }
+
+  const normalizedPeriods = meta.periods.map((p) => {
+    const startMin = typeof p.startMin === 'number' ? p.startMin : parseTimeToMinutes(p.open);
+    const endMin = typeof p.endMin === 'number' ? p.endMin : parseTimeToMinutes(p.close);
+    return { open: minutesToTime(startMin), close: minutesToTime(endMin), startMin, endMin };
+  });
+
+  const occ = computeOccupancyStats({
+    periods: normalizedPeriods,
+    dayAppts: relevantAppts,
+    professionalId,
+    activeProfessionalsCount,
+    timeZone: tz,
+    targetDateIso: meta.date
+  });
+
+  const nowParts = getDatePartsInTimeZone(new Date(), tz);
+  const todayIso = `${nowParts.yyyy}-${nowParts.mm}-${nowParts.dd}`;
+  const isToday = meta.date === todayIso;
+  const nowMinutes = nowParts.hour * 60 + nowParts.minute + 15;
+  const parts = parseDateIsoParts(meta.date, tz);
+  const stepMinutes = dur < 30 ? 15 : 30;
+  const slots = [];
+
+  for (const period of normalizedPeriods) {
+    for (let cursor = period.startMin; cursor + dur <= period.endMin; cursor += stepMinutes) {
+      const slotEnd = cursor + dur;
+      const isPast = isToday && !includePastToday && cursor < nowMinutes;
+      const blockCheck = checkIntervalBlockedByAppointments(cursor, slotEnd, relevantAppts, {
+        professionalId,
+        activeProfessionalsCount,
+        timeZone: tz,
+        targetDateIso: meta.date
+      });
+      const timeStr = minutesToTime(cursor);
+      const slotDate = buildDateInTimeZone(
+        parts.year,
+        parts.month,
+        parts.day,
+        Math.floor(cursor / 60),
+        cursor % 60,
+        tz
+      );
+      slots.push({
+        time: timeStr,
+        endTime: minutesToTime(slotEnd),
+        iso: slotDate.toISOString(),
+        available: !isPast && !blockCheck.blocked
+      });
+    }
+  }
+
+  const availableTimes = slots.filter((s) => s.available).map((s) => s.time);
+  const classified = classifyDayStatus({
+    isOpen: true,
+    availableCount: availableTimes.length,
+    occupancyPct: occ.occupancyPct,
+    almostFullThresholdPct: threshold
+  });
+
+  return {
+    date: meta.date,
+    isOpen: true,
+    status: classified.status,
+    statusLabel: classified.statusLabel,
+    occupancyPct: occ.occupancyPct,
+    almostFullThresholdPct: threshold,
+    isHoliday: meta.isHoliday,
+    holidayName: meta.holidayName,
+    isSpecialHours: meta.isSpecialHours,
+    specialHoursReason: meta.specialHoursReason,
+    reason: null,
+    periods: normalizedPeriods.map((p) => ({ open: p.open, close: p.close })),
+    durationMinutes: dur,
+    bookedMinutes: occ.bookedMinutes,
+    totalCapacityMinutes: occ.totalCapacityMinutes,
+    activeProfessionalsCount: Math.max(1, Number(activeProfessionalsCount) || 1),
+    busyCount: relevantAppts.length,
+    slots,
+    availableTimes
+  };
+}
+
+/**
+ * Calcula conflitos de horário na agenda de um tenant considerando duração real do serviço e equipe.
+ * Aceita chamada posicional (tenantId, scheduledAt, durationMinutes, excludeId, professionalId)
+ * ou com objeto de opções como 4º argumento ({ excludeId, excludeAppointmentId, professionalId }).
  */
 async function checkSlotConflict(
   tenantId,
   scheduledAt,
   durationMinutes = 60,
-  excludeId = null,
-  professionalId = null
+  excludeIdOrOptions = null,
+  professionalIdArg = null
 ) {
   const start = new Date(scheduledAt);
   if (Number.isNaN(start.getTime())) return { hasConflict: false, conflicts: [] };
   const dur = Math.max(15, Number(durationMinutes) || 60);
-  const end = new Date(start.getTime() + dur * 60 * 1000);
 
-  const dayStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
-  const dayEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 23, 59, 59, 999);
+  let excludeId = null;
+  let professionalId = professionalIdArg;
+  if (excludeIdOrOptions && typeof excludeIdOrOptions === 'object') {
+    excludeId = excludeIdOrOptions.excludeAppointmentId || excludeIdOrOptions.excludeId || null;
+    if (excludeIdOrOptions.professionalId !== undefined) {
+      professionalId = excludeIdOrOptions.professionalId || null;
+    }
+  } else if (excludeIdOrOptions) {
+    excludeId = String(excludeIdOrOptions);
+  }
+
+  const timeZone = 'America/Sao_Paulo';
+  const startParts = getDatePartsInTimeZone(start, timeZone);
+  const dateIso = `${startParts.yyyy}-${startParts.mm}-${startParts.dd}`;
+  const { dayStart, dayEnd } = getDayBoundsInTimeZone(dateIso, timeZone);
 
   const where = {
     tenantId,
@@ -869,154 +1493,70 @@ async function checkSlotConflict(
   if (excludeId) {
     where.id = { not: String(excludeId) };
   }
-  if (professionalId) {
-    where.professionalId = String(professionalId);
-  }
 
-  const sameDay = await prisma.appointment.findMany({
-    where,
-    include: { service: true, professional: true },
-    orderBy: { scheduledAt: 'asc' }
-  });
+  const [sameDay, activeProfs] = await Promise.all([
+    prisma.appointment.findMany({
+      where,
+      include: { service: true, professional: true },
+      orderBy: { scheduledAt: 'asc' }
+    }),
+    prisma.professional.findMany({
+      where: { tenantId, active: true },
+      select: { id: true }
+    })
+  ]);
 
-  const conflicts = sameDay.filter((appt) => {
-    const aStart = new Date(appt.scheduledAt).getTime();
-    const aDur = Math.max(15, Number(appt.agreedDuration || appt.service?.durationMinutes || 60));
-    const aEnd = aStart + aDur * 60 * 1000;
-    return start.getTime() < aEnd && end.getTime() > aStart;
+  const startMin = startParts.hour * 60 + startParts.minute;
+  const endMin = startMin + dur;
+  const blockCheck = checkIntervalBlockedByAppointments(startMin, endMin, sameDay, {
+    professionalId: professionalId ? String(professionalId) : null,
+    activeProfessionalsCount: Math.max(1, activeProfs.length),
+    timeZone,
+    targetDateIso: dateIso
   });
 
   return {
-    hasConflict: conflicts.length > 0,
-    conflicts: conflicts.map((c) => ({
+    hasConflict: blockCheck.blocked,
+    conflicts: blockCheck.conflicts.map((c) => ({
       id: c.id,
       title: c.title || c.service?.name || 'Compromisso',
       customerName: c.customerName,
       scheduledAt: c.scheduledAt,
+      professionalId: c.professionalId || null,
+      professionalName: c.professional?.name || null,
       durationMinutes: Number(c.agreedDuration || c.service?.durationMinutes || 60)
     }))
   };
 }
 
+async function resolveServiceDuration(tenantId, { durationMinutes, serviceId } = {}) {
+  if (durationMinutes !== undefined && durationMinutes !== null && durationMinutes !== '') {
+    const parsed = Number(durationMinutes);
+    if (Number.isFinite(parsed) && parsed > 0) return Math.max(15, Math.min(480, Math.round(parsed)));
+  }
+  if (serviceId) {
+    const srv = await prisma.serviceItem.findFirst({
+      where: { id: String(serviceId), tenantId },
+      select: { durationMinutes: true }
+    });
+    if (srv?.durationMinutes) return Math.max(15, Math.min(480, Number(srv.durationMinutes)));
+  }
+  return 60;
+}
+
 /**
- * Motor de disponibilidade de horários livres (espelhado na lógica do Cal.com).
- * Cruza expediente comercial, feriados/exceções e agendamentos ocupados com suas durações.
+ * Motor completo de disponibilidade e ocupação diária.
+ * Cruza horários comerciais, exceções/horários especiais, feriados, equipe responsável e duração inteira.
  */
-async function getAvailableSlots(tenant, dateIso, durationMinutes = 60, professionalId = null) {
-  const dur = Math.max(15, Math.min(480, Number(durationMinutes) || 60));
-  const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const targetDate = m
-    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0)
-    : new Date();
-  const normalizedDateIso = formatDateIsoLocal(targetDate);
-
-  const bh = tenant?.parsedSettings?.businessHours || {};
-  const exceptions = Array.isArray(bh.exceptions) ? bh.exceptions : [];
-  const customException = exceptions.find((ex) => ex.date === normalizedDateIso);
-
-  if (customException && customException.type === 'fechado') {
-    return {
-      date: normalizedDateIso,
-      isOpen: false,
-      reason: customException.reason || 'Feriado / Folga cadastrada',
-      durationMinutes: dur,
-      slots: [],
-      availableTimes: []
-    };
-  }
-
-  // Checa feriados nacionais se ativado
-  if (bh.autoNationalHolidays) {
-    const national = holidaysService.buildLocalBrazilHolidays(targetDate.getFullYear()) || [];
-    const hit = national.find((h) => h.date === normalizedDateIso);
-    if (hit && !customException) {
-      return {
-        date: normalizedDateIso,
-        isOpen: false,
-        reason: `Feriado nacional: ${hit.name}`,
-        durationMinutes: dur,
-        slots: [],
-        availableTimes: []
-      };
-    }
-  }
-
-  // Determina janelas de atendimento do dia da semana (suporta chaves numéricas '0'..'6' e nomes 'segunda'..'sabado')
-  const dayKeys = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
-  const dow = targetDate.getDay();
-  const dayKey = dayKeys[dow];
-  const numericKey = String(dow);
-  let periods = [];
-
-  if (customException && customException.type === 'horario_especial') {
-    const spOpen = customException.specialHours?.open || customException.open || '08:00';
-    const spClose = customException.specialHours?.close || customException.close || '18:00';
-    periods = [{ open: spOpen, close: spClose }];
-  } else if (bh.schedule && Array.isArray(bh.schedule[numericKey])) {
-    const ranges = bh.schedule[numericKey];
-    if (ranges.length === 0) {
-      return {
-        date: normalizedDateIso,
-        isOpen: false,
-        reason: 'Estabelecimento fechado neste dia da semana',
-        durationMinutes: dur,
-        slots: [],
-        availableTimes: []
-      };
-    }
-    periods = ranges
-      .map((r) => ({ open: r.start || r.open, close: r.end || r.close }))
-      .filter((r) => r.open && r.close);
-  } else if (bh.schedule && bh.schedule[dayKey]) {
-    const dayCfg = bh.schedule[dayKey];
-    if (dayCfg.closed) {
-      return {
-        date: normalizedDateIso,
-        isOpen: false,
-        reason: 'Estabelecimento fechado neste dia da semana',
-        durationMinutes: dur,
-        slots: [],
-        availableTimes: []
-      };
-    }
-    if (Array.isArray(dayCfg.periods) && dayCfg.periods.length > 0) {
-      periods = dayCfg.periods.map((p) => ({ open: p.open || p.start, close: p.close || p.end }));
-    } else if (dayCfg.open && dayCfg.close) {
-      periods = [{ open: dayCfg.open, close: dayCfg.close }];
-    }
-  } else {
-    // Fallback comercial padrão (Seg-Sáb 08:00-18:00)
-    if (dow === 0) {
-      return {
-        date: normalizedDateIso,
-        isOpen: false,
-        reason: 'Fechado aos domingos',
-        durationMinutes: dur,
-        slots: [],
-        availableTimes: []
-      };
-    }
-    periods = [{ open: '08:00', close: '18:00' }];
-  }
-
-  const dayStart = new Date(
-    targetDate.getFullYear(),
-    targetDate.getMonth(),
-    targetDate.getDate(),
-    0,
-    0,
-    0,
-    0
-  );
-  const dayEnd = new Date(
-    targetDate.getFullYear(),
-    targetDate.getMonth(),
-    targetDate.getDate(),
-    23,
-    59,
-    59,
-    999
-  );
+async function getDayAvailability(
+  tenant,
+  dateIso,
+  { durationMinutes, serviceId = null, professionalId = null, excludeAppointmentId = null, includePastToday = false } = {}
+) {
+  const tz = getTenantTimeZone(tenant);
+  const parts = parseDateIsoParts(dateIso, tz);
+  const dur = await resolveServiceDuration(tenant.id, { durationMinutes, serviceId });
+  const { dayStart, dayEnd } = getDayBoundsInTimeZone(parts.iso, tz);
 
   const where = {
     tenantId: tenant.id,
@@ -1024,73 +1564,364 @@ async function getAvailableSlots(tenant, dateIso, durationMinutes = 60, professi
     status: { not: 'CANCELLED' },
     confirmationStatus: { not: 'DECLINED' }
   };
-  if (professionalId) where.professionalId = String(professionalId);
+  if (excludeAppointmentId) {
+    where.id = { not: String(excludeAppointmentId) };
+  }
 
-  const existing = await prisma.appointment.findMany({
-    where,
-    include: { service: true },
-    orderBy: { scheduledAt: 'asc' }
+  const [existing, activeProfs] = await Promise.all([
+    prisma.appointment.findMany({
+      where,
+      include: { service: true, professional: true },
+      orderBy: { scheduledAt: 'asc' }
+    }),
+    prisma.professional.findMany({
+      where: { tenantId: tenant.id, active: true },
+      select: { id: true }
+    })
+  ]);
+
+  return computeDayAvailabilityFromLoadedData({
+    tenant,
+    dateIso: parts.iso,
+    durationMinutes: dur,
+    professionalId: professionalId ? String(professionalId) : null,
+    dayAppts: existing,
+    activeProfessionalsCount: Math.max(1, activeProfs.length),
+    includePastToday
   });
+}
 
-  const busyIntervals = existing.map((a) => {
-    const s = new Date(a.scheduledAt);
-    const startMin = s.getHours() * 60 + s.getMinutes();
-    const dMin = Math.max(15, Number(a.agreedDuration || a.service?.durationMinutes || 60));
-    return { start: startMin, end: startMin + dMin };
-  });
+/**
+ * Wrapper compatível com chamadas legadas de getAvailableSlots(tenant, dateIso, durationMinutes, professionalId).
+ */
+async function getAvailableSlots(tenant, dateIso, durationMinutes = 60, professionalId = null) {
+  return getDayAvailability(tenant, dateIso, { durationMinutes, professionalId });
+}
 
-  const now = new Date();
-  const isToday = formatDateIsoLocal(now) === normalizedDateIso;
-  const nowMinutes = now.getHours() * 60 + now.getMinutes() + 15;
+/**
+ * Retorna resumo de ocupação, status e feriados/exceções para todos os dias de um mês (1 query de agendamentos).
+ */
+async function getMonthAvailabilitySummary(
+  tenant,
+  yearMonth,
+  { durationMinutes = 60, serviceId = null, professionalId = null } = {}
+) {
+  const tz = getTenantTimeZone(tenant);
+  const nowParts = getDatePartsInTimeZone(new Date(), tz);
+  const mmMatch = String(yearMonth || '').match(/^(\d{4})-(\d{2})$/);
+  const year = mmMatch ? Number(mmMatch[1]) : nowParts.year;
+  const month = mmMatch ? Number(mmMatch[2]) : nowParts.month;
+  const normalizedMonth = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-  const stepMinutes = dur >= 60 ? 30 : 30;
-  const slots = [];
+  const dur = await resolveServiceDuration(tenant.id, { durationMinutes, serviceId });
+  const monthStart = buildDateInTimeZone(year, month, 1, 0, 0, tz);
+  const nextMonth = new Date(Date.UTC(year, month, 1, 12, 0, 0));
+  const monthEnd = new Date(
+    buildDateInTimeZone(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth() + 1, 1, 0, 0, tz).getTime() - 1
+  );
 
-  for (const period of periods) {
-    const pStart = parseTimeToMinutes(period.open);
-    const pEnd = parseTimeToMinutes(period.close);
-    if (pStart === null || pEnd === null || pEnd <= pStart) continue;
+  const [monthAppts, activeProfs] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        tenantId: tenant.id,
+        scheduledAt: { gte: monthStart, lte: monthEnd },
+        status: { not: 'CANCELLED' },
+        confirmationStatus: { not: 'DECLINED' }
+      },
+      include: { service: true },
+      orderBy: { scheduledAt: 'asc' }
+    }),
+    prisma.professional.findMany({
+      where: { tenantId: tenant.id, active: true },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' }
+    })
+  ]);
 
-    for (let cursor = pStart; cursor + dur <= pEnd; cursor += stepMinutes) {
-      const slotEnd = cursor + dur;
-      const isPast = isToday && cursor < nowMinutes;
-      const overlaps = busyIntervals.some((b) => cursor < b.end && slotEnd > b.start);
-      const timeStr = minutesToTime(cursor);
-      const slotDate = new Date(
-        targetDate.getFullYear(),
-        targetDate.getMonth(),
-        targetDate.getDate(),
-        Math.floor(cursor / 60),
-        cursor % 60,
-        0,
-        0
-      );
-      slots.push({
-        time: timeStr,
-        iso: slotDate.toISOString(),
-        available: !isPast && !overlaps
+  const apptsByDay = new Map();
+  for (const a of monthAppts) {
+    const ap = getDatePartsInTimeZone(a.scheduledAt, tz);
+    const k = `${ap.yyyy}-${ap.mm}-${ap.dd}`;
+    const arr = apptsByDay.get(k) || [];
+    arr.push(a);
+    apptsByDay.set(k, arr);
+  }
+
+  const holidayCache = new Map();
+  const days = {};
+  const holidays = [];
+  const threshold = getAgendaFeatures(tenant).almostFullThresholdPct;
+
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dateIso = `${normalizedMonth}-${String(d).padStart(2, '0')}`;
+    const dayAppts = apptsByDay.get(dateIso) || [];
+    const av = computeDayAvailabilityFromLoadedData({
+      tenant,
+      dateIso,
+      durationMinutes: dur,
+      professionalId: professionalId ? String(professionalId) : null,
+      dayAppts,
+      activeProfessionalsCount: Math.max(1, activeProfs.length),
+      includePastToday: true,
+      holidayCache
+    });
+    let byProfessional = undefined;
+    if (!professionalId && activeProfs.length > 1 && av.isOpen) {
+      byProfessional = activeProfs.map((p) => {
+        const pAv = computeDayAvailabilityFromLoadedData({
+          tenant,
+          dateIso,
+          durationMinutes: dur,
+          professionalId: p.id,
+          dayAppts,
+          activeProfessionalsCount: 1,
+          includePastToday: true,
+          holidayCache
+        });
+        return {
+          id: p.id,
+          name: p.name,
+          occupancyPct: pAv.occupancyPct,
+          status: pAv.status,
+          statusLabel: pAv.statusLabel
+        };
+      });
+    }
+    days[dateIso] = {
+      date: av.date,
+      isOpen: av.isOpen,
+      status: av.status,
+      statusLabel: av.statusLabel,
+      occupancyPct: av.occupancyPct,
+      isHoliday: av.isHoliday,
+      holidayName: av.holidayName,
+      isSpecialHours: av.isSpecialHours,
+      specialHoursReason: av.specialHoursReason,
+      reason: av.reason,
+      periods: av.periods,
+      availableCount: av.availableTimes.length,
+      busyCount: av.busyCount,
+      bookedMinutes: av.bookedMinutes,
+      totalCapacityMinutes: av.totalCapacityMinutes,
+      nextFreeTime: av.availableTimes[0] || null,
+      ...(byProfessional ? { byProfessional } : {})
+    };
+    if (av.isHoliday || av.isSpecialHours) {
+      holidays.push({
+        date: av.date,
+        dateBr: `${String(d).padStart(2, '0')}/${String(month).padStart(2, '0')}`,
+        name: av.holidayName || av.specialHoursReason || av.reason || 'Data especial',
+        isHoliday: av.isHoliday,
+        isSpecialHours: av.isSpecialHours,
+        isOpen: av.isOpen,
+        periods: av.periods
       });
     }
   }
 
   return {
-    date: normalizedDateIso,
-    isOpen: true,
-    reason: null,
+    month: normalizedMonth,
     durationMinutes: dur,
-    slots,
-    availableTimes: slots.filter((s) => s.available).map((s) => s.time),
-    busyCount: existing.length
+    almostFullThresholdPct: threshold,
+    activeProfessionalsCount: Math.max(1, activeProfs.length),
+    professionals: activeProfs,
+    days,
+    holidays
   };
 }
 
 /**
- * Monta resumo de disponibilidade dos próximos dias para o prompt da IA (quando clientSelfBooking=true).
+ * Encontra os próximos dias disponíveis (comportando a duração inteira do serviço).
+ */
+async function findNextAvailableDays(
+  tenant,
+  { fromDate = null, durationMinutes = 60, serviceId = null, professionalId = null, limit = 5, maxDaysAhead = 45 } = {}
+) {
+  const tz = getTenantTimeZone(tenant);
+  const startParts = parseDateIsoParts(fromDate, tz);
+  const dur = await resolveServiceDuration(tenant.id, { durationMinutes, serviceId });
+  const maxLimit = Math.max(1, Math.min(14, Number(limit) || 5));
+  const horizon = Math.max(7, Math.min(90, Number(maxDaysAhead) || 45));
+
+  const rangeStart = buildDateInTimeZone(startParts.year, startParts.month, startParts.day, 0, 0, tz);
+  const endUtc = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + horizon, 12, 0, 0));
+  const rangeEnd = buildDateInTimeZone(endUtc.getUTCFullYear(), endUtc.getUTCMonth() + 1, endUtc.getUTCDate(), 23, 59, tz);
+
+  const [allAppts, activeProfs] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        tenantId: tenant.id,
+        scheduledAt: { gte: rangeStart, lte: rangeEnd },
+        status: { not: 'CANCELLED' },
+        confirmationStatus: { not: 'DECLINED' }
+      },
+      include: { service: true },
+      orderBy: { scheduledAt: 'asc' }
+    }),
+    prisma.professional.findMany({
+      where: { tenantId: tenant.id, active: true },
+      select: { id: true }
+    })
+  ]);
+
+  const apptsByDay = new Map();
+  for (const a of allAppts) {
+    const ap = getDatePartsInTimeZone(a.scheduledAt, tz);
+    const k = `${ap.yyyy}-${ap.mm}-${ap.dd}`;
+    const arr = apptsByDay.get(k) || [];
+    arr.push(a);
+    apptsByDay.set(k, arr);
+  }
+
+  const holidayCache = new Map();
+  const weekdays = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const results = [];
+
+  for (let offset = 0; offset < horizon && results.length < maxLimit; offset += 1) {
+    const cur = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + offset, 12, 0, 0));
+    const dateIso = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
+    const av = computeDayAvailabilityFromLoadedData({
+      tenant,
+      dateIso,
+      durationMinutes: dur,
+      professionalId: professionalId ? String(professionalId) : null,
+      dayAppts: apptsByDay.get(dateIso) || [],
+      activeProfessionalsCount: Math.max(1, activeProfs.length),
+      includePastToday: false,
+      holidayCache
+    });
+    if (av.isOpen && av.availableTimes.length > 0) {
+      results.push({
+        date: av.date,
+        dateBr: `${String(cur.getUTCDate()).padStart(2, '0')}/${String(cur.getUTCMonth() + 1).padStart(2, '0')}`,
+        weekday: weekdays[cur.getUTCDay()],
+        status: av.status,
+        statusLabel: av.statusLabel,
+        occupancyPct: av.occupancyPct,
+        isSpecialHours: av.isSpecialHours,
+        specialHoursReason: av.specialHoursReason,
+        availableTimes: av.availableTimes.slice(0, 8),
+        totalFreeSlots: av.availableTimes.length
+      });
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Valida se um horário específico pode ser agendado:
+ *   1) Dia está aberto (respeitando exceções e feriados)
+ *   2) A duração inteira do serviço cabe dentro de uma janela aberta (sem invadir intervalo ou ultrapassar fechamento)
+ *   3) Não conflita com outro agendamento do mesmo profissional / capacidade da equipe
+ */
+async function validateAppointmentSlot(
+  tenant,
+  { scheduledAt, durationMinutes = 60, professionalId = null, excludeAppointmentId = null } = {}
+) {
+  const start = new Date(scheduledAt);
+  if (Number.isNaN(start.getTime())) {
+    return {
+      ok: false,
+      code: 'INVALID_DATETIME',
+      message: 'Data ou horário inválido.'
+    };
+  }
+  const tz = getTenantTimeZone(tenant);
+  const startParts = getDatePartsInTimeZone(start, tz);
+  const dateIso = `${startParts.yyyy}-${startParts.mm}-${startParts.dd}`;
+  const startMin = startParts.hour * 60 + startParts.minute;
+  const dur = Math.max(15, Math.min(480, Number(durationMinutes) || 60));
+  const endMin = startMin + dur;
+
+  const dayAvailability = await getDayAvailability(tenant, dateIso, {
+    durationMinutes: dur,
+    professionalId,
+    excludeAppointmentId,
+    includePastToday: true
+  });
+
+  if (!dayAvailability.isOpen) {
+    const nextDayRef = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + 1, 12, 0, 0));
+    const nextIso = `${nextDayRef.getUTCFullYear()}-${String(nextDayRef.getUTCMonth() + 1).padStart(2, '0')}-${String(nextDayRef.getUTCDate()).padStart(2, '0')}`;
+    const nextAvailableDays = await findNextAvailableDays(tenant, {
+      fromDate: nextIso,
+      durationMinutes: dur,
+      professionalId,
+      limit: 3
+    });
+    const reasonLabel = dayAvailability.holidayName
+      ? `Feriado: ${dayAvailability.holidayName}`
+      : dayAvailability.reason || 'estabelecimento fechado';
+    return {
+      ok: false,
+      code: 'DAY_CLOSED',
+      message: `Não é possível agendar neste dia (${reasonLabel}).`,
+      dayAvailability,
+      nextAvailableDays
+    };
+  }
+
+  const fitsPeriod = dayAvailability.periods.some((p) => {
+    const pStart = parseTimeToMinutes(p.open);
+    const pEnd = parseTimeToMinutes(p.close);
+    return pStart !== null && pEnd !== null && startMin >= pStart && endMin <= pEnd;
+  });
+
+  if (!fitsPeriod) {
+    const windowsText = dayAvailability.periods.map((p) => `${p.open}–${p.close}`).join(' e ');
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_DURATION',
+      message: `O horário ${minutesToTime(startMin)} não comporta a duração inteira de ${formatDurationBr(dur)} dentro do expediente (${windowsText}).`,
+      dayAvailability
+    };
+  }
+
+  const conflict = await checkSlotConflict(tenant.id, start, dur, {
+    excludeAppointmentId,
+    professionalId
+  });
+
+  if (conflict.hasConflict) {
+    const nextAvailableDays =
+      dayAvailability.availableTimes.length === 0
+        ? await findNextAvailableDays(tenant, {
+            fromDate: dateIso,
+            durationMinutes: dur,
+            professionalId,
+            limit: 3
+          })
+        : [];
+    const firstConflict = conflict.conflicts[0];
+    return {
+      ok: false,
+      code: 'SLOT_CONFLICT',
+      message: `Conflito de horário: já existe "${firstConflict?.title || 'compromisso'}" (${firstConflict?.customerName || 'cliente'}) ocupando este horário.`,
+      conflicts: conflict.conflicts,
+      dayAvailability,
+      nextAvailableDays
+    };
+  }
+
+  return {
+    ok: true,
+    dayAvailability,
+    warningAlmostFull: dayAvailability.status === 'almost_full'
+  };
+}
+
+/**
+ * Monta resumo de disponibilidade dos próximos 5 dias para o prompt da IA
+ * (sempre que o módulo appointments estiver ativo).
  */
 async function buildAvailabilityPromptContext(tenant) {
-  const features = getAgendaFeatures(tenant);
-  if (!features.clientSelfBooking) return '';
+  const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
+  if (!mods.includes('appointments')) return '';
 
+  const features = getAgendaFeatures(tenant);
+  const tz = getTenantTimeZone(tenant);
   const services = await prisma.serviceItem.findMany({
     where: { tenantId: tenant.id, active: true },
     orderBy: { name: 'asc' },
@@ -1098,18 +1929,22 @@ async function buildAvailabilityPromptContext(tenant) {
   });
 
   const lines = [];
-  const today = new Date();
-  for (let offset = 0; offset < 4; offset++) {
-    const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
-    const iso = formatDateIsoLocal(dt);
-    const avail = await getAvailableSlots(tenant, iso, 60);
+  const nowParts = getDatePartsInTimeZone(new Date(), tz);
+  for (let offset = 0; offset < 5; offset++) {
+    const dtUtc = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day + offset, 12, 0, 0));
+    const iso = `${dtUtc.getUTCFullYear()}-${String(dtUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(dtUtc.getUTCDate()).padStart(2, '0')}`;
+    const dBr = `${String(dtUtc.getUTCDate()).padStart(2, '0')}/${String(dtUtc.getUTCMonth() + 1).padStart(2, '0')}`;
+    const avail = await getDayAvailability(tenant, iso, { durationMinutes: 60 });
     if (!avail.isOpen) {
-      lines.push(`- ${formatDateBr(dt)} (${iso}): FECHADO (${avail.reason})`);
-    } else if (avail.availableTimes.length === 0) {
-      lines.push(`- ${formatDateBr(dt)} (${iso}): Agenda lotada`);
+      lines.push(`- ${dBr} (${iso}): FECHADO (${avail.holidayName ? `Feriado: ${avail.holidayName}` : avail.reason})`);
+    } else if (avail.status === 'full' || avail.availableTimes.length === 0) {
+      lines.push(`- ${dBr} (${iso}): CHEIO (${avail.occupancyPct}% ocupado — sem horários livres para 60 min)`);
     } else {
-      const sample = avail.availableTimes.slice(0, 10).join(', ');
-      lines.push(`- ${formatDateBr(dt)} (${iso}): horários livres -> ${sample}`);
+      const sample = avail.availableTimes.slice(0, 8).join(', ');
+      const spNote = avail.isSpecialHours ? ` [Horário especial: ${avail.specialHoursReason}]` : '';
+      lines.push(
+        `- ${dBr} (${iso}): ${avail.statusLabel.toUpperCase()} (${avail.occupancyPct}% ocupado)${spNote} -> livres: ${sample}`
+      );
     }
   }
 
@@ -1118,26 +1953,35 @@ async function buildAvailabilityPromptContext(tenant) {
       ? services
           .map(
             (s) =>
-              `• ${s.name}: ${s.durationMinutes} min${s.price ? ` (R$ ${Number(s.price).toFixed(2).replace('.', ',')})` : ''}`
+              `• ${s.name}: ${formatDurationBr(s.durationMinutes || 60)}${s.price ? ` (R$ ${Number(s.price).toFixed(2).replace('.', ',')})` : ''}`
           )
           .join('\n')
-      : '• Atendimento / Consulta padrão: 60 min';
+      : '• Atendimento / Consulta padrão: 1h';
+
+  const rulesBlock = features.clientSelfBooking
+    ? [
+        'REGRAS DE AGENDAMENTO (AUTOAGENDAMENTO ATIVO):',
+        '1. Antes de confirmar qualquer horário, verifique a disponibilidade real (use a ferramenta verificar_disponibilidade_dia para datas fora do resumo ou durações diferentes de 60 min).',
+        '2. Se o dia estiver QUASE CHEIO (≥ ' + features.almostFullThresholdPct + '%), avise o cliente que restam poucos horários e liste os horários livres.',
+        '3. Se o dia estiver CHEIO ou FECHADO (feriado/folga), explique o motivo e sugira o dia mais próximo disponível (use buscar_proximos_dias_disponiveis).',
+        '4. Peça a confirmação explícita do cliente (nome, dia, horário e serviço) e só então use agendar_servico ou a tag [BOOK_APPOINTMENT:{...}].'
+      ]
+    : [
+        'REGRAS DE CONSULTA DE AGENDA (GERENCIADA PELA EQUIPE):',
+        '1. Você PODE consultar disponibilidade real com verificar_disponibilidade_dia e buscar_proximos_dias_disponiveis.',
+        '2. Se o dia pedido estiver QUASE CHEIO, CHEIO ou FECHADO (feriado/folga), avise com clareza e já sugira o dia mais próximo com horário livre.',
+        '3. NÃO grave autoagendamento diretamente para o cliente: colete serviço, endereço e preferência de horário e encaminhe para a equipe confirmar.'
+      ];
 
   return [
-    '=== MÓDULO DE AUTOAGENDAMENTO ATIVO ===',
-    'O cliente PODE agendar horários diretamente por aqui.',
-    'Serviços e durações disponíveis:',
+    `=== DISPONIBILIDADE REAL DA AGENDA (Quase cheio a partir de ${features.almostFullThresholdPct}%) ===`,
+    'Serviços e durações padrão:',
     servicesBlock,
     '',
-    'Disponibilidade real dos próximos dias (considerando duração e horários já ocupados):',
+    'Resumo dos próximos 5 dias (referência 60 min — consulte a ferramenta verificar_disponibilidade_dia para outra duração ou data):',
     lines.join('\n'),
     '',
-    'REGRAS DE AGENDAMENTO:',
-    '1. Antes de confirmar qualquer horário, verifique na lista acima se o dia/horário está livre considerando a duração do serviço.',
-    '2. Se estiver ocupado ou fora do expediente, sugira 2 ou 3 horários livres próximos.',
-    '3. Peça a confirmação explícita do cliente (nome, dia, horário e serviço) antes de gravar.',
-    '4. SOMENTE quando o cliente confirmar que quer agendar, inclua no final da resposta a tag oculta:',
-    '[BOOK_APPOINTMENT:{"customerName":"Nome","serviceName":"Serviço","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":60,"address":""}]'
+    ...rulesBlock
   ].join('\n');
 }
 
@@ -1303,6 +2147,144 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
   };
 }
 
+/**
+ * Resolve o e-mail do cliente de um agendamento consultando Pessoas -> Clientes (isolado por tenantId).
+ */
+async function resolveAppointmentCustomerEmail(tenantId, appt) {
+  const clients = await prisma.client.findMany({
+    where: { tenantId, email: { not: null } },
+    select: {
+      phone: true,
+      linkedContactPhone: true,
+      document: true,
+      legalName: true,
+      tradeName: true,
+      representativeName: true,
+      email: true
+    }
+  });
+  const apptDoc = normalizeDigits(appt?.customerDocument);
+  const apptPhone = normalizeDigits(appt?.customerPhone);
+  const apptName = normalizeText(appt?.customerName).replace(/\s+/g, ' ');
+  const phonesMatch = (a, b) => {
+    const db = normalizeDigits(b);
+    if (!a || !db || a.length < 8 || db.length < 8) return false;
+    return a === db || a.slice(-9) === db.slice(-9) || a.slice(-8) === db.slice(-8);
+  };
+  for (const c of clients) {
+    const em = String(c.email || '').trim();
+    if (!isValidEmail(em)) continue;
+    if (
+      (apptDoc && apptDoc.length >= 11 && normalizeDigits(c.document) === apptDoc) ||
+      phonesMatch(apptPhone, c.linkedContactPhone) ||
+      phonesMatch(apptPhone, c.phone) ||
+      (apptName &&
+        (normalizeText(c.tradeName).replace(/\s+/g, ' ') === apptName ||
+          normalizeText(c.legalName).replace(/\s+/g, ' ') === apptName ||
+          normalizeText(c.representativeName).replace(/\s+/g, ' ') === apptName))
+    ) {
+      return em;
+    }
+  }
+  return '';
+}
+
+/**
+ * Envia confirmação do agendamento por e-mail usando o template multi-tenant neutro NEO.
+ */
+async function sendAppointmentConfirmationEmail(tenant, appointmentId) {
+  const appt = await prisma.appointment.findFirst({
+    where: { id: String(appointmentId), tenantId: tenant.id },
+    include: { service: true, professional: true }
+  });
+  if (!appt) {
+    throw new Error('Compromisso não encontrado neste estabelecimento.');
+  }
+
+  const customerEmail = await resolveAppointmentCustomerEmail(tenant.id, appt);
+  if (!isValidEmail(customerEmail)) {
+    throw new Error(
+      'Este cliente não possui um e-mail cadastrado. Cadastre o e-mail em Pessoas → Clientes para enviar.'
+    );
+  }
+
+  if (!emailService.isEmailConfigured()) {
+    throw new Error('Servidor de e-mail SMTP não configurado.');
+  }
+
+  const tz = getTenantTimeZone(tenant);
+  const p = getDatePartsInTimeZone(appt.scheduledAt, tz);
+  const dateBr = `${p.dd}/${p.mm}/${p.year}`;
+  const timeBr = formatTimeBr(appt.scheduledAt, tz);
+  const serviceLabel = appt.title || appt.service?.name || 'Serviço agendado';
+  const durationMin = Number(appt.agreedDuration || appt.service?.durationMinutes || 0);
+
+  const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+  const companyEmail = await resolveTenantContactEmail(tenant);
+  const publicLogoUrl = resolveTenantPublicLogoUrl(tenant);
+  const companyPhones =
+    Array.isArray(storeInfo.contactPhones) && storeInfo.contactPhones.length > 0
+      ? storeInfo.contactPhones
+      : storeInfo.phone
+      ? [storeInfo.phone]
+      : [];
+
+  const summaryRows = [
+    { label: 'Serviço', value: serviceLabel },
+    ...(durationMin > 0 ? [{ label: 'Duração prevista', value: `${durationMin} min` }] : []),
+    ...(appt.professional?.name ? [{ label: 'Equipe / Profissional', value: appt.professional.name }] : []),
+    ...(appt.address ? [{ label: 'Local / Endereço', value: appt.address }] : []),
+    { label: 'Data e horário', value: `${dateBr} às ${timeBr}h`, highlight: true }
+  ];
+
+  const runtimeEmailCfg = emailService.getRuntimeConfig();
+  const { html, text } = renderTenantEmailTemplate({
+    tenant,
+    customerName: appt.customerName,
+    badgeText: 'AGENDAMENTO',
+    title: 'Confirmação do seu agendamento',
+    introText: `Confirmamos os detalhes do seu agendamento com a equipe da ${tenant.name}. Caso precise confirmar, ajustar ou reagendar, entre em contato pelos canais abaixo.`,
+    summaryRows,
+    companyEmail,
+    companyPhones,
+    companyAddress: storeInfo.address || '',
+    logoUrl: publicLogoUrl,
+    senderEmail: runtimeEmailCfg.senderAddress
+  });
+
+  await emailService.sendEmail({
+    to: customerEmail,
+    fromName: tenant.name,
+    replyTo: companyEmail,
+    subject: `Confirmação de agendamento (${dateBr}) — ${tenant.name}`,
+    html,
+    text
+  });
+
+  const currentConfStatus = String(appt.confirmationStatus || 'PENDING').toUpperCase();
+  const nextConfStatus =
+    currentConfStatus === 'PENDING' || currentConfStatus === 'NO_RESPONSE'
+      ? 'AWAITING_REPLY'
+      : currentConfStatus;
+
+  const updated = await prisma.appointment.update({
+    where: { id: appt.id },
+    data: {
+      confirmationSentAt: new Date(),
+      confirmationStatus: nextConfStatus
+    },
+    include: { service: true, professional: true }
+  });
+
+  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
+
+  return {
+    appointment: { ...updated, customerEmail },
+    sentEmail: true,
+    email: customerEmail
+  };
+}
+
 function classifyYesNo(rawText) {
   const rawStr = String(rawText || '').trim();
   // Perguntas nunca são confirmação/cancelamento automático (ex: "opa, tudo certo?")
@@ -1318,7 +2300,7 @@ function classifyYesNo(rawText) {
 
   const negativePatterns = [
     /^(nao|n|negativo|cancela|cancelar|desmarcar|desmarco|remarcar|adiar)\b/,
-    /\b(nao vou|nao posso|nao consigo|nao vai dar|nao da|nao confirmo|prefiro remarcar|quero cancelar|preciso desmarcar|mudar o horario|outro dia)\b/
+    /\b(nao vou|nao posso|nao consigo|nao vai dar|nao da|nao confirmo|nao vou poder|pode cancelar|preciso cancelar|quero cancelar|prefiro cancelar|prefiro remarcar|preciso desmarcar|mudar o horario|outro dia|cancela ai|cancela pra mim|cancelado)\b/
   ];
   for (const rx of negativePatterns) {
     if (rx.test(norm)) return 'NO';
@@ -1326,7 +2308,7 @@ function classifyYesNo(rawText) {
 
   const positivePatterns = [
     /^(sim|s|ss|sss|ok|okay|beleza|blz|certo|confirmado|confirmo|positivo|fechado|combinado|pode|claro|com certeza|show|top|perfeito|ta certo|tudo certo|tudo ok|estarei)\b/,
-    /\b(pode vir|ta confirmado|esta confirmado|esta sim|tudo certo|pode confirmar|confirmo sim|confirmadissimo)\b/
+    /\b(pode vir|pode confirmar|ta confirmado|esta confirmado|esta sim|tudo certo|confirmo sim|confirmadissimo|vou estar la|pode manter|mantem)\b/
   ];
   for (const rx of positivePatterns) {
     if (rx.test(norm)) return 'YES';
@@ -1355,17 +2337,20 @@ async function tryHandleConfirmationReply({
   const variants = phoneVariants(customerPhone);
   if (variants.length === 0) return null;
 
-  const pendingAppt = await prisma.appointment.findFirst({
+  // Busca todos os compromissos aguardando confirmação do tenant e compara telefones em memória
+  // (garante compatibilidade mesmo se o telefone foi salvo com máscara "(51) 99910-6294").
+  const awaitingList = await prisma.appointment.findMany({
     where: {
       tenantId: tenant.id,
-      customerPhone: { in: variants },
       confirmationStatus: 'AWAITING_REPLY',
       status: { not: 'CANCELLED' }
     },
     include: { service: true, professional: true },
-    orderBy: { scheduledAt: 'asc' }
+    orderBy: [{ confirmationSentAt: 'desc' }, { scheduledAt: 'asc' }],
+    take: 50
   });
 
+  const pendingAppt = awaitingList.find((a) => phonesMatchByVariants(a.customerPhone, customerPhone)) || null;
   if (!pendingAppt) return null;
 
   let decision = audioParts.length === 0 ? classifyYesNo(text) : null;
@@ -1426,6 +2411,17 @@ async function tryHandleConfirmationReply({
     },
     include: { service: true, professional: true }
   });
+
+  logger.info(
+    {
+      tenantId: tenant.id,
+      appointmentId: updated.id,
+      decision,
+      confirmationStatus: nextConfStatus,
+      status: updated.status
+    },
+    'Status de agendamento atualizado via resposta no WhatsApp'
+  );
 
   const replyText = isConfirmed
     ? `Perfeito, ${displayName}. Qualquer coisa é só chamar por aqui!`
@@ -1771,50 +2767,44 @@ async function commitOperatorDraft({
   let saved;
   let dateOrTimeChanged = false;
 
-  if (isEdit) {
-    const existing = await prisma.appointment.findFirst({
-      where: { id: String(draft.editAppointmentId), tenantId: tenant.id },
-      include: { service: true, professional: true }
-    });
-    if (!existing) {
-      const missingMsg = 'Não encontrei mais esse agendamento na agenda (pode já ter sido removido).';
-      if (instanceName) {
-        const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
-          ? lastMessageKey.remoteJid
-          : operatorPhone;
-        await evolutionClient
-          .sendTextMessage(instanceName, targetJid, missingMsg, lastMessageKey, overrideCfg, {})
-          .catch(() => {});
+  const commitResult = await withTenantAgendaLock(tenant.id, async () => {
+    if (isEdit) {
+      const existing = await prisma.appointment.findFirst({
+        where: { id: String(draft.editAppointmentId), tenantId: tenant.id },
+        include: { service: true, professional: true }
+      });
+      if (!existing) {
+        return { notFound: true };
       }
-      return { handled: true, action: 'not_found', text: missingMsg };
+
+      const nextScheduledAt = new Date(draft.scheduledAt);
+      dateOrTimeChanged = Math.abs(nextScheduledAt.getTime() - new Date(existing.scheduledAt).getTime()) >= 60 * 1000;
+      const nextPhone = draft.customerPhone || '';
+      const shouldResetConfirmation = Boolean(dateOrTimeChanged && nextPhone);
+
+      const updated = await prisma.appointment.update({
+        where: { id: existing.id },
+        data: {
+          serviceId: draft.serviceId !== undefined ? draft.serviceId : existing.serviceId,
+          title: draft.serviceTitle || existing.title,
+          address: combinedAddress,
+          customerName: draft.customerName || existing.customerName,
+          customerPhone: nextPhone,
+          scheduledAt: nextScheduledAt,
+          agreedPrice: draft.agreedPrice !== undefined ? draft.agreedPrice : existing.agreedPrice,
+          agreedDuration: draft.durationMinutes || existing.agreedDuration || 60,
+          status: existing.status === 'CANCELLED' ? 'CONFIRMED' : existing.status,
+          ...(shouldResetConfirmation
+            ? { confirmationStatus: 'PENDING', confirmationSentAt: null, confirmedAt: null }
+            : {}),
+          notes: `${existing.notes ? `${existing.notes} | ` : ''}Alterado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`.slice(0, 500)
+        },
+        include: { service: true, professional: true }
+      });
+      return { saved: updated };
     }
 
-    const nextScheduledAt = new Date(draft.scheduledAt);
-    dateOrTimeChanged = Math.abs(nextScheduledAt.getTime() - new Date(existing.scheduledAt).getTime()) >= 60 * 1000;
-    const nextPhone = draft.customerPhone || '';
-    const shouldResetConfirmation = Boolean(dateOrTimeChanged && nextPhone);
-
-    saved = await prisma.appointment.update({
-      where: { id: existing.id },
-      data: {
-        serviceId: draft.serviceId !== undefined ? draft.serviceId : existing.serviceId,
-        title: draft.serviceTitle || existing.title,
-        address: combinedAddress,
-        customerName: draft.customerName || existing.customerName,
-        customerPhone: nextPhone,
-        scheduledAt: nextScheduledAt,
-        agreedPrice: draft.agreedPrice !== undefined ? draft.agreedPrice : existing.agreedPrice,
-        agreedDuration: draft.durationMinutes || existing.agreedDuration || 60,
-        status: existing.status === 'CANCELLED' ? 'CONFIRMED' : existing.status,
-        ...(shouldResetConfirmation
-          ? { confirmationStatus: 'PENDING', confirmationSentAt: null, confirmedAt: null }
-          : {}),
-        notes: `${existing.notes ? `${existing.notes} | ` : ''}Alterado via WhatsApp por ${contact?.name || contact?.phone || operatorPhone}`.slice(0, 500)
-      },
-      include: { service: true, professional: true }
-    });
-  } else {
-    saved = await prisma.appointment.create({
+    const created = await prisma.appointment.create({
       data: {
         tenantId: tenant.id,
         serviceId: draft.serviceId || null,
@@ -1834,7 +2824,22 @@ async function commitOperatorDraft({
       },
       include: { service: true, professional: true }
     });
+    return { saved: created };
+  });
+
+  if (commitResult.notFound) {
+    const missingMsg = 'Não encontrei mais esse agendamento na agenda (pode já ter sido removido).';
+    if (instanceName) {
+      const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
+        ? lastMessageKey.remoteJid
+        : operatorPhone;
+      await evolutionClient
+        .sendTextMessage(instanceName, targetJid, missingMsg, lastMessageKey, overrideCfg, {})
+        .catch(() => {});
+    }
+    return { handled: true, action: 'not_found', text: missingMsg };
   }
+  saved = commitResult.saved;
 
   const tz = getTenantTimeZone(tenant);
   const dateFull = formatDateFullBr(saved.scheduledAt, tz);
@@ -1974,6 +2979,7 @@ async function dispatchAgendaDraftPrompt({
   operatorPhone,
   draft,
   conflictInfo = { hasConflict: false, conflicts: [] },
+  availabilityInfo = null,
   instanceName = null,
   lastMessageKey = null,
   syncPrefs = {},
@@ -1988,7 +2994,7 @@ async function dispatchAgendaDraftPrompt({
   );
 
   const tz = getTenantTimeZone(tenant);
-  const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz);
+  const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz, availabilityInfo);
   const typingOn = syncPrefs?.typingIndicator !== false;
   const typingMs = typingOn
     ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(confirmMsg, tenant)))
@@ -2261,15 +3267,23 @@ async function createOrUpdateOperatorDraft({
     updatedAt: Date.now()
   };
 
-  const conflictInfo = await checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes, {
-    excludeAppointmentId: draft.editAppointmentId || null
-  });
+  const [conflictInfo, availabilityInfo] = await Promise.all([
+    checkSlotConflict(tenant.id, draft.scheduledAt, draft.durationMinutes, {
+      excludeAppointmentId: draft.editAppointmentId || null
+    }),
+    validateAppointmentSlot(tenant, {
+      scheduledAt: draft.scheduledAt,
+      durationMinutes: draft.durationMinutes,
+      excludeAppointmentId: draft.editAppointmentId || null
+    }).catch(() => null)
+  ]);
 
   return dispatchAgendaDraftPrompt({
     tenant,
     operatorPhone,
     draft,
     conflictInfo,
+    availabilityInfo,
     instanceName,
     lastMessageKey,
     syncPrefs,
@@ -2722,61 +3736,98 @@ async function createBotBookedAppointment({
     services.find((s) => normSvc && normalizeText(s.name).includes(normSvc)) ||
     null;
 
+  let professionalId = booking.professionalId || null;
+  if (!professionalId && booking.professionalName) {
+    const profs = await prisma.professional.findMany({
+      where: { tenantId: tenant.id, active: true },
+      select: { id: true, name: true }
+    });
+    const normProf = normalizeText(booking.professionalName);
+    const matchedProf = profs.find((p) => normalizeText(p.name).includes(normProf) || normProf.includes(normalizeText(p.name)));
+    if (matchedProf) professionalId = matchedProf.id;
+  }
+
   const durationMinutes = Math.max(
     15,
     Number(booking.durationMinutes || matchedService?.durationMinutes || 60)
   );
 
-  const conflict = await checkSlotConflict(tenant.id, scheduledAt, durationMinutes);
-  if (conflict.hasConflict && !allowStaffOverride) {
-    return { created: false, reason: 'slot_conflict', conflicts: conflict.conflicts };
-  }
-
   const resolvedCustomerPhone = allowStaffOverride
     ? normalizeDigits(booking.customerPhone || '')
     : normalizeDigits(customerPhone);
 
-  const overlapNote =
-    allowStaffOverride && conflict.hasConflict
-      ? ` (Observação: já havia "${conflict.conflicts[0]?.title || 'compromisso'}" próximo deste horário)`
-      : '';
-
-  const saved = await prisma.appointment.create({
-    data: {
-      tenantId: tenant.id,
-      serviceId: matchedService?.id || null,
-      title: booking.serviceName || matchedService?.name || 'Atendimento agendado',
-      address: booking.address || null,
-      customerName: booking.customerName || customerName || (resolvedCustomerPhone ? `Cliente ${resolvedCustomerPhone}` : 'Cliente'),
-      customerPhone: resolvedCustomerPhone,
+  return withTenantAgendaLock(tenant.id, async () => {
+    const validation = await validateAppointmentSlot(tenant, {
       scheduledAt,
-      status: 'CONFIRMED',
-      confirmationStatus: allowStaffOverride
-        ? (resolvedCustomerPhone ? 'PENDING' : 'CONFIRMED')
-        : 'CONFIRMED',
-      confirmedAt: allowStaffOverride && resolvedCustomerPhone ? null : new Date(),
-      source: allowStaffOverride ? 'WHATSAPP_CMD' : 'WHATSAPP_BOT',
-      agreedPrice: matchedService ? Number(matchedService.price) : null,
-      agreedDuration: durationMinutes,
-      checkinChecklist: JSON.stringify([]),
-      notes: allowStaffOverride
-        ? `Agendado pela equipe via WhatsApp IA (${normalizeDigits(customerPhone)})${overlapNote}`
-        : 'Agendado automaticamente pelo cliente via WhatsApp IA'
-    },
-    include: { service: true, professional: true }
+      durationMinutes,
+      professionalId
+    });
+
+    if (!validation.ok && !allowStaffOverride) {
+      const codeMap = {
+        DAY_CLOSED: 'day_closed',
+        INSUFFICIENT_DURATION: 'insufficient_duration',
+        SLOT_CONFLICT: 'slot_conflict'
+      };
+      return {
+        created: false,
+        reason: codeMap[validation.code] || 'slot_conflict',
+        message: validation.message,
+        conflicts: validation.conflicts || [],
+        dayAvailability: validation.dayAvailability || null,
+        availableTimes: validation.dayAvailability?.availableTimes || [],
+        nextAvailableDays: validation.nextAvailableDays || []
+      };
+    }
+
+    const overlapNote =
+      allowStaffOverride && !validation.ok
+        ? ` (Observação: ${validation.message})`
+        : '';
+
+    const saved = await prisma.appointment.create({
+      data: {
+        tenantId: tenant.id,
+        serviceId: matchedService?.id || null,
+        professionalId: professionalId || null,
+        title: booking.serviceName || matchedService?.name || 'Atendimento agendado',
+        address: booking.address || null,
+        customerName: booking.customerName || customerName || (resolvedCustomerPhone ? `Cliente ${resolvedCustomerPhone}` : 'Cliente'),
+        customerPhone: resolvedCustomerPhone,
+        scheduledAt,
+        status: 'CONFIRMED',
+        confirmationStatus: allowStaffOverride
+          ? (resolvedCustomerPhone ? 'PENDING' : 'CONFIRMED')
+          : 'CONFIRMED',
+        confirmedAt: allowStaffOverride && resolvedCustomerPhone ? null : new Date(),
+        source: allowStaffOverride ? 'WHATSAPP_CMD' : 'WHATSAPP_BOT',
+        agreedPrice: matchedService ? Number(matchedService.price) : null,
+        agreedDuration: durationMinutes,
+        checkinChecklist: JSON.stringify([]),
+        notes: allowStaffOverride
+          ? `Agendado pela equipe via WhatsApp IA (${normalizeDigits(customerPhone)})${overlapNote}`
+          : 'Agendado automaticamente pelo cliente via WhatsApp IA'
+      },
+      include: { service: true, professional: true }
+    });
+
+    await createAgendaBellNotification(tenant.id, {
+      title: allowStaffOverride
+        ? `Novo agendamento da equipe (WhatsApp): ${saved.customerName}`
+        : `Novo agendamento pelo WhatsApp: ${saved.customerName}`,
+      message: `${saved.customerName} — "${saved.title}" para ${formatDateBr(saved.scheduledAt, tz)} às ${formatTimeBr(saved.scheduledAt, tz)} (${formatDurationBr(durationMinutes)})${saved.address ? ` (${saved.address})` : ''}.`,
+      category: 'NEWS'
+    });
+
+    realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
+
+    return {
+      created: true,
+      appointment: saved,
+      warningAlmostFull: Boolean(validation.warningAlmostFull),
+      dayAvailability: validation.dayAvailability || null
+    };
   });
-
-  await createAgendaBellNotification(tenant.id, {
-    title: allowStaffOverride
-      ? `Novo agendamento da equipe (WhatsApp): ${saved.customerName}`
-      : `Novo agendamento pelo WhatsApp: ${saved.customerName}`,
-    message: `${saved.customerName} — "${saved.title}" para ${formatDateBr(saved.scheduledAt)} às ${formatTimeBr(saved.scheduledAt)}${saved.address ? ` (${saved.address})` : ''}.`,
-    category: 'NEWS'
-  });
-
-  realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: saved.id });
-
-  return { created: true, appointment: saved };
 }
 
 let schedulerTimer = null;
@@ -3089,16 +4140,16 @@ async function buildCustomerAppointmentsContext(tenant, customerPhone) {
   if (variants.length === 0) return '';
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const appts = await prisma.appointment.findMany({
+  const allRecent = await prisma.appointment.findMany({
     where: {
       tenantId: tenant.id,
-      customerPhone: { in: variants },
       scheduledAt: { gte: since }
     },
     include: { service: true, professional: true },
     orderBy: { scheduledAt: 'asc' },
-    take: 6
+    take: 60
   });
+  const appts = allRecent.filter((a) => phonesMatchByVariants(a.customerPhone, customerPhone)).slice(0, 6);
 
   if (appts.length === 0) return '';
 
@@ -3136,7 +4187,6 @@ async function findCustomerOwnedAppointment(tenantId, customerPhone, appointment
 
   const baseWhere = {
     tenantId,
-    customerPhone: { in: variants },
     ...(includeCancelled ? {} : { status: { not: 'CANCELLED' } })
   };
 
@@ -3145,17 +4195,18 @@ async function findCustomerOwnedAppointment(tenantId, customerPhone, appointment
       where: { ...baseWhere, id: String(appointmentId).trim() },
       include: { service: true, professional: true }
     });
-    if (exact) return exact;
+    if (exact && phonesMatchByVariants(exact.customerPhone, customerPhone)) return exact;
   }
 
   // Fallback seguro: se houver apenas 1 agendamento futuro/recente do próprio cliente neste tenant
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const candidates = await prisma.appointment.findMany({
+  const allRecent = await prisma.appointment.findMany({
     where: { ...baseWhere, scheduledAt: { gte: since } },
     include: { service: true, professional: true },
     orderBy: { scheduledAt: 'asc' },
-    take: 2
+    take: 60
   });
+  const candidates = allRecent.filter((a) => phonesMatchByVariants(a.customerPhone, customerPhone));
   return candidates.length === 1 ? candidates[0] : null;
 }
 
@@ -3263,11 +4314,23 @@ async function rescheduleAppointmentByCustomerAi({
     const nextScheduledAt = parseIsoDateAndTimeInZone(String(newDate).trim(), cleanTime, tz);
     if (nextScheduledAt && !Number.isNaN(nextScheduledAt.getTime())) {
       const duration = Number(appt.agreedDuration || appt.service?.durationMinutes || 60);
-      const conflict = await checkSlotConflict(tenant.id, nextScheduledAt, duration, {
-        professionalId: appt.professionalId || null,
-        excludeAppointmentId: appt.id
-      });
-      if (!conflict.hasConflict) {
+      const lockedRes = await withTenantAgendaLock(tenant.id, async () => {
+        const validation = await validateAppointmentSlot(tenant, {
+          scheduledAt: nextScheduledAt,
+          durationMinutes: duration,
+          professionalId: appt.professionalId || null,
+          excludeAppointmentId: appt.id
+        });
+        if (!validation.ok) {
+          return {
+            updated: false,
+            notified: false,
+            reason: validation.code,
+            message: validation.message,
+            availableTimes: validation.dayAvailability?.availableTimes || [],
+            nextAvailableDays: validation.nextAvailableDays || []
+          };
+        }
         const updated = await prisma.appointment.update({
           where: { id: appt.id },
           data: {
@@ -3287,7 +4350,16 @@ async function rescheduleAppointmentByCustomerAi({
           actionTab: 'appointments'
         });
         realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { appointmentId: updated.id });
-        return { updated: true, notified: true, appointment: updated };
+        return {
+          updated: true,
+          notified: true,
+          appointment: updated,
+          warningAlmostFull: Boolean(validation.warningAlmostFull),
+          dayAvailability: validation.dayAvailability || null
+        };
+      });
+      if (lockedRes.updated || lockedRes.reason === 'DAY_CLOSED' || lockedRes.reason === 'INSUFFICIENT_DURATION') {
+        return lockedRes;
       }
     }
   }
@@ -3537,6 +4609,7 @@ async function createOrUpdateOperatorEditDraft({
   const existingSplit = splitAddressAndCity(existing.address || '', '', tenantCities);
   const existingServiceTitle = existing.title || existing.service?.name || 'Atendimento agendado';
 
+  const existingDuration = Number(existing.agreedDuration || existing.service?.durationMinutes || 60);
   const baseDraft = {
     mode: 'EDIT',
     editAppointmentId: existing.id,
@@ -3546,6 +4619,8 @@ async function createOrUpdateOperatorEditDraft({
       dateIso: existingDateIso,
       dateFull: existingDateFull,
       timeBr: existingTimeStr,
+      durationMinutes: existingDuration,
+      durationLabel: formatDurationBr(existingDuration),
       localAddress: existingSplit.localAddress || '',
       city: existingSplit.city || '',
       address: existing.address || ''
@@ -3564,7 +4639,7 @@ async function createOrUpdateOperatorEditDraft({
     dateIso: existingDateIso,
     timeStr: existingTimeStr,
     scheduledAt: new Date(existing.scheduledAt).toISOString(),
-    durationMinutes: existing.agreedDuration || existing.service?.durationMinutes || 60
+    durationMinutes: existingDuration
   };
 
   // Aplica apenas os campos efetivamente alterados pelo operador
@@ -3670,15 +4745,24 @@ async function cancelAppointmentByStaffAi({
 module.exports = {
   DEFAULT_AGENDA_FEATURES,
   AGENDA_PRESETS,
+  withTenantAgendaLock,
+  formatDurationBr,
   phoneVariants,
+  phonesMatchByVariants,
   formatClientGreetingName,
   getServiceArticle,
   isAuthorizedAgendaOperator,
   getAgendaFeatures,
   updateTenantAgendaFeatures,
+  updateTenantAgendaPreferences,
   updateConfirmationStatus,
   checkSlotConflict,
+  getDayScheduleMeta,
+  getDayAvailability,
   getAvailableSlots,
+  getMonthAvailabilitySummary,
+  findNextAvailableDays,
+  validateAppointmentSlot,
   buildAvailabilityPromptContext,
   buildCustomerAppointmentsContext,
   buildStaffAgendaContext,
@@ -3689,6 +4773,7 @@ module.exports = {
   createOrUpdateOperatorEditDraft,
   cancelAppointmentByStaffAi,
   sendAppointmentConfirmation,
+  sendAppointmentConfirmationEmail,
   classifyYesNo,
   tryHandleConfirmationReply,
   formatDateIsoLocal,

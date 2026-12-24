@@ -29,6 +29,6 @@ run('npx prisma generate', dbEnv);
 run('npx prisma db push --skip-generate --accept-data-loss', dbEnv);
 run('node prisma/seed.js', dbEnv);
 run('npm --prefix web install --no-audit --no-fund');
-run('npm --prefix web run build');
+run('npm run web:build');
 
 console.log('\n[vercel-build] ✅ Build completo para Vercel (API + SQLite demo + web/dist)!\n');

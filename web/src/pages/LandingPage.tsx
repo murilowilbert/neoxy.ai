@@ -17,6 +17,17 @@ import NeoxyLogo from '../components/NeoxyLogo';
 import { useTheme } from '../components/ThemeProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import { LANDING_COPY } from '../lib/landingCopy';
+import {
+  buildBreadcrumbJsonLd,
+  buildFaqJsonLd,
+  buildOfferCatalogJsonLd,
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+  getCanonicalBaseUrl,
+  NEO_BRAND,
+  SEO_CATALOG
+} from '../lib/seoCatalog';
+import { usePageSeo } from '../lib/usePageSeo';
 import AnimatedContent from '../components/reactbits/AnimatedContent';
 import CardNav, { type CardNavItem } from '../components/reactbits/CardNav';
 import DriftWall from '../components/reactbits/DriftWall';
@@ -33,6 +44,7 @@ interface LandingPageProps {
   onGoToLogin: (prefillEmail?: string) => void;
   onGoToRegister: () => void;
   onGoToInquiry: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 const FEATURE_ICONS = {
@@ -50,7 +62,8 @@ const HIGHLIGHT_ICONS = {
 export const LandingPage: React.FC<LandingPageProps> = ({
   onGoToLogin,
   onGoToRegister,
-  onGoToInquiry
+  onGoToInquiry,
+  onNavigate
 }) => {
   const { theme } = useTheme();
   const { lang } = useLanguage();
@@ -61,6 +74,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768
   );
+
+  const handleInternalLink = (path: string) => (e: React.MouseEvent<HTMLElement>) => {
+    if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      onNavigate(path);
+    }
+  };
+
+  const homeJsonLd = useMemo(() => {
+    const siteUrl = getCanonicalBaseUrl();
+    return [
+      buildOrganizationJsonLd(siteUrl),
+      buildWebSiteJsonLd(siteUrl),
+      buildOfferCatalogJsonLd(siteUrl),
+      buildBreadcrumbJsonLd(siteUrl, [{ name: 'Início', path: '/' }]),
+      buildFaqJsonLd(SEO_CATALOG.homeFaqs)
+    ];
+  }, []);
+
+  usePageSeo({
+    title: SEO_CATALOG.pages.home.title,
+    description: SEO_CATALOG.pages.home.description,
+    path: '/',
+    ogImage: SEO_CATALOG.pages.home.ogImage,
+    ogImageAlt: SEO_CATALOG.pages.home.ogImageAlt,
+    jsonLd: homeJsonLd
+  });
 
   useEffect(() => {
     const mqLg = window.matchMedia('(min-width: 1024px)');
@@ -87,8 +127,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         description: copy.nav.cards.platformDesc,
         links: [
           { label: copy.nav.cards.modules, href: '#recursos' },
-          { label: copy.nav.cards.agendaOs, href: '#como-funciona' },
-          { label: copy.nav.cards.catalogPdv, href: '#como-funciona' }
+          { label: copy.nav.cards.catalogPdv, href: '#como-funciona' },
+          { label: copy.nav.cards.servicesPage, href: '/servicos', onClick: handleInternalLink('/servicos') },
+          { label: copy.nav.cards.aboutPage, href: '/sobre', onClick: handleInternalLink('/sobre') }
         ]
       },
       {
@@ -110,13 +151,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         ]
       }
     ],
-    [copy, onGoToLogin, onGoToInquiry]
+    [copy, onGoToLogin, onGoToInquiry, onNavigate]
   );
 
   return (
     <div className="min-h-screen bg-[var(--nx-bg)] text-[var(--nx-text)] flex flex-col justify-between transition-colors relative overflow-x-clip">
       {/* Navbar Flutuante Centralizada com Abertura em Cards (CardNav + Liquid Glass NEO) */}
-      <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-50 pointer-events-none">
+      <header className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-50 pointer-events-none">
         <CardNav
           theme={theme}
           surface="glass"
@@ -148,7 +189,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </>
           }
         />
-      </div>
+      </header>
 
       <main className="flex-1">
         {/* Hero Aberto e Arejado com Texto Neon Rotativo + DriftWall 3D Ampliado com Legenda em Profundidade */}
@@ -269,6 +310,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--nx-text)]">
                 {copy.featuresSection.heading}
               </h2>
+              <p className="text-sm sm:text-base text-[var(--nx-muted)] leading-relaxed pt-1">
+                {copy.featuresSection.directAnswer}
+              </p>
             </AnimatedContent>
 
             <AnimatedContent distance={32} duration={0.58}>
@@ -289,7 +333,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div className="relative h-44 rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-5">
                           <img
                             src={card.imageUrl}
-                            alt={card.headline}
+                            alt={card.imageAlt}
+                            width={900}
+                            height={600}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                           />
                           <div className="absolute top-3 left-3 nx-icon-tile nx-icon-tile--sm nx-icon-tile--dark !backdrop-blur-md">
@@ -303,28 +351,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2.5 pt-6">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (card.actionTarget === 'demo-retail') {
-                              onGoToLogin('contato@ferragensmarlene.com.br');
-                            } else if (card.actionTarget === 'demo-services') {
-                              onGoToLogin('contato@petshopamigofiel.com.br');
-                            } else if (card.actionTarget === 'planos') {
-                              document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
-                            } else {
-                              document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' });
-                            }
-                          }}
-                          className="nx-btn-secondary nx-card-btn-label px-4 py-2.5 flex-1"
+                        <a
+                          href={card.servicePath}
+                          onClick={handleInternalLink(card.servicePath)}
+                          className="nx-btn-secondary nx-card-btn-label px-4 py-2.5 flex-1 text-center"
                         >
                           {card.secondaryCta}
-                        </button>
+                        </a>
                         <button
                           type="button"
                           onClick={() => {
                             if (card.actionTarget === 'planos') {
-                              onGoToRegister();
+                              document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
                             } else {
                               onGoToInquiry();
                             }
@@ -350,7 +388,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div className="relative h-[152px] rounded-xl overflow-hidden bg-[var(--nx-surface-alt)] ring-1 ring-inset ring-black/10 dark:ring-white/10 mb-3.5">
                           <img
                             src={card.imageUrl}
-                            alt={card.headline}
+                            alt={card.imageAlt}
+                            width={900}
+                            height={600}
                             loading="lazy"
                             decoding="async"
                             draggable={false}
@@ -443,6 +483,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 })}
               </ElasticCarousel>
             </AnimatedContent>
+            {/* Links internos diretos para cada página de serviço (SEO & AEO) */}
+            <div className="mt-8 pt-6 border-t border-[var(--nx-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {SEO_CATALOG.services.map((svc) => (
+                  <a
+                    key={svc.slug}
+                    href={svc.path}
+                    onClick={handleInternalLink(svc.path)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-[var(--nx-text)] hover:border-[var(--nx-primary)] transition-colors"
+                  >
+                    <span>{svc.shortName}</span>
+                    <ArrowUpRight className="w-3 h-3 text-[var(--nx-muted)]" />
+                  </a>
+                ))}
+              </div>
+              <a
+                href="/sobre"
+                onClick={handleInternalLink('/sobre')}
+                className="text-xs font-semibold text-[var(--nx-text)] hover:text-[var(--nx-volt-ink)] inline-flex items-center gap-1 shrink-0"
+              >
+                <span>{copy.nav.cards.aboutPage}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
         </section>
 
@@ -508,7 +572,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {copy.plansSection.heading}
                 </h2>
                 <p className="text-sm sm:text-base text-zinc-300/90">
-                  {copy.plansSection.subtitle}
+                  {copy.plansSection.directAnswer}
                 </p>
               </div>
               <NeoxyLogo variant="wordmark" height={20} tone="white" className="opacity-35 hidden sm:inline-block" />
@@ -632,6 +696,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </ElasticCarousel>
             </AnimatedContent>
 
+            {/* Política clara de Pagamento e Cancelamento */}
+            <div className="mt-8 rounded-2xl bg-white/[0.04] border border-white/12 backdrop-blur-md p-5 sm:p-6 space-y-4">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white">
+                  {copy.plansSection.billingPolicy.title}
+                </h3>
+                <p className="text-sm text-zinc-300/90 leading-relaxed">
+                  {copy.plansSection.billingPolicy.paymentSummary}{' '}
+                  {copy.plansSection.billingPolicy.cancellationSummary}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {copy.plansSection.billingPolicy.items.map((bp) => (
+                  <div
+                    key={bp.label}
+                    className="rounded-xl bg-black/35 border border-white/10 px-4 py-3 space-y-1"
+                  >
+                    <div className="text-xs font-bold text-[#D4FF00]">{bp.label}</div>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{bp.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             {/* Chamada para outros serviços sob medida (abre aba Solicitar Projeto) */}
             <div className="mt-8 rounded-2xl bg-white/[0.04] border border-white/12 backdrop-blur-md p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="space-y-1 max-w-2xl">
@@ -661,39 +749,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section id="duvidas" className="scroll-mt-24 bg-[var(--nx-bg)] border-t border-[var(--nx-border)]">
           <div className="max-w-3xl mx-auto px-6 py-20 sm:py-24">
             <AnimatedContent distance={26} duration={0.55}>
-              <h2 className="text-3xl font-bold tracking-tight text-[var(--nx-text)] text-center mb-10">
+              <h2 className="text-3xl font-bold tracking-tight text-[var(--nx-text)] text-center mb-3">
                 {copy.faqSection.heading}
               </h2>
+              <p className="text-sm text-[var(--nx-muted)] text-center mb-10 max-w-xl mx-auto">
+                {copy.faqSection.directAnswer}
+              </p>
 
               <div className="divide-y divide-[var(--nx-border)] border-t border-b border-[var(--nx-border)]">
                 {copy.faqSection.items.map((item, idx) => {
                   const isOpen = openFaq === idx;
                   return (
                     <div key={item.q}>
-                      <button
-                        type="button"
-                        onClick={() => setOpenFaq(isOpen ? null : idx)}
-                        className="w-full py-5 flex items-center justify-between gap-4 text-left group"
-                        aria-expanded={isOpen}
-                      >
-                        <span className="text-base font-semibold text-[var(--nx-text)] group-hover:text-[var(--nx-volt-ink)] transition-colors">
-                          {item.q}
-                        </span>
-                        <span
-                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                            isOpen
-                              ? 'bg-[var(--nx-volt)] text-[#09090B]'
-                              : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
-                          }`}
+                      <h3 className="m-0">
+                        <button
+                          type="button"
+                          onClick={() => setOpenFaq(isOpen ? null : idx)}
+                          className="w-full py-5 flex items-center justify-between gap-4 text-left group"
+                          aria-expanded={isOpen}
                         >
-                          {isOpen ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                        </span>
-                      </button>
-                      {isOpen && (
-                        <div className="pb-5 pr-8 text-[14px] text-[var(--nx-muted)] leading-relaxed animate-fade-up">
-                          {item.a}
-                        </div>
-                      )}
+                          <span className="text-base font-semibold text-[var(--nx-text)] group-hover:text-[var(--nx-volt-ink)] transition-colors">
+                            {item.q}
+                          </span>
+                          <span
+                            className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                              isOpen
+                                ? 'bg-[var(--nx-volt)] text-[#09090B]'
+                                : 'bg-[var(--nx-surface-alt)] text-[var(--nx-muted)]'
+                            }`}
+                          >
+                            {isOpen ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                          </span>
+                        </button>
+                      </h3>
+                      <div
+                        className={`pb-5 pr-8 text-[14px] text-[var(--nx-muted)] leading-relaxed ${
+                          isOpen ? 'block animate-fade-up' : 'hidden'
+                        }`}
+                      >
+                        {item.a}
+                      </div>
                     </div>
                   );
                 })}
@@ -703,36 +798,117 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </section>
       </main>
 
-      {/* Rodapé Limpo */}
+      {/* Rodapé Semântico com Links Internos e Contatos Consistentes */}
       <footer className="border-t border-[var(--nx-border)] bg-[var(--nx-surface)]">
-        <div className="max-w-6xl mx-auto px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--nx-subtle)]">
-          <div className="flex items-center gap-3">
-            <NeoxyLogo variant="lockup" height={14} />
-            <span className="text-[var(--nx-subtle)]">· {copy.footer.tagline}</span>
+        <div className="max-w-6xl mx-auto px-6 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs text-[var(--nx-muted)]">
+          <div className="space-y-3">
+            <NeoxyLogo variant="lockup" height={16} />
+            <p className="text-[var(--nx-subtle)] leading-relaxed">
+              {copy.footer.tagline}. IA humanizada, landing pages, agregadores de links e software sob medida.
+            </p>
+            <div className="space-y-1 text-[12px] tabular-data">
+              <div>
+                <a href={`mailto:${NEO_BRAND.email}`} className="hover:text-[var(--nx-text)] transition-colors">
+                  {NEO_BRAND.email}
+                </a>
+              </div>
+              <div>
+                <a
+                  href={NEO_BRAND.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[var(--nx-text)] transition-colors"
+                >
+                  WhatsApp: {NEO_BRAND.phoneDisplay}
+                </a>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => onGoToLogin('contato@desentupidoraguri.com.br')}
-              className="hover:text-[var(--nx-text)] transition-colors"
-            >
-              {copy.footer.demoServices}
-            </button>
-            <button
-              type="button"
-              onClick={() => onGoToLogin('contato@ferragensmarlene.com.br')}
-              className="hover:text-[var(--nx-text)] transition-colors"
-            >
-              {copy.footer.demoRetail}
-            </button>
-            <button
-              type="button"
-              onClick={() => onGoToLogin('admin@neoxy.ai')}
-              className="hover:text-[var(--nx-text)] transition-colors"
-            >
-              {copy.footer.admin}
-            </button>
+
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold text-[var(--nx-text)] uppercase tracking-wider">
+              {copy.footer.servicesTitle}
+            </h3>
+            <ul className="space-y-1.5">
+              {SEO_CATALOG.services.map((svc) => (
+                <li key={svc.slug}>
+                  <a
+                    href={svc.path}
+                    onClick={handleInternalLink(svc.path)}
+                    className="hover:text-[var(--nx-text)] transition-colors"
+                  >
+                    {svc.shortName}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
+
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold text-[var(--nx-text)] uppercase tracking-wider">
+              {copy.footer.companyTitle}
+            </h3>
+            <ul className="space-y-1.5">
+              <li>
+                <a href="/sobre" onClick={handleInternalLink('/sobre')} className="hover:text-[var(--nx-text)] transition-colors">
+                  {copy.footer.about}
+                </a>
+              </li>
+              <li>
+                <a href="/servicos" onClick={handleInternalLink('/servicos')} className="hover:text-[var(--nx-text)] transition-colors">
+                  {copy.footer.servicesAll}
+                </a>
+              </li>
+              <li>
+                <a href="#planos" className="hover:text-[var(--nx-text)] transition-colors">
+                  {copy.footer.plans}
+                </a>
+              </li>
+              <li>
+                <a href="#duvidas" className="hover:text-[var(--nx-text)] transition-colors">
+                  {copy.footer.faq}
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold text-[var(--nx-text)] uppercase tracking-wider">
+              {copy.footer.accessTitle}
+            </h3>
+            <ul className="space-y-1.5">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onGoToLogin('contato@desentupidoraguri.com.br')}
+                  className="hover:text-[var(--nx-text)] transition-colors"
+                >
+                  {copy.footer.demoServices}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onGoToLogin('contato@ferragensmarlene.com.br')}
+                  className="hover:text-[var(--nx-text)] transition-colors"
+                >
+                  {copy.footer.demoRetail}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onGoToLogin('admin@neoxy.ai')}
+                  className="hover:text-[var(--nx-text)] transition-colors"
+                >
+                  {copy.footer.admin}
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div className="border-t border-[var(--nx-border)] px-6 py-4 text-center text-[11px] text-[var(--nx-subtle)]">
+          © 2026 {NEO_BRAND.name} ({NEO_BRAND.alternateName}) · {NEO_BRAND.siteUrl.replace(/^https?:\/\//, '')}
         </div>
       </footer>
     </div>

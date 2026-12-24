@@ -28,6 +28,7 @@ import {
   ThumbsUp,
   User,
   UserCheck,
+  UserPlus,
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch, getToken } from '../../lib/api';
@@ -965,9 +966,8 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
       const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
       const isPaused = Boolean(s.pausedUntil && new Date(s.pausedUntil) > new Date());
       const isAiDisabled = Boolean(s.aiBlocked);
-      const isWaiting =
-        !isAiDisabled &&
-        (isPaused || s.sentiment === 'URGENT' || s.sentiment === 'FRUSTRATED' || lastMsg?.role === 'user');
+      const isUrgentOrFrustrated = s.sentiment === 'URGENT' || s.sentiment === 'FRUSTRATED';
+      const isWaiting = !isAiDisabled && (isPaused || isUrgentOrFrustrated);
       const lastReadTs = readMap[s.customerPhone] || 0;
       const unreadCount = msgs.filter(
         (m: any) => m.role === 'user' && new Date(m.createdAt).getTime() > lastReadTs
@@ -1568,7 +1568,17 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-[var(--nx-text)] truncate">{displayName}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-xs font-bold text-[var(--nx-text)] truncate">{displayName}</p>
+                          {s.prospectLead && (
+                            <span
+                              title={s.prospectLead.aiSummary || 'Lead promovido da Prospecção Regional'}
+                              className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#D4FF00]/80 text-[#0A0A0B] dark:bg-[#D4FF00]/25 dark:text-[#D4FF00] shrink-0"
+                            >
+                              {s.prospectLead.status === 'HOT' ? 'Quente' : 'Lead'}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="text-[10px] text-[var(--nx-muted)]">
                             {formatListDateOrTime(s.lastMsg?.createdAt || s.lastInteraction)}
@@ -1637,6 +1647,32 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                             <ShieldAlert className="w-3.5 h-3.5" />
                             <span>{s.isAiDisabled ? 'Habilitar IA' : 'Desativar IA'}</span>
                           </button>
+                          {s.prospectLead && !s.prospectLead.convertedClientId && tenantSlug && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setRowMenuState(null);
+                                try {
+                                  const res = await apiFetch(
+                                    `/api/tenants/${tenantSlug}/prospecting/leads/${s.prospectLead.id}/convert`,
+                                    { method: 'POST' }
+                                  );
+                                  onNotify?.(
+                                    res.alreadyExisted
+                                      ? `Vinculado ao cliente ${res.client?.tradeName || ''}.`
+                                      : `Lead convertido em cliente: ${res.client?.tradeName || ''}!`
+                                  );
+                                  await onRefreshInbox?.(s.customerPhone);
+                                } catch (err: any) {
+                                  onNotify?.(err?.message || 'Erro ao converter lead em cliente.');
+                                }
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--nx-surface-alt)] flex items-center gap-2 text-emerald-700 dark:text-emerald-300 border-t border-[var(--nx-border)] mt-1 pt-2"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>Converter em Cliente</span>
+                            </button>
+                          )}
                         </div>,
                         document.body
                       )}
@@ -1698,6 +1734,8 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                             ? 'IA desativada permanentemente para este contato'
                             : activeSession.isPaused
                             ? 'IA pausada hoje (atendimento humano ativo) · Retorna automaticamente amanhã'
+                            : activeSession.isWaiting
+                            ? 'Conversa marcada como urgente/frustrada aguardando atenção da equipe'
                             : 'IA atendendo esta conversa automaticamente'
                         }
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1705,6 +1743,8 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                             ? 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300'
                             : activeSession.isPaused
                             ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : activeSession.isWaiting
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                             : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
@@ -1712,8 +1752,18 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
                           ? 'IA Desativada'
                           : activeSession.isPaused
                           ? 'Pausado hoje'
+                          : activeSession.isWaiting
+                          ? 'Aguardando atenção'
                           : 'IA Ativa'}
                       </span>
+                      {activeSession.prospectLead && (
+                        <span
+                          title={activeSession.prospectLead.aiSummary || 'Lead promovido da Prospecção Regional'}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#D4FF00]/85 text-[#0A0A0B] border border-[#99B800]/50 dark:bg-[#D4FF00]/25 dark:text-[#D4FF00] dark:border-[#D4FF00]/45"
+                        >
+                          {activeSession.prospectLead.status === 'HOT' ? 'Lead Quente' : 'Lead Prospecção'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

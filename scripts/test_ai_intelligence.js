@@ -32,6 +32,7 @@ const billingService = require('../src/modules/business/billingService');
 const agendaService = require('../src/modules/business/agendaService');
 const chatSessionService = require('../src/modules/chat/chatSessionService');
 const messageQueueService = require('../src/modules/queue/messageQueueService');
+const aiToolsService = require('../src/modules/ai/aiToolsService');
 const { geminiApiKey } = require('../src/config');
 
 let passed = 0;
@@ -128,6 +129,165 @@ async function main() {
     assert.strictEqual(idorAttempt.prepared, undefined, 'Anti-IDOR: outro cliente não pode acessar orçamento alheio');
   });
 
+  await runTest('Cobrança + Orçamento vinculados (cenário Murilo Q2PH / R$ 1.230,00)', async () => {
+    const muriloPhone = '5551999106294';
+    const otherPhone = '5551999000111';
+
+    // 1. Ferramenta consultar_cobrancas_e_orcamentos retorna cobrança aberta + vínculo Q2PH + detalhes completos
+    const toolRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { amount: 1230, includePaid: true },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(toolRes.identified, true, 'Deve identificar Murilo');
+    assert.strictEqual(toolRes.allPaid, false, 'NÃO pode afirmar tudo quitado havendo cobranças em aberto');
+    assert.ok(toolRes.openBillingsCount >= 1, 'Deve listar cobrança(s) em aberto');
+
+    const b1230 = toolRes.billings.find((b) => Math.abs(Number(b.amount || 0) - 1230) <= 0.05 && b.status !== 'PAID');
+    assert.ok(b1230, 'Deve encontrar a cobrança aberta de R$ 1.230,00');
+    assert.ok(b1230.dueDate === '2026-12-24', `Vencimento esperado 2026-12-24, recebido ${b1230.dueDate}`);
+    assert.ok(b1230.linkedQuote && b1230.linkedQuote.code === 'Q2PH', 'Cobrança de R$ 1.230 deve vincular ao orçamento Q2PH');
+    assert.ok(
+      String(b1230.linkedQuote.servicesSummary || '').includes('Desentupimento de Pia'),
+      'Deve expor o serviço exato do orçamento vinculado'
+    );
+    assert.ok(
+      String(b1230.linkedQuote.notes || '').includes('Local de acesso restrito'),
+      'Deve expor as observações do orçamento vinculado'
+    );
+
+    const q2ph = toolRes.quotes.find((q) => q.code === 'Q2PH');
+    assert.ok(q2ph, 'Deve retornar o orçamento Q2PH');
+    assert.ok('professionalName' in q2ph && 'equipment' in q2ph && 'address' in q2ph && 'notes' in q2ph && 'paymentMethodLabel' in q2ph, 'Deve expor equipe/responsável, equipamentos, endereço, observações e pagamento');
+
+    // 2. buildCustomerBillingContext inclui vínculo Q2PH e observações e NÃO diz TUDO QUITADO
+    const billingCtx = await billingService.buildCustomerBillingContext(guri, muriloPhone, 'Murilo');
+    assert.ok(!billingCtx.includes('TUDO QUITADO'), 'Contexto de cobranças não pode dizer TUDO QUITADO');
+    assert.ok(billingCtx.includes('Q2PH'), 'Contexto de cobranças deve citar orçamento vinculado Q2PH');
+    assert.ok(billingCtx.includes('Local de acesso restrito'), 'Contexto de cobranças deve incluir observações');
+
+    // 3. Pergunta explicativa sobre cobrança recebida vai para a IA com ferramentas (não para resposta pronta fixa)
+    assert.strictEqual(
+      billingService.isOpenBillingInquiryIntent('essa cobrança seria referente ao oq?'),
+      false,
+      'Pergunta explicativa deve ser atendida pela IA com ferramentas completas'
+    );
+
+    // 4. enviar_orcamento_pdf prepara PDF por code e por amount, bloqueando terceiros (Anti-IDOR)
+    const sendByCode = await aiToolsService.executeToolCall(
+      'enviar_orcamento_pdf',
+      { code: 'Q2PH', channel: 'whatsapp' },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+    );
+    assert.strictEqual(sendByCode.prepared, true);
+    assert.strictEqual(sendByCode.quoteCode, 'Q2PH');
+    assert.ok(sendByCode.pdfBytes > 5000);
+
+    const sendByAmount = await aiToolsService.executeToolCall(
+      'enviar_orcamento_pdf',
+      { amount: 1230, channel: 'whatsapp' },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+    );
+    assert.strictEqual(sendByAmount.prepared, true);
+    assert.strictEqual(sendByAmount.quoteCode, 'Q2PH', 'Valor R$ 1.230 com 2 orçamentos deve priorizar o em andamento (#Q2PH)');
+
+    const idorSend = await aiToolsService.executeToolCall(
+      'enviar_orcamento_pdf',
+      { code: 'Q2PH', channel: 'whatsapp' },
+      { tenant: guri, customerPhone: otherPhone, customerName: 'Terceiro', instanceName: null }
+    );
+    assert.strictEqual(idorSend.sent, false);
+    assert.strictEqual(idorSend.prepared, undefined, 'Anti-IDOR: terceiro não pode disparar orçamento Q2PH');
+
+    // 5. enviar_documentos_cobranca para cobrança sem PDF de NF/Boleto informa vínculo Q2PH
+    const noPdfRes = await aiToolsService.executeToolCall(
+      'enviar_documentos_cobranca',
+      { billingId: b1230.id, channel: 'whatsapp' },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo', instanceName: null }
+    );
+    assert.strictEqual(noPdfRes.sent, false);
+    assert.strictEqual(noPdfRes.reason, 'no_billing_pdfs');
+    assert.strictEqual(noPdfRes.linkedQuoteCode, 'Q2PH');
+  });
+
+  await runTest('Múltiplas cobranças (3 estados distintos) + Consulta por CNPJ da empresa (Anti-IDOR)', async () => {
+    const muriloPhone = '5551999106294';
+
+    // 1. Múltiplas cobranças para Murilo: Em aberto (117,20), Vencendo (1230,00), Pago (1230,00)
+    const multiRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { includePaid: true },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(multiRes.identified, true);
+    assert.strictEqual(multiRes.allPaid, false);
+    assert.strictEqual(multiRes.openBillingsCount, 2, `Esperado 2 cobranças em aberto, veio ${multiRes.openBillingsCount}`);
+    assert.strictEqual(multiRes.billings.length, 3, `Esperado 3 cobranças no total, veio ${multiRes.billings.length}`);
+    assert.ok(Math.abs(multiRes.totalOpenAmount - 1347.2) <= 0.05, `Esperado totalOpenAmount 1347.2, veio ${multiRes.totalOpenAmount}`);
+    assert.strictEqual(multiRes.statusCounts.emAberto, 1, 'Deve contar 1 Em aberto');
+    assert.strictEqual(multiRes.statusCounts.vencendo, 1, 'Deve contar 1 Vencendo');
+    assert.strictEqual(multiRes.statusCounts.pago, 1, 'Deve contar 1 Pago');
+
+    // Interceptor determinístico lista ambas em aberto com status e total em aberto
+    const spyTexts = [];
+    const spy = {
+      sendText: async ({ text }) => spyTexts.push(text),
+      sendDocument: async () => {}
+    };
+    const inqMulti = await billingService.tryHandleCustomerBillingInquiry({
+      tenant: guri,
+      customerPhone: muriloPhone,
+      text: 'Gostaria de saber se tenho alguma coisa em aberto',
+      transportOverride: spy
+    });
+    assert.strictEqual(inqMulti.handled, true);
+    assert.strictEqual(inqMulti.outcome, 'found_open');
+    assert.strictEqual(inqMulti.openBillings.length, 2, 'tryHandleCustomerBillingInquiry deve retornar as 2 cobranças em aberto');
+    assert.ok(/Total em aberto/i.test(inqMulti.text), 'Deve exibir o Total em aberto para múltiplas cobranças');
+    assert.ok(/1\.347,20/.test(inqMulti.text), 'Total em aberto deve ser R$ 1.347,20');
+    assert.ok(/Vencendo/i.test(inqMulti.text) && /Em aberto/i.test(inqMulti.text), 'Deve informar o status individual de cada cobrança');
+
+    // 2. CNPJ real de empresa sem cadastro Client (09260132000127 = Ferragens Marlene) -> acha #39KJ/#23TR sem vazar dados de Murilo
+    const realCnpjRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { cpfCnpj: '09260132000127', includePaid: true },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(realCnpjRes.identified, true, 'CNPJ real 09260132000127 (Ferragens Marlene) deve localizar os orçamentos');
+    assert.strictEqual(realCnpjRes.searchedDocument, '09260132000127');
+    assert.strictEqual(realCnpjRes.billings.length, 0, 'CNPJ de Ferragens Marlene não pode vazar cobranças de Murilo');
+    assert.ok(realCnpjRes.quotes.some((q) => q.code === '39KJ'), 'Deve encontrar orçamento #39KJ');
+    assert.ok(realCnpjRes.quotes.some((q) => q.code === '23TR'), 'Deve encontrar orçamento #23TR');
+
+    // 2b. CNPJ realmente inexistente (99887766000155) -> identified=false + notFoundMessage
+    const missingCnpjRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { cpfCnpj: '99887766000155', includePaid: true },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(missingCnpjRes.identified, false, 'CNPJ inexistente deve retornar identified=false');
+    assert.strictEqual(missingCnpjRes.searchedDocument, '99887766000155');
+    assert.strictEqual(missingCnpjRes.billings.length, 0, 'CNPJ inexistente não pode vazar cobranças de Murilo');
+    assert.ok(missingCnpjRes.notFoundMessage, 'Deve retornar notFoundMessage explícita para a IA responder');
+
+    // 3. CNPJ existente no tenant (Restaurante Sabor do Sul) + Anti-IDOR cross-tenant
+    const existingCnpjRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { cpfCnpj: '12.345.678/0001-90', includePaid: true },
+      { tenant: guri, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(existingCnpjRes.identified, true, 'Deve localizar empresa cadastrada pelo CNPJ no mesmo tenant');
+    assert.ok(String(existingCnpjRes.clientName || '').includes('Sabor do Sul'));
+
+    const crossTenantCnpjRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      { cpfCnpj: '12.345.678/0001-90', includePaid: true },
+      { tenant: petshop, customerPhone: muriloPhone, customerName: 'Murilo' }
+    );
+    assert.strictEqual(crossTenantCnpjRes.identified, false, 'Anti-IDOR: outro tenant não pode enxergar cliente/cobrança de Desentupidora Guri');
+    assert.strictEqual(crossTenantCnpjRes.billings.length, 0);
+  });
+
   await runTest('Cobranças: comprovante PIX [DOC_EXTRACT] concilia cobrança aberta -> PAYMENT_REPORTED', async () => {
     const receiptPhone = '5551997766554';
     const todayIso = billingService.getBrtNowParts().todayIso;
@@ -193,6 +353,32 @@ async function main() {
     } finally {
       await prisma.chatSession.deleteMany({ where: { tenantId: guri.id, customerPhone: testPhone } }).catch(() => {});
     }
+  });
+
+  await runTest('AI Tools: verificar_disponibilidade_dia (feriado/quase cheio), buscar_proximos_dias e Anti-IDOR em cobranças', async () => {
+    const decls = aiToolsService.getToolDeclarations(guri, { isAgendaStaff: false });
+    assert.ok(decls.some((d) => d.name === 'verificar_disponibilidade_dia'), 'Tool verificar_disponibilidade_dia deve estar declarada');
+    assert.ok(decls.some((d) => d.name === 'buscar_proximos_dias_disponiveis'), 'Tool buscar_proximos_dias_disponiveis deve estar declarada');
+    assert.ok(decls.some((d) => d.name === 'cancelar_agendamento'), 'Tool cancelar_agendamento deve estar declarada');
+
+    // Testa feriado (Natal 2027-12-25) -> deve retornar fechado + próximos dias disponíveis
+    const natalRes = await aiToolsService.executeToolCall(
+      'verificar_disponibilidade_dia',
+      { date: '2027-12-25', durationMinutes: 60 },
+      { tenant: guri, customerPhone: '5551999000111' }
+    );
+    assert.strictEqual(natalRes.status, 'closed');
+    assert.strictEqual(natalRes.holidayName, 'Natal');
+    assert.ok(Array.isArray(natalRes.nextAvailableDays) && natalRes.nextAvailableDays.length >= 1, 'Deve sugerir próximos dias disponíveis quando fechado');
+
+    // Anti-IDOR em consultar_cobrancas_e_orcamentos
+    const otherRes = await aiToolsService.executeToolCall(
+      'consultar_cobrancas_e_orcamentos',
+      {},
+      { tenant: guri, customerPhone: '5551999000999' }
+    );
+    assert.strictEqual(otherRes.billings.length, 0);
+    assert.strictEqual(otherRes.quotes.length, 0);
   });
 
   // =========================================================================
@@ -275,19 +461,27 @@ async function main() {
       console.log(`     ↳ Resposta IA: "${res.text.replace(/\n/g, ' \\n ')}"`);
     });
 
-    await runTest('Gemini ao vivo: consulta orçamento real do cliente e aciona [SEND_QUOTE_PDF] automaticamente', async () => {
+    await runTest('Gemini ao vivo: consulta orçamento real do cliente e aciona enviar_orcamento_pdf automaticamente', async () => {
       const ownerPhone = '555135452377';
       const quotesCtx = await salesService.buildCustomerQuotesContext(guri, ownerPhone);
       const res = await aiService.generateResponse({
         tenant: guri,
+        customerPhone: ownerPhone,
         customerText: 'pode me mandar o PDF do meu orçamento 39KJ? qual era o valor total mesmo?',
         chatHistory: [],
         stockContext: [],
         customerQuotesContext: quotesCtx
       });
       assert.ok(/1\.?200/.test(res.text), `Deve citar o valor real R$ 1.200,00. Resposta: "${res.text}"`);
-      assert.ok(res.sendQuotePdf && (res.sendQuotePdf.quoteId || res.sendQuotePdf.code), `Deve emitir [SEND_QUOTE_PDF]. Raw: ${res.rawText}`);
-      console.log(`     ↳ Resposta IA: "${res.text.replace(/\n/g, ' \\n ')}" | Tag: ${JSON.stringify(res.sendQuotePdf)}`);
+      const toolPrepared = Boolean(
+        res.toolSideEffects?.quotePdfSent?.prepared || res.toolSideEffects?.quotePdfSent?.sent
+      );
+      const tagEmitted = Boolean(res.sendQuotePdf && (res.sendQuotePdf.quoteId || res.sendQuotePdf.code));
+      assert.ok(
+        toolPrepared || tagEmitted,
+        `Deve acionar ferramenta enviar_orcamento_pdf ou tag [SEND_QUOTE_PDF]. Tools: ${JSON.stringify(res.toolCallsExecuted?.map((t) => t.name))} | Raw: ${res.rawText}`
+      );
+      console.log(`     ↳ Resposta IA: "${res.text.replace(/\n/g, ' \\n ')}" | toolPrepared=${toolPrepared} | tag=${JSON.stringify(res.sendQuotePdf)}`);
     });
 
     await runTest('Gemini ao vivo: zero-invenção -> item inexistente aciona [MISSED_DEMAND] + [HANDOFF]', async () => {
@@ -354,6 +548,34 @@ async function main() {
         stockContext: []
       });
       assert.strictEqual(res.isNoResponse, true, `Deve ativar [NO_RESPONSE] no encerramento. Raw: "${res.rawText}"`);
+    });
+
+    await runTest('Gemini ao vivo: cliente informa CNPJ "09260132000127" após pergunta e IA responde claramente', async () => {
+      const now = new Date();
+      const res = await aiService.generateResponse({
+        tenant: guri,
+        customerPhone: '5551999106294',
+        customerText: '09260132000127',
+        chatHistory: [
+          { role: 'user', content: 'Tem algo no nome da empresa?', createdAt: new Date(now.getTime() - 40000) },
+          {
+            role: 'model',
+            content: 'Para eu consultar se tem algum registro ou pendência no nome da empresa, você consegue me passar o CNPJ?',
+            createdAt: new Date(now.getTime() - 20000)
+          }
+        ],
+        stockContext: []
+      });
+      assert.strictEqual(res.isNoResponse, false, 'Nunca pode ficar em silêncio após cliente enviar CNPJ');
+      assert.ok(
+        res.toolCallsExecuted?.some((t) => t.name === 'consultar_cobrancas_e_orcamentos'),
+        `Deve chamar consultar_cobrancas_e_orcamentos. Tools: ${JSON.stringify(res.toolCallsExecuted?.map((t) => t.name))}`
+      );
+      assert.ok(
+        /39KJ|23TR|1\.?200|546/i.test(res.text),
+        `Deve retornar os orçamentos reais encontrados para o CNPJ 09260132000127 (Ferragens Marlene). Resposta: "${res.text}"`
+      );
+      console.log(`     ↳ Resposta IA: "${res.text.replace(/\n/g, ' \\n ')}" | Tools: ${JSON.stringify(res.toolCallsExecuted?.map((t) => ({ name: t.name, args: t.args })))}`);
     });
   }
 

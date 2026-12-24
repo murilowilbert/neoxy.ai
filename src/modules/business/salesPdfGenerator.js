@@ -1136,6 +1136,7 @@ async function generateSalesSummaryReportPdf({
 module.exports = {
   generateSalesQuotePdf,
   generateSalesSummaryReportPdf,
+  loadTenantLogoBuffer,
   PAYMENT_LABELS,
   REFERRAL_OPTIONS
 };

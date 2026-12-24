@@ -40,6 +40,9 @@ export const NeoBentoGridSection: React.FC = () => {
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--nx-text)] leading-[1.1]">
             Design, automação e IA trabalhando juntos para escalar suas vendas.
           </h2>
+          <p className="text-sm sm:text-base text-[var(--nx-muted)] leading-relaxed max-w-2xl">
+            A NEO reúne atendimento automatizado por IA no WhatsApp, agenda inteligente, vendas com orçamento em PDF e PIX, cobranças e páginas web no mesmo painel.
+          </p>
         </motion.div>
 
         {/* BENTO GRID ASSIMÉTRICO (11 CARDS · 12 COLUNAS DESKTOP · 1 COLUNA MOBILE) */}

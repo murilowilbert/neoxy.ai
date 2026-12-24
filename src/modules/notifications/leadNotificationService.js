@@ -2,6 +2,7 @@ const axios = require('axios');
 const { leadNotifications, logger } = require('../../config');
 const prisma = require('../../database/prisma');
 const evolutionClient = require('../whatsapp/evolutionClient');
+const emailService = require('./emailService');
 const { assertSafePublicUrl } = require('../../middleware/security');
 
 function sleep(ms) {
@@ -235,29 +236,7 @@ async function resolveWhatsAppInstanceName() {
 }
 
 async function sendResendEmail({ to, subject, html, replyTo = null }) {
-  const apiKey = String(process.env.RESEND_API_KEY || leadNotifications.resendApiKey || '').trim();
-  if (!apiKey) {
-    return { status: 'skipped', reason: 'RESEND_API_KEY não configurada' };
-  }
-  const from = String(process.env.NEO_EMAIL_FROM || leadNotifications.emailFrom || 'NEO <contato@useneo.tech>').trim();
-  const payload = {
-    from,
-    to: [to],
-    subject,
-    html
-  };
-  if (replyTo) {
-    payload.reply_to = replyTo;
-  }
-
-  const response = await axios.post('https://api.resend.com/emails', payload, {
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    timeout: 12000
-  });
-  return { status: 'sent', id: response.data?.id || null };
+  return emailService.sendEmail({ to, subject, html, replyTo });
 }
 
 async function sendClientWhatsApp(lead, instanceName, options = {}) {

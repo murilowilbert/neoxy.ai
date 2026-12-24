@@ -142,7 +142,7 @@ const ARROW_IN = 'card-nav__arrow-icon card-nav__arrow-icon--in';
 const DEFAULT_ITEMS: CardNavItem[] = [
   {
     label: 'Plataforma',
-    description: 'WhatsApp com IA, agenda e estoque na mesma bancada.',
+    description: 'WhatsApp com IA, agenda e estoque no mesmo balcão.',
     links: [
       { label: 'Recursos', href: '#recursos' },
       { label: 'Módulos integrados', href: '#recursos' }

@@ -11,6 +11,12 @@ const { humanizeWhatsAppReply } = require('../ai/humanizerFilter');
 const billingService = require('./billingService');
 const { generatePixQrDataUrl } = require('./pixPayload');
 const { generateSalesQuotePdf, generateSalesSummaryReportPdf } = require('./salesPdfGenerator');
+const emailService = require('../notifications/emailService');
+const {
+  resolveTenantContactEmail,
+  resolveTenantPublicLogoUrl,
+  renderTenantEmailTemplate
+} = require('../notifications/emailTemplate');
 
 const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 
@@ -750,7 +756,6 @@ async function sendSalesQuoteViaEmail(tenant, quoteId) {
     throw new Error('Este orçamento não possui um e-mail válido preenchido.');
   }
 
-  const apiKey = String(process.env.RESEND_API_KEY || leadNotifications?.resendApiKey || '').trim();
   const amountStr =
     Number.isFinite(Number(quote.totalAmount)) && Number(quote.totalAmount) > 0
       ? Number(quote.totalAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -758,7 +763,7 @@ async function sendSalesQuoteViaEmail(tenant, quoteId) {
 
   const subject = `Orçamento ${quote.code} — ${tenant.name}`;
 
-  if (!apiKey) {
+  if (!emailService.isEmailConfigured()) {
     return {
       sent: false,
       fallbackMailto: true,
@@ -769,38 +774,70 @@ async function sendSalesQuoteViaEmail(tenant, quoteId) {
     };
   }
 
-  const from = String(process.env.NEO_EMAIL_FROM || leadNotifications?.emailFrom || 'NEO <contato@useneo.tech>').trim();
-  const html = `
-    <div style="font-family: Arial, sans-serif; color: #18181b; max-width: 560px; margin: 0 auto; line-height: 1.5;">
-      <h2 style="margin-bottom: 8px;">${tenant.name}</h2>
-      <p>Olá, <strong>${quote.customerName}</strong>!</p>
-      <p>Segue em anexo o PDF do seu orçamento <strong>${quote.code}</strong>${amountStr ? ` no valor total de <strong>${amountStr}</strong>` : ''}.</p>
-      <p style="color: #52525b; font-size: 13px;">Qualquer dúvida ou ajuste, é só responder por aqui ou falar com nossa equipe.</p>
-    </div>
-  `;
+  const storeInfo = tenant?.parsedSettings?.storeInfo || {};
+  const companyEmail = await resolveTenantContactEmail(tenant);
+  const publicLogoUrl = resolveTenantPublicLogoUrl(tenant);
 
-  await axios.post(
-    'https://api.resend.com/emails',
+  const servicesList = Array.isArray(quote.selectedServices)
+    ? quote.selectedServices.map((s) => s?.name).filter(Boolean)
+    : [];
+  const servicesSummary =
+    servicesList.length > 0
+      ? servicesList.length > 2
+        ? `${servicesList.slice(0, 2).join(', ')} +${servicesList.length - 2}`
+        : servicesList.join(', ')
+      : '';
+
+  const quoteDateBr = String(quote.quoteDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+    ? String(quote.quoteDate).replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1')
+    : '';
+
+  const companyPhones = Array.isArray(storeInfo.contactPhones) && storeInfo.contactPhones.length > 0
+    ? storeInfo.contactPhones
+    : storeInfo.phone
+    ? [storeInfo.phone]
+    : [];
+
+  const runtimeEmailCfg = emailService.getRuntimeConfig();
+
+  const { html, text } = renderTenantEmailTemplate({
+    tenant,
+    customerName: quote.customerName,
+    badgeText: `ORÇAMENTO ${quote.code}`,
+    title: 'Seu orçamento está pronto',
+    introText: `Segue em anexo o PDF completo do seu orçamento ${quote.code}, preparado pela equipe da ${tenant.name}.`,
+    summaryRows: [
+      { label: 'Código', value: quote.code },
+      { label: 'Data', value: quoteDateBr },
+      { label: 'Serviços', value: servicesSummary },
+      { label: 'Valor total', value: amountStr || 'Sob consulta', highlight: true }
+    ],
+    attachmentLabel: fileName,
+    companyEmail,
+    companyPhones,
+    companyAddress: storeInfo.address || '',
+    logoUrl: publicLogoUrl,
+    senderEmail: runtimeEmailCfg.senderAddress
+  });
+
+  // Envia somente o PDF real como anexo (logo carregada por URL HTTPS sem virar chip de anexo no Gmail)
+  const attachments = [
     {
-      from,
-      to: [email],
-      subject,
-      html,
-      attachments: [
-        {
-          filename: fileName,
-          content: buffer.toString('base64')
-        }
-      ]
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      timeout: 15000
+      filename: fileName,
+      content: buffer,
+      contentType: 'application/pdf'
     }
-  );
+  ];
+
+  await emailService.sendEmail({
+    to: email,
+    fromName: tenant.name,
+    replyTo: companyEmail,
+    subject,
+    html,
+    text,
+    attachments
+  });
 
   await prisma.salesQuote.update({
     where: { id: quote.id },
@@ -894,82 +931,253 @@ const PAYMENT_METHOD_LABELS = {
   BOLETO: 'Boleto'
 };
 
-async function findCustomerOwnedQuotes(tenantId, customerPhone, { limit = 5 } = {}) {
+function formatQuoteAddress(q) {
+  if (!q) return '';
+  const streetPart = [q.addressStreet, q.addressNumber].filter(Boolean).join(', ');
+  const cityState = [q.addressCity, q.addressState].filter(Boolean).join(' - ');
+  const parts = [
+    streetPart,
+    q.addressDistrict,
+    cityState,
+    q.addressCep ? `CEP ${q.addressCep}` : ''
+  ].filter((p) => String(p || '').trim() !== '');
+  return parts.join(', ');
+}
+
+function phonesMatchLastDigits(a, b) {
+  const da = normalizePhoneDigits(a);
+  const db = normalizePhoneDigits(b);
+  if (!da || !db || da.length < 8 || db.length < 8) return false;
+  return da === db || da.slice(-9) === db.slice(-9) || da.slice(-8) === db.slice(-8);
+}
+
+function serializeQuoteForAi(quote, { linkedBilling = null, professionalMap = new Map(), salesConfig = null } = {}) {
+  if (!quote) return null;
+  const q = typeof quote.selectedServices === 'string' ? formatQuoteRecord(quote) : quote;
+  const services = (Array.isArray(q.selectedServices) ? q.selectedServices : [])
+    .map((s) => {
+      if (!s) return null;
+      if (typeof s === 'string') return { name: s, price: null };
+      const name = String(s.name || '').trim();
+      if (!name) return null;
+      const p = Number(s.price);
+      return { name, price: Number.isFinite(p) && p > 0 ? p : null };
+    })
+    .filter(Boolean);
+
+  const equipment = (Array.isArray(q.selectedEquipment) ? q.selectedEquipment : [])
+    .map((e) => (typeof e === 'string' ? e : String(e?.name || '').trim()))
+    .filter(Boolean);
+
+  const profName =
+    String(q.professionalName || '').trim() ||
+    (q.professionalId && professionalMap.get(q.professionalId)) ||
+    null;
+
+  const customFieldDefs = Array.isArray(salesConfig?.customFields) ? salesConfig.customFields : [];
+  const customData = q.customFieldsData && typeof q.customFieldsData === 'object' ? q.customFieldsData : {};
+  const customFields = Object.entries(customData)
+    .map(([key, val]) => {
+      const valueStr = Array.isArray(val) ? val.filter(Boolean).join(', ') : String(val ?? '').trim();
+      if (!valueStr) return null;
+      const def = customFieldDefs.find((f) => f && f.id === key);
+      return { label: def?.label || key, value: valueStr };
+    })
+    .filter(Boolean);
+
+  const attachments = Array.isArray(q.attachments) ? q.attachments : [];
+  const attachmentNames = attachments.map((a) => String(a?.fileName || a?.name || '').trim()).filter(Boolean);
+
+  const [y, m, d] = String(q.quoteDate || '').split('-');
+  const quoteDateBr = d && m && y ? `${d}/${m}/${y}` : q.quoteDate || null;
+  const amountNum = Number(q.totalAmount);
+  const hasAmount = Number.isFinite(amountNum) && amountNum > 0;
+  const totalAmountFormatted = hasAmount
+    ? amountNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    : 'Sob consulta';
+  const emailClean = String(q.customerEmail || '').trim();
+  const hasEmail = Boolean(emailClean && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean));
+
+  return {
+    id: q.id,
+    code: String(q.code || '').replace(/^#/, ''),
+    status: q.status,
+    statusLabel: QUOTE_STATUS_LABELS[q.status] || q.status,
+    quoteDate: q.quoteDate || null,
+    quoteDateBr,
+    totalAmount: hasAmount ? amountNum : null,
+    totalAmountFormatted,
+    paymentMethod: q.paymentMethod || 'TO_DEFINE',
+    paymentMethodLabel: PAYMENT_METHOD_LABELS[q.paymentMethod] || q.paymentMethod || 'A definir',
+    services,
+    servicesSummary: services.map((s) => s.name).join(', ') || 'Serviços',
+    professionalName: profName,
+    equipment,
+    linearMeters: Number(q.linearMeters) > 0 ? Number(q.linearMeters) : null,
+    cubicMeters: Number(q.cubicMeters) > 0 ? Number(q.cubicMeters) : null,
+    address: formatQuoteAddress(q) || null,
+    notes: q.notes ? String(q.notes).trim() : null,
+    customFields,
+    attachmentsCount: attachments.length,
+    attachmentNames,
+    hasEmail,
+    billingDocumentId: q.billingDocumentId || linkedBilling?.id || null,
+    linkedBilling: linkedBilling
+      ? {
+          id: linkedBilling.id,
+          title: linkedBilling.title,
+          status: linkedBilling.effectiveStatus || linkedBilling.status,
+          dueDate: linkedBilling.dueDate || null,
+          amount: linkedBilling.amount ?? null
+        }
+      : null
+  };
+}
+
+async function findCustomerOwnedQuotes(tenantId, customerPhone, { documentDigits = null, limit = 15 } = {}) {
+  const cleanDocDigits = normalizePhoneDigits(documentDigits);
+  const hasDocFilter = cleanDocDigits.length === 11 || cleanDocDigits.length === 14;
+  const digits = normalizePhoneDigits(customerPhone);
+  if (!tenantId || (!hasDocFilter && digits.length < 8)) return [];
   const variants = phoneVariantsBr(customerPhone);
-  if (!tenantId || variants.length === 0) return [];
+  const variantSet = new Set(variants);
 
-  const matchedClients = await prisma.client.findMany({
-    where: {
-      tenantId,
-      OR: [{ linkedContactPhone: { in: variants } }, { phone: { in: variants } }]
-    },
-    select: { id: true }
+  const [allClients, allQuotes] = await Promise.all([
+    prisma.client.findMany({
+      where: { tenantId },
+      select: { id: true, phone: true, linkedContactPhone: true, document: true }
+    }),
+    prisma.salesQuote.findMany({
+      where: {
+        tenantId,
+        status: { not: 'DRAFT' }
+      },
+      orderBy: [{ quoteDate: 'desc' }, { createdAt: 'desc' }],
+      take: 100
+    })
+  ]);
+
+  if (hasDocFilter) {
+    const docClientIds = new Set(
+      allClients
+        .filter((c) => normalizePhoneDigits(c.document) === cleanDocDigits)
+        .map((c) => c.id)
+    );
+    const matchedByDoc = allQuotes.filter((q) => {
+      if (q.clientId && docClientIds.has(q.clientId)) return true;
+      return normalizePhoneDigits(q.customerDocument) === cleanDocDigits;
+    });
+    return matchedByDoc.slice(0, limit).map(formatQuoteRecord);
+  }
+
+  const clientIds = new Set(
+    allClients
+      .filter((c) => {
+        const p1 = normalizePhoneDigits(c.linkedContactPhone);
+        const p2 = normalizePhoneDigits(c.phone);
+        return (
+          (p1 && (variantSet.has(p1) || phonesMatchLastDigits(p1, digits))) ||
+          (p2 && (variantSet.has(p2) || phonesMatchLastDigits(p2, digits)))
+        );
+      })
+      .map((c) => c.id)
+  );
+
+  const matchedQuotes = allQuotes.filter((q) => {
+    if (q.clientId && clientIds.has(q.clientId)) return true;
+    const qp = normalizePhoneDigits(q.customerPhone);
+    return Boolean(qp && (variantSet.has(qp) || phonesMatchLastDigits(qp, digits)));
   });
-  const clientIds = matchedClients.map((c) => c.id);
 
-  const rawQuotes = await prisma.salesQuote.findMany({
-    where: {
-      tenantId,
-      status: { not: 'DRAFT' },
-      OR: [
-        { customerPhone: { in: variants } },
-        ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : [])
-      ]
-    },
-    orderBy: [{ quoteDate: 'desc' }, { createdAt: 'desc' }],
-    take: limit
-  });
-
-  return rawQuotes.map(formatQuoteRecord);
+  return matchedQuotes.slice(0, limit).map(formatQuoteRecord);
 }
 
 /**
- * Monta resumo enxuto dos orçamentos/vendas reais deste cliente para o contexto da IA.
+ * Monta resumo detalhado dos orçamentos/vendas reais deste cliente para o contexto da IA.
  */
 async function buildCustomerQuotesContext(tenant, customerPhone) {
   const mods = Array.isArray(tenant?.parsedModules) ? tenant.parsedModules : [];
   if (!mods.includes('sales')) return '';
 
-  const quotes = await findCustomerOwnedQuotes(tenant.id, customerPhone, { limit: 4 });
+  const quotes = await findCustomerOwnedQuotes(tenant.id, customerPhone, { limit: 6 });
   if (quotes.length === 0) return '';
 
-  const lines = quotes.map((q) => {
-    const services = Array.isArray(q.selectedServices) && q.selectedServices.length > 0
-      ? q.selectedServices.map((s) => s.name || s).filter(Boolean).join(', ')
-      : 'Serviços';
-    const amountStr =
-      Number.isFinite(Number(q.totalAmount)) && Number(q.totalAmount) > 0
-        ? Number(q.totalAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-        : 'valor a confirmar';
-    const statusLabel = QUOTE_STATUS_LABELS[q.status] || q.status;
-    const payLabel = PAYMENT_METHOD_LABELS[q.paymentMethod] || q.paymentMethod || 'A definir';
-    const [y, m, d] = String(q.quoteDate || '').split('-');
-    const brDate = d && m && y ? `${d}/${m}/${y}` : q.quoteDate;
-    return `- [ID: ${q.id}] Orçamento #${q.code} | Data: ${brDate} | Status: ${statusLabel} | Valor: ${amountStr} | Pagamento: ${payLabel} | Itens: ${services}`;
+  const salesConfig = getSalesQuoteConfig(tenant);
+  const profIds = Array.from(new Set(quotes.map((q) => q.professionalId).filter(Boolean)));
+  const billingIds = Array.from(new Set(quotes.map((q) => q.billingDocumentId).filter(Boolean)));
+
+  const [profs, billings] = await Promise.all([
+    profIds.length > 0
+      ? prisma.professional.findMany({
+          where: { tenantId: tenant.id, id: { in: profIds } },
+          select: { id: true, name: true }
+        })
+      : Promise.resolve([]),
+    billingIds.length > 0
+      ? prisma.documentSubmission.findMany({
+          where: { tenantId: tenant.id, id: { in: billingIds } },
+          select: { id: true, title: true, status: true, dueDate: true, amount: true }
+        })
+      : Promise.resolve([])
+  ]);
+
+  const profMap = new Map(profs.map((p) => [p.id, p.name]));
+  const billingMap = new Map(billings.map((b) => [b.id, b]));
+
+  const lines = quotes.map((raw) => {
+    const q = serializeQuoteForAi(raw, {
+      linkedBilling: raw.billingDocumentId ? billingMap.get(raw.billingDocumentId) || null : null,
+      professionalMap: profMap,
+      salesConfig
+    });
+    const extras = [];
+    if (q.professionalName) extras.push(`Equipe/Resp.: ${q.professionalName}`);
+    if (q.equipment.length > 0) extras.push(`Equip.: ${q.equipment.join(', ')}`);
+    if (q.linearMeters) extras.push(`${q.linearMeters}m lineares`);
+    if (q.cubicMeters) extras.push(`${q.cubicMeters}m³`);
+    if (q.address) extras.push(`End.: ${q.address}`);
+    if (q.notes) extras.push(`Obs.: ${q.notes.replace(/\s+/g, ' ')}`);
+    if (q.customFields.length > 0) {
+      extras.push(q.customFields.map((cf) => `${cf.label}: ${cf.value}`).join(' | '));
+    }
+    if (q.linkedBilling) {
+      const bDue = q.linkedBilling.dueDate ? ` venc. ${q.linkedBilling.dueDate.replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1')}` : '';
+      extras.push(`Cobrança vinculada: ${q.linkedBilling.title}${bDue} (${q.linkedBilling.status})`);
+    }
+    return `- [ID: ${q.id}] Orçamento #${q.code} | Data: ${q.quoteDateBr || '-'} | Status: ${q.statusLabel} | Valor: ${q.totalAmountFormatted} | Pagamento: ${q.paymentMethodLabel} | Serviços: ${q.servicesSummary}${extras.length ? ` | ${extras.join(' | ')}` : ''}`;
   });
 
   return [
     '=== ORÇAMENTOS / VENDAS REAIS DESTE CLIENTE ===',
     ...lines,
-    'Se o cliente perguntar sobre status, valor ou itens de um orçamento acima, responda diretamente com os dados exatos.',
-    'Se o cliente pedir para receber ou reenviar o PDF de um orçamento acima, confirme o envio com simpatia e adicione no final a tag oculta: [SEND_QUOTE_PDF:{"quoteId":"ID_EXATO"}]'
+    'Se o cliente perguntar sobre status, valor, serviço, equipe, equipamentos, endereço ou observações de um orçamento, responda diretamente com os dados exatos (ou chame `consultar_cobrancas_e_orcamentos`).',
+    'Se o cliente pedir para receber ou reenviar o PDF de um orçamento, chame a ferramenta `enviar_orcamento_pdf` (com `code`, `quoteId` ou `amount`). Caso a ferramenta não esteja disponível nesta chamada, emita obrigatoriamente no final a tag oculta `[SEND_QUOTE_PDF:{"quoteId":"ID_EXATO","code":"CODIGO"}]`.'
   ].join('\n');
 }
 
 /**
  * Envia o PDF de um orçamento pertencente EXCLUSIVAMENTE a este cliente e tenant (Multi-Tenant + Anti-IDOR).
+ * Suporta envio via WhatsApp (padrão) ou E-mail e desambiguação por quoteId, code ou amount.
  */
 async function sendOwnedSalesQuotePdfForCustomer(
   tenant,
   customerPhone,
-  { quoteId = '', code = '', instanceName = null, overrideCfg = null } = {}
+  { quoteId = '', code = '', amount = null, cpfCnpj = '', channel = 'whatsapp', instanceName = null, overrideCfg = null } = {}
 ) {
-  const owned = await findCustomerOwnedQuotes(tenant.id, customerPhone, { limit: 10 });
+  const rawDocDigits = normalizePhoneDigits(cpfCnpj);
+  const documentDigits = rawDocDigits.length === 11 || rawDocDigits.length === 14 ? rawDocDigits : null;
+  const owned = await findCustomerOwnedQuotes(tenant.id, customerPhone, { documentDigits, limit: 15 });
   if (owned.length === 0) {
     return { sent: false, reason: 'not_found' };
   }
 
   const cleanCode = String(code || '').replace(/^#/, '').trim().toUpperCase();
+  const parsedAmount =
+    amount !== null && amount !== undefined && amount !== ''
+      ? Number(String(amount).replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3})/g, '').replace(',', '.'))
+      : null;
+  const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+
   let target = null;
   if (quoteId) {
     target = owned.find((q) => q.id === String(quoteId).trim()) || null;
@@ -977,11 +1185,73 @@ async function sendOwnedSalesQuotePdfForCustomer(
   if (!target && cleanCode) {
     target = owned.find((q) => String(q.code || '').replace(/^#/, '').toUpperCase() === cleanCode) || null;
   }
-  if (!target && owned.length === 1) {
+  if (!target && hasAmount) {
+    const amountMatches = owned.filter((q) => {
+      const qa = Number(q.totalAmount);
+      return Number.isFinite(qa) && Math.abs(qa - parsedAmount) <= 0.05;
+    });
+    if (amountMatches.length === 1) {
+      target = amountMatches[0];
+    } else if (amountMatches.length > 1) {
+      // Prefere orçamento em andamento quando há duplicidade de valor (ex: um já finalizado/pago e outro em andamento)
+      const openOnes = amountMatches.filter((q) => q.status === 'IN_PROGRESS');
+      if (openOnes.length === 1) {
+        target = openOnes[0];
+      } else {
+        return {
+          sent: false,
+          reason: 'ambiguous',
+          candidates: amountMatches.map((q) => ({
+            id: q.id,
+            code: q.code,
+            status: QUOTE_STATUS_LABELS[q.status] || q.status,
+            quoteDate: q.quoteDate,
+            totalAmount: q.totalAmount
+          }))
+        };
+      }
+    }
+  }
+  if (!target && !quoteId && !cleanCode && !hasAmount && owned.length === 1) {
     target = owned[0];
+  }
+  if (!target && owned.length > 1 && !quoteId && !cleanCode) {
+    return {
+      sent: false,
+      reason: 'ambiguous',
+      candidates: owned.slice(0, 5).map((q) => ({
+        id: q.id,
+        code: q.code,
+        status: QUOTE_STATUS_LABELS[q.status] || q.status,
+        quoteDate: q.quoteDate,
+        totalAmount: q.totalAmount
+      }))
+    };
   }
   if (!target) {
     return { sent: false, reason: 'ambiguous_or_unauthorized' };
+  }
+
+  const normalizedChannel = String(channel || 'whatsapp').trim().toLowerCase();
+  if (normalizedChannel === 'email') {
+    const emailRes = await sendSalesQuoteViaEmail(tenant, target.id);
+    if (emailRes?.fallbackMailto) {
+      return {
+        sent: false,
+        reason: 'smtp_not_configured',
+        quoteId: target.id,
+        quoteCode: target.code,
+        channel: 'email'
+      };
+    }
+    return {
+      sent: Boolean(emailRes?.sent),
+      channel: 'email',
+      email: emailRes?.email || '',
+      quoteId: target.id,
+      quoteCode: target.code,
+      fileName: emailRes?.fileName || ''
+    };
   }
 
   const { quote, buffer, fileName } = await buildQuotePdfBuffer(tenant, target.id);
@@ -1025,6 +1295,7 @@ async function sendOwnedSalesQuotePdfForCustomer(
   return {
     sent: Boolean(instanceName),
     prepared: true,
+    channel: 'whatsapp',
     quoteId: quote.id,
     quoteCode: quote.code,
     fileName,
@@ -1048,6 +1319,8 @@ module.exports = {
   sendSalesQuoteViaWhatsApp,
   sendSalesQuoteViaEmail,
   generateTenantPixQr,
+  findCustomerOwnedQuotes,
+  serializeQuoteForAi,
   buildCustomerQuotesContext,
   sendOwnedSalesQuotePdfForCustomer
 };

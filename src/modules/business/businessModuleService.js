@@ -3,6 +3,8 @@ const XLSX = require('xlsx');
 const axios = require('axios');
 const crmExtensions = require('./crmExtensionsService');
 const billingService = require('./billingService');
+const agendaService = require('./agendaService');
+const tenantService = require('../tenants/tenantService');
 const realtimeBus = require('../realtime/realtimeBus');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const whatsappSyncService = require('../whatsapp/whatsappSyncService');
@@ -1007,15 +1009,70 @@ async function deleteService(tenantId, serviceId) {
  * Appointments / Service Orders CRUD (with Check-in Checklist, Variants, Professional & Real-time Tracking)
  */
 async function listAppointments(tenantId) {
-  const list = await prisma.appointment.findMany({
-    where: { tenantId },
-    include: { service: true, professional: true },
-    orderBy: { scheduledAt: 'asc' }
+  const [list, clients] = await Promise.all([
+    prisma.appointment.findMany({
+      where: { tenantId },
+      include: { service: true, professional: true },
+      orderBy: { scheduledAt: 'asc' }
+    }),
+    prisma.client.findMany({
+      where: { tenantId, email: { not: null } },
+      select: {
+        phone: true,
+        linkedContactPhone: true,
+        document: true,
+        legalName: true,
+        tradeName: true,
+        representativeName: true,
+        email: true
+      }
+    })
+  ]);
+
+  const cleanDigits = (v) => String(v || '').replace(/\D/g, '');
+  const cleanName = (v) =>
+    String(v || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const phonesMatch = (a, b) => {
+    const da = cleanDigits(a);
+    const db = cleanDigits(b);
+    if (!da || !db || da.length < 8 || db.length < 8) return false;
+    return da === db || da.slice(-9) === db.slice(-9) || da.slice(-8) === db.slice(-8);
+  };
+
+  return list.map((item) => {
+    const formatted = formatAppointment(item);
+    const apptDoc = cleanDigits(item.customerDocument);
+    const apptName = cleanName(item.customerName);
+    let matchedEmail = '';
+    for (const c of clients) {
+      const em = String(c.email || '').trim();
+      if (!em) continue;
+      if (
+        (apptDoc && apptDoc.length >= 11 && cleanDigits(c.document) === apptDoc) ||
+        phonesMatch(item.customerPhone, c.linkedContactPhone) ||
+        phonesMatch(item.customerPhone, c.phone) ||
+        (apptName &&
+          (cleanName(c.tradeName) === apptName ||
+            cleanName(c.legalName) === apptName ||
+            cleanName(c.representativeName) === apptName))
+      ) {
+        matchedEmail = em;
+        break;
+      }
+    }
+    return {
+      ...formatted,
+      customerEmail: matchedEmail
+    };
   });
-  return list.map(formatAppointment);
 }
 
-async function createOrUpdateAppointment(tenantId, data) {
+async function createOrUpdateAppointment(tenantId, data, tenantObj = null) {
   let serviceObj = null;
   if (data.serviceId) {
     serviceObj = await prisma.serviceItem.findFirst({
@@ -1036,6 +1093,9 @@ async function createOrUpdateAppointment(tenantId, data) {
   }
 
   const scheduledDate = data.scheduledAt ? new Date(data.scheduledAt) : new Date();
+  if (Number.isNaN(scheduledDate.getTime())) {
+    throw new Error('Data ou horário do compromisso inválido.');
+  }
 
   // Calcula data de retorno automaticamente caso o serviço tenha ciclo de retorno
   let returnDueAt = data.returnDueAt ? new Date(data.returnDueAt) : null;
@@ -1060,7 +1120,7 @@ async function createOrUpdateAppointment(tenantId, data) {
 
   const agreedDuration =
     data.agreedDuration !== undefined && data.agreedDuration !== '' && data.agreedDuration !== null
-      ? Number(data.agreedDuration)
+      ? Math.max(15, Math.min(480, Math.round(Number(data.agreedDuration))))
       : serviceObj
       ? Number(serviceObj.durationMinutes)
       : null;
@@ -1077,16 +1137,25 @@ async function createOrUpdateAppointment(tenantId, data) {
       ? String(data.source).toUpperCase()
       : undefined;
 
+  const nextStatus = data.status || 'CONFIRMED';
+  const isCancelling =
+    String(nextStatus).toUpperCase() === 'CANCELLED' || confirmationStatus === 'DECLINED';
+
+  let normalizedCustomerPhone = String(data.customerPhone || '').replace(/\D/g, '');
+  if (normalizedCustomerPhone.length === 10 || normalizedCustomerPhone.length === 11) {
+    normalizedCustomerPhone = `55${normalizedCustomerPhone}`;
+  }
+
   const payload = {
     customerName: String(data.customerName || '').trim() || 'Cliente',
-    customerPhone: String(data.customerPhone || '').trim(),
+    customerPhone: normalizedCustomerPhone,
     customerDocument: data.customerDocument !== undefined ? (String(data.customerDocument || '').trim() || null) : undefined,
     title: data.title !== undefined ? (String(data.title || '').trim() || null) : undefined,
     address: data.address !== undefined ? (String(data.address || '').trim() || null) : undefined,
     serviceId: data.serviceId || null,
     professionalId: data.professionalId || null,
     scheduledAt: scheduledDate,
-    status: data.status || 'CONFIRMED',
+    status: nextStatus,
     ...(confirmationStatus ? { confirmationStatus } : {}),
     ...(source ? { source } : {}),
     variantLabel: data.variantLabel || null,
@@ -1100,22 +1169,51 @@ async function createOrUpdateAppointment(tenantId, data) {
 
   Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k]);
 
-  let saved;
-  if (data.id) {
-    const owned = await prisma.appointment.findFirst({
-      where: { id: String(data.id), tenantId },
-      select: { id: true }
-    });
-    if (!owned) {
-      throw new Error('Agendamento não encontrado ou sem permissão para este estabelecimento.');
+  const saved = await agendaService.withTenantAgendaLock(tenantId, async () => {
+    if (data.id) {
+      const owned = await prisma.appointment.findFirst({
+        where: { id: String(data.id), tenantId },
+        select: { id: true }
+      });
+      if (!owned) {
+        throw new Error('Agendamento não encontrado ou sem permissão para este estabelecimento.');
+      }
     }
-    saved = await prisma.appointment.update({
-      where: { id: owned.id },
-      data: payload,
-      include: { service: true, professional: true }
-    });
-  } else {
-    saved = await prisma.appointment.create({
+
+    if (!isCancelling) {
+      const tenant = tenantObj || (await tenantService.getTenantById(tenantId));
+      const effectiveDuration = Math.max(
+        15,
+        Number(agreedDuration || serviceObj?.durationMinutes || 60)
+      );
+      const validation = await agendaService.validateAppointmentSlot(tenant, {
+        scheduledAt: scheduledDate,
+        durationMinutes: effectiveDuration,
+        professionalId: data.professionalId || null,
+        excludeAppointmentId: data.id ? String(data.id) : null
+      });
+      if (!validation.ok) {
+        const conflictErr = new Error(validation.message);
+        conflictErr.statusCode = 409;
+        conflictErr.code = validation.code;
+        conflictErr.details = {
+          conflicts: validation.conflicts || [],
+          availableTimes: validation.dayAvailability?.availableTimes || [],
+          nextAvailableDays: validation.nextAvailableDays || [],
+          dayAvailability: validation.dayAvailability || null
+        };
+        throw conflictErr;
+      }
+    }
+
+    if (data.id) {
+      return prisma.appointment.update({
+        where: { id: String(data.id) },
+        data: payload,
+        include: { service: true, professional: true }
+      });
+    }
+    return prisma.appointment.create({
       data: {
         tenantId,
         confirmationStatus: confirmationStatus || 'PENDING',
@@ -1124,7 +1222,7 @@ async function createOrUpdateAppointment(tenantId, data) {
       },
       include: { service: true, professional: true }
     });
-  }
+  });
 
   // Se mudou para READY_FOR_PICKUP ou se foi solicitado disparo de notificação no WhatsApp, registra na conversa do cliente
   if (data.notifyWhatsAppMessage && saved.customerPhone) {
@@ -1305,7 +1403,7 @@ async function syncMissingEvolutionMessages({
 async function listChatSessionsWithLastMessage(tenantId, options = {}) {
   const [rawSessions, contacts, clients, tenant, waSessions] = await Promise.all([
     prisma.chatSession.findMany({
-      where: { tenantId },
+      where: { tenantId, hideFromInbox: false },
       orderBy: { lastInteraction: 'desc' }
     }),
     prisma.whatsAppContact.findMany({
@@ -1372,6 +1470,29 @@ async function listChatSessionsWithLastMessage(tenantId, options = {}) {
           clientByKey.set(k, cl);
         }
       }
+    }
+  }
+
+  // Enriquecimento opcional de leads de prospecção promovidos para a aba Conversas
+  const prospectLeadIds = Array.from(
+    new Set(rawSessions.map((s) => s.prospectLeadId).filter(Boolean))
+  );
+  const prospectLeadMap = new Map();
+  if (prospectLeadIds.length > 0) {
+    const pLeads = await prisma.prospectLead.findMany({
+      where: { tenantId, id: { in: prospectLeadIds } },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        aiSummary: true,
+        category: true,
+        city: true,
+        convertedClientId: true
+      }
+    });
+    for (const pl of pLeads) {
+      prospectLeadMap.set(pl.id, pl);
     }
   }
 
@@ -1528,6 +1649,7 @@ async function listChatSessionsWithLastMessage(tenantId, options = {}) {
         sentiment: parsedState?.sentiment || 'NEUTRAL',
         sentimentReason: parsedState?.sentimentReason || null,
         flaggedAt: parsedState?.flaggedAt || null,
+        prospectLead: s.prospectLeadId ? prospectLeadMap.get(s.prospectLeadId) || null : null,
         messages
       };
     })

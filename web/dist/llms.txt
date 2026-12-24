@@ -1,0 +1,44 @@
+# NEO (Neoxy.ai)
+
+> A NEO (Neoxy.ai) é uma empresa brasileira de tecnologia, software e inteligência artificial que ajuda negócios locais e digitais a vender mais e atender melhor com sistemas rápidos, seguros e sem cara de robô.
+
+## Páginas principais
+- [Início](https://useneo.tech/): Visão geral, planos de IA para WhatsApp e links para todas as soluções.
+- [Sobre a NEO](https://useneo.tech/sobre): Missão, pilares técnicos (Zero-Robô, Zero Invenção de Dados, OWASP e LGPD) e canais oficiais.
+- [Todos os serviços](https://useneo.tech/servicos): Catálogo completo com detalhes, prazos e contratação.
+
+## Serviços
+- [IA para WhatsApp Humanizada](https://useneo.tech/servicos/ia-whatsapp): A IA para WhatsApp da NEO atende clientes 24 horas por dia em linguagem natural brasileira, lê fotos, áudios e PDFs, consulta seu estoque e agenda reais e permite pausa para atendimento humano em 1 clique. Prazo: Implantação de 2 a 5 dias úteis.
+- [IA para Instagram Direct e Comentários](https://useneo.tech/servicos/ia-instagram): A IA para Instagram da NEO responde Directs e comentários automaticamente em segundos, tira dúvidas de preço e disponibilidade, qualifica o interesse do lead e conduz o contato direto para o WhatsApp ou página de vendas. Prazo: Implantação de 3 a 7 dias úteis.
+- [IA para E-mail Corporativo e Triagem](https://useneo.tech/servicos/ia-email): A IA para E-mail da NEO lê mensagens recebidas, classifica prioridade e assunto, interpreta anexos e prepara ou envia respostas contextualizadas automaticamente, reduzindo o tempo de retorno da sua caixa de entrada. Prazo: Implantação de 3 a 7 dias úteis.
+- [Landing Pages de Alta Conversão](https://useneo.tech/servicos/landing-pages): A NEO cria landing pages sob medida com carregamento rápido no celular, design focado em conversão, SEO técnico completo e integração direta com WhatsApp, formulários e campanhas de tráfego pago. Prazo: Entrega de 7 a 14 dias úteis.
+- [Agregador de Links Personalizado](https://useneo.tech/servicos/agregador-de-links): O agregador de links da NEO substitui ferramentas genéricas por uma página própria com a cara da sua marca, domínio personalizado, vitrine de produtos, cupons copiáveis, métricas de cliques e conexão direta com o WhatsApp. Prazo: Entrega de 3 a 5 dias úteis.
+- [Software Sob Medida e Automações](https://useneo.tech/servicos/software-sob-medida): A NEO desenvolve softwares web sob medida, painéis operacionais, integrações com ERPs e APIs e automações internas para substituir planilhas espalhadas e processos manuais por um sistema único, seguro e escalável. Prazo: Cronograma definido por etapas após briefing.
+
+## Planos de IA para WhatsApp
+- **Mensal**: R$ 297/mês — Para testar a IA de WhatsApp no dia a dia da operação sem compromisso de longo prazo.
+- **Semestral**: R$ 247/mês — Equilíbrio entre economia e previsibilidade para empresas em crescimento.
+- **Anual**: R$ 197/mês — Melhor custo-benefício para operar o WhatsApp e o balcão o ano todo.
+
+- **Pagamento e cancelamento:** Aceitamos pagamento via PIX, cartão de crédito e boleto bancário, conforme o ciclo escolhido, sem taxas ocultas. No plano Mensal você pode cancelar a qualquer momento, sem multa, mantendo acesso até o fim do período já pago. Nos planos Semestral e Anual a contratação é por ciclo fechado com economia garantida e opção de cancelar a renovação antes do próximo vencimento.
+
+## Segurança e LGPD
+- Isolamento estrito por empresa (multi-tenant), criptografia em trânsito (HTTPS/TLS) e controles OWASP (anti-IDOR, anti-XSS, anti-SSRF).
+- Conformidade com a LGPD. Solicitações de dados podem ser feitas via contato@useneo.tech.
+
+## Perguntas frequentes
+- **Quanto custa a NEO? Qual é o preço dos planos e projetos?** Os planos da plataforma NEO para WhatsApp com IA custam R$ 297/mês no Mensal, R$ 247/mês no Semestral (economia de R$ 300) e R$ 197/mês no Anual (economia de R$ 1.200). Landing pages, agregadores de links, IA para Instagram/e-mail e softwares sob medida têm orçamento fechado após o briefing conforme escopo.
+- **Qual é o prazo de implantação da IA e de entrega dos projetos?** A implantação da IA para WhatsApp leva em média de 2 a 5 dias úteis após o envio das informações de produtos, serviços e horários. Agregadores de links ficam prontos em 3 a 5 dias úteis, landing pages em 7 a 14 dias úteis e softwares sob medida têm cronograma definido por etapas após o briefing.
+- **Posso trocar o número de WhatsApp depois sem perder meus dados?** Sim. Se você precisar trocar o chip ou conectar outro número de WhatsApp, basta desconectar o número anterior e escanear o novo QR Code no painel. Seu histórico de clientes, catálogo, serviços, agendamentos, orçamentos e cobranças permanece 100% preservado.
+- **A NEO segue a LGPD? Como ficam a segurança e a privacidade dos dados?** Sim. A NEO opera em conformidade com a LGPD, com isolamento estrito por empresa (multi-tenant), criptografia em trânsito (HTTPS/TLS), controle de acesso por permissões e proteções contra ataques web (OWASP). Os dados são usados exclusivamente para operar o seu atendimento e podem ser atualizados ou excluídos via contato@useneo.tech.
+- **Posso contratar apenas uma landing page, agregador de links ou IA separadamente?** Sim. Todas as frentes da NEO funcionam de forma independente ou integradas. Você pode começar com uma landing page ou agregador de links personalizado e depois ativar a IA no WhatsApp, Instagram ou e-mail no mesmo ecossistema.
+- **Como funciona a IA no WhatsApp, Instagram e E-mail e há risco de bloqueio?** Treinamos a IA apenas com os dados reais da sua empresa (estoque, preços, serviços, horários e regras). Ela entende texto, fotos, áudios e PDFs, responde em linguagem natural brasileira e permite pausa humana em 1 clique. Os envios seguem fila cadenciada e ritmo humanizado, sem spam não solicitado.
+- **Como funcionam o pagamento e o cancelamento dos planos?** Você pode pagar via PIX, cartão de crédito ou boleto bancário. No plano Mensal não há fidelidade nem multa de cancelamento: o acesso segue ativo até o fim do período pago. Nos planos Semestral e Anual o desconto vale pelo ciclo fechado, com liberdade para cancelar a renovação antes do próximo vencimento.
+
+## Contatos oficiais
+- Site: https://useneo.tech
+- E-mail: contato@useneo.tech
+- WhatsApp: (51) 99758-2102 (https://wa.me/5551997582102?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.)
+- Instagram: https://instagram.com/useneo.tech
+- Facebook: https://facebook.com/useneo.tech
+- Horário: Segunda a sexta, das 08h às 18h (horário de Brasília)

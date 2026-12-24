@@ -19,6 +19,7 @@ services:
       - EVOLUTION_API_URL=http://evolution-api:8080
       - EVOLUTION_API_KEY=${EVOLUTION_API_KEY:-neoxy-secret-token}
       - NEOXY_WEBHOOK_SECRET=${NEOXY_WEBHOOK_SECRET:-neoxy-super-secret}
+      - PROSPECTING_SCRAPER_URL=${PROSPECTING_SCRAPER_URL:-http://gmaps-scraper:8080}
     volumes:
       - neoxy-data:/app/prisma
     depends_on:
@@ -68,10 +69,25 @@ services:
     networks:
       - neoxy-network
 
+  # 4. Google Maps Scraper (Go) - Motor dedicado para Prospecção Regional
+  gmaps-scraper:
+    image: gosom/google-maps-scraper:latest
+    container_name: gmaps-scraper
+    restart: unless-stopped
+    shm_size: '1gb'
+    command: ["-web", "-addr", ":8080", "-data-folder", "/gmapsdata", "-c", "4", "-lang", "pt-BR"]
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - gmaps_data:/gmapsdata
+    networks:
+      - neoxy-network
+
 volumes:
   neoxy-data:
   redis-data:
   evolution-instances:
+  gmaps_data:
 
 networks:
   neoxy-network:

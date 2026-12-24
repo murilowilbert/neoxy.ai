@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import NeoxyLogo from '../NeoxyLogo';
 import { useLanguage, type Language } from '../LanguageProvider';
+import { NEO_BRAND } from '../../lib/seoCatalog';
 import MagnetLines from '../reactbits/MagnetLines';
 import AnimatedContent from '../reactbits/AnimatedContent';
 
@@ -10,14 +11,13 @@ interface CommunityContactSectionProps {
 }
 
 const NEO_OFFICIAL_CONTACTS = {
-  email: 'contato@useneo.tech',
-  emailUrl: 'mailto:contato@useneo.tech',
-  whatsappDisplayPt: '(51) 99758-2102',
-  whatsappDisplayIntl: '+55 (51) 99758-2102',
-  whatsappUrl:
-    'https://wa.me/5551997582102?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20as%20solu%C3%A7%C3%B5es%20da%20NEO.',
-  instagramUrl: 'https://instagram.com/useneo.tech',
-  facebookUrl: 'https://facebook.com/useneo.tech'
+  email: NEO_BRAND.email,
+  emailUrl: `mailto:${NEO_BRAND.email}`,
+  whatsappDisplayPt: NEO_BRAND.phoneDisplay,
+  whatsappDisplayIntl: NEO_BRAND.phoneDisplayIntl,
+  whatsappUrl: NEO_BRAND.communityWhatsappUrl,
+  instagramUrl: NEO_BRAND.instagramUrl,
+  facebookUrl: NEO_BRAND.facebookUrl
 } as const;
 
 const COMMUNITY_COPY: Record<
@@ -42,7 +42,7 @@ const COMMUNITY_COPY: Record<
   pt: {
     joinTitle: 'Junte-se à nossa comunidade',
     joinSub: 'Bastidores, lançamentos e novidades da NEO direto com quem constrói.',
-    joinCta: 'Entrar agora',
+    joinCta: 'Entrar na comunidade no WhatsApp',
     requestProject: 'Solicitar projeto',
     rights: '© 2026 NEO. Todos os direitos reservados.',
     contactsTitle: 'Contatos',
@@ -66,7 +66,7 @@ const COMMUNITY_COPY: Record<
   en: {
     joinTitle: 'Join our community',
     joinSub: 'Releases, behind-the-scenes updates, and new tools from the NEO team.',
-    joinCta: 'Join now',
+    joinCta: 'Join the WhatsApp community',
     requestProject: 'Request project',
     rights: '© 2026 NEO. All rights reserved.',
     contactsTitle: 'Contacts',
@@ -90,7 +90,7 @@ const COMMUNITY_COPY: Record<
   es: {
     joinTitle: 'Únete a nuestra comunidad',
     joinSub: 'Novedades, lanzamientos y actualizaciones directas del equipo NEO.',
-    joinCta: 'Unirme ahora',
+    joinCta: 'Unirme a la comunidad en WhatsApp',
     requestProject: 'Solicitar proyecto',
     rights: '© 2026 NEO. Todos los derechos reservados.',
     contactsTitle: 'Contactos',
@@ -166,6 +166,17 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
   const { lang } = useLanguage();
   const copy = COMMUNITY_COPY[lang];
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   return (
     <section
@@ -173,27 +184,38 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
       data-testid="community-contact-section"
       className="relative scroll-mt-24 bg-[#1E1E22] dark:bg-[#0B0B0E] border-t border-white/10 py-24 overflow-hidden"
     >
-      {/* Fundo interativo MagnetLines WebGL2 bem espaçado nas cores do degradê oficial NEO Volt */}
+      {/* Fundo interativo MagnetLines WebGL2 apenas no desktop / CSS leve no mobile para Core Web Vitals */}
       <div aria-hidden="true" className="absolute inset-0 z-0">
-        <MagnetLines
-          spacing={68}
-          lineWidth={3}
-          lineHeight={24}
-          lineColor="#BDFE01"
-          accentColor="#FFFD65"
-          mode="attract"
-          shape="line"
-          radius={300}
-          fade={0.18}
-          edgeFade={0.08}
-          stretch={0.42}
-          inertia={0.35}
-          bounce={0.32}
-          ripple={0.28}
-          clickPulse={true}
-          intro={true}
-          idle={true}
-        />
+        {!isMobileViewport ? (
+          <MagnetLines
+            spacing={68}
+            lineWidth={3}
+            lineHeight={24}
+            lineColor="#BDFE01"
+            accentColor="#FFFD65"
+            mode="attract"
+            shape="line"
+            radius={300}
+            fade={0.18}
+            edgeFade={0.08}
+            stretch={0.42}
+            inertia={0.35}
+            bounce={0.32}
+            ripple={0.28}
+            clickPulse={true}
+            intro={true}
+            idle={true}
+          />
+        ) : (
+          <div
+            className="w-full h-full"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 20% 20%, rgba(212,255,0,0.14) 0%, transparent 45%), radial-gradient(circle at 80% 80%, rgba(189,254,1,0.10) 0%, transparent 50%), radial-gradient(rgba(212,255,0,0.22) 1px, transparent 1px)',
+              backgroundSize: '100% 100%, 100% 100%, 28px 28px'
+            }}
+          />
+        )}
       </div>
 
       {/* Aura sutil NEO Volt para integrar o degradê das linhas ao fundo escuro */}
@@ -222,10 +244,12 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                   href={WHATSAPP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="nx-btn-primary h-10 px-5 text-xs"
+                  aria-label={`${copy.joinCta} — ${copy.whatsappLabel}`}
+                  className="nx-btn-primary h-10 px-5 text-xs inline-flex items-center gap-2"
                 >
+                  <WhatsAppBrandIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{copy.joinCta}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                 </a>
                 <button
                   type="button"
@@ -235,6 +259,9 @@ export const CommunityContactSection: React.FC<CommunityContactSectionProps> = (
                   {copy.requestProject}
                 </button>
               </div>
+              <p className="text-[11px] text-[var(--nx-subtle)] tabular-data">
+                Abre o WhatsApp oficial da NEO · {copy.whatsappLabel}
+              </p>
             </div>
 
             <div className="space-y-2 pt-4 border-t border-[var(--nx-border)]">

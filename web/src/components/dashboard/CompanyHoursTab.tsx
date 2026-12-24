@@ -20,7 +20,8 @@ import {
   Image as ImageIcon,
   Phone,
   Loader2,
-  X
+  X,
+  SlidersHorizontal
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { safeExternalUrl } from '../../lib/safeUrl';
@@ -183,6 +184,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
   // Identidade de Orçamentos (Logo, Telefones e PIX EMV)
   const [logoUrl, setLogoUrl] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [contactEmail, setContactEmail] = useState('');
   const [contactPhones, setContactPhones] = useState<string[]>([]);
   const [newContactPhone, setNewContactPhone] = useState('');
   const [pixKeyType, setPixKeyType] = useState<'CNPJ' | 'CPF' | 'PHONE' | 'EMAIL' | 'RANDOM'>('CNPJ');
@@ -204,7 +206,14 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
 
   const [holidayYear, setHolidayYear] = useState(String(new Date().getFullYear()));
   const [importingHolidays, setImportingHolidays] = useState(false);
+  const [almostFullThresholdPct, setAlmostFullThresholdPct] = useState<number>(80);
   const [saving, setSaving] = useState(false);
+
+  const hasAppointmentsModule = useMemo(() => {
+    const mods = tenant?.parsedModules || tenant?.enabledModules;
+    if (Array.isArray(mods)) return mods.includes('appointments');
+    return true;
+  }, [tenant]);
 
   useEffect(() => {
     const s = tenant?.parsedSettings || tenant?.settings || {};
@@ -265,6 +274,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
     setAmenitiesNotes(info.amenitiesNotes || '');
 
     setLogoUrl(info.logoUrl || '');
+    setContactEmail(info.contactEmail || info.email || '');
     setContactPhones(
       Array.isArray(info.contactPhones)
         ? info.contactPhones.map((p: any) => String(p || '').trim()).filter(Boolean)
@@ -284,6 +294,10 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
     }
     setSchedule(initialSchedule);
     setExceptions(Array.isArray(bh.exceptions) ? bh.exceptions : []);
+    const afThreshold = Number(s.agendaFeatures?.almostFullThresholdPct);
+    setAlmostFullThresholdPct(
+      Number.isFinite(afThreshold) ? Math.max(50, Math.min(99, Math.round(afThreshold))) : 80
+    );
   }, [tenant]);
 
   const activeLocation = useMemo(
@@ -518,6 +532,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
           amenities,
           amenitiesNotes: amenitiesNotes.trim(),
           logoUrl: logoUrl.trim() || null,
+          contactEmail: contactEmail.trim() || '',
           contactPhones: contactPhones.map((p) => p.trim()).filter(Boolean),
           pixKeyType,
           pixKey: pixKey.trim(),
@@ -542,6 +557,13 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
         method: 'PUT',
         body: JSON.stringify({ settings: updatedSettings })
       });
+      if (hasAppointmentsModule) {
+        const safeThreshold = Math.max(50, Math.min(99, Math.round(Number(almostFullThresholdPct) || 80)));
+        await apiFetch(`/api/tenants/${tenant.slug}/agenda/preferences`, {
+          method: 'PATCH',
+          body: JSON.stringify({ almostFullThresholdPct: safeThreshold })
+        });
+      }
       await onSaved();
       onNotify('Dados comerciais, unidades, comodidades, horários e feriados salvos com sucesso!');
     } catch (err: any) {
@@ -1302,6 +1324,69 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
       </div>
 
       {/* ================================================================= */}
+      {/* BLOCO EXTRA: ALERTA DE OCUPAÇÃO DA AGENDA */}
+      {/* ================================================================= */}
+      {hasAppointmentsModule && (
+        <div
+          className="nx-spotlight-card p-5 sm:p-6 space-y-4"
+          data-testid="dados-comerciais-occupancy-block"
+        >
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
+              <div className="nx-icon-tile nx-icon-tile--sm">
+                <SlidersHorizontal className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-[var(--nx-text)]">
+                  Alerta de ocupação da Agenda
+                </h3>
+                <p className="text-[11px] text-[var(--nx-muted)]">
+                  Defina a partir de qual percentual de ocupação o dia aparece como &quot;Quase cheio&quot; na Agenda e nos avisos da IA no WhatsApp.
+                </p>
+              </div>
+            </div>
+            <span
+              data-testid="company-almost-full-badge"
+              className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-amber-500/14 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-xs font-bold tabular-data"
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              {almostFullThresholdPct}%
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-bg)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="company-almost-full-slider"
+                className="font-semibold text-[var(--nx-text)]"
+              >
+                Alerta de &quot;Quase cheio&quot; a partir de
+              </label>
+              <span className="font-bold tabular-data text-[var(--nx-text)]">
+                {almostFullThresholdPct}%
+              </span>
+            </div>
+            <input
+              id="company-almost-full-slider"
+              data-testid="company-almost-full-slider"
+              type="range"
+              min={50}
+              max={99}
+              step={1}
+              value={almostFullThresholdPct}
+              onChange={(e) => setAlmostFullThresholdPct(Number(e.target.value))}
+              className="w-full accent-[#0A0A0B] dark:accent-[#D4FF00] cursor-pointer"
+            />
+            <div className="flex items-center justify-between text-[11px] text-[var(--nx-muted)] tabular-data">
+              <span>50%</span>
+              <span>Disponível abaixo de {almostFullThresholdPct}% · Quase cheio a partir de {almostFullThresholdPct}%</span>
+              <span>99%</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
       {/* BLOCO EXTRA: IDENTIDADE DE ORÇAMENTOS & DADOS PIX */}
       {/* ================================================================= */}
       <div className="nx-spotlight-card p-5 sm:p-6 space-y-5" data-testid="dados-comerciais-pix-block">
@@ -1447,6 +1532,24 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[var(--nx-text)] mb-1">
+                E-mail oficial de atendimento (usado nos envios automáticos)
+              </label>
+              <EmailAutocompleteField
+                variant="plain"
+                value={contactEmail}
+                onChange={setContactEmail}
+                testId="company-contact-email-input"
+                suggestionsTestId="company-contact-email-suggestions"
+                placeholder="Ex: contato@suaempresa.com.br"
+                inputClassName="w-full px-3.5 py-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-primary)]"
+              />
+              <p className="text-[10.5px] text-[var(--nx-muted)] mt-1">
+                Exibido no rodapé dos e-mails enviados automaticamente pela NEO e usado como endereço de resposta (Reply-To).
+              </p>
             </div>
 
             <div>
