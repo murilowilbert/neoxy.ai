@@ -888,6 +888,94 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     };
 
     if (tabKey === 'client') {
+      pushStandard('customerName', 1, 'two_thirds', (colClass) => (
+        <div
+          key="std-customerName"
+          className={`${colClass} nx-field !mb-0 relative ${!customerName && cnpjPreview?.name ? 'nx-field--ghost' : ''}`}
+        >
+          <input
+            type="text"
+            placeholder=" "
+            value={customerName}
+            data-testid="sales-customer-name-input"
+            onChange={(e) => {
+              setCustomerName(e.target.value);
+              if (clientId) setClientId('');
+            }}
+            style={{ paddingRight: '46px' }}
+          />
+          {!customerName && cnpjPreview?.name && (
+            <span className="nx-ghost-value">{cnpjPreview.name}</span>
+          )}
+          <label>{labelFor('customerName', 'Nome do cliente / empresa')} *</label>
+          <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+            <button
+              type="button"
+              onClick={() => setSidePanel(sidePanel === 'clients' ? 'none' : 'clients')}
+              aria-label="Pesquisar clientes cadastrados"
+              title="Pesquisar clientes cadastrados"
+              data-testid="sales-client-picker-btn"
+              className={`w-[32px] h-[32px] md:w-[30px] md:h-[30px] rounded-lg md:rounded-md border flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+                sidePanel === 'clients'
+                  ? 'border-[#0A0A0B] bg-[#0A0A0B] text-[#D4FF00] dark:border-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                  : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)] text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ));
+
+      pushStandard('quoteDate', 2, 'third', (colClass) => (
+        <div
+          key="std-quoteDate"
+          className={`${colClass} relative h-[52px] md:h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] transition-all`}
+        >
+          <span className="absolute left-[14px] top-[8px] text-[10.5px] md:left-[12px] md:top-[7px] md:text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
+            {labelFor('quoteDate', 'Data')}
+            {isRequired('quoteDate') ? ' *' : ''}
+          </span>
+          <CustomDatePicker
+            variant="embedded"
+            value={quoteDate}
+            onChange={setQuoteDate}
+            placeholder="Data do orçamento"
+            ariaLabel="Data do orçamento"
+          />
+        </div>
+      ));
+
+      pushStandard('customerPhone', 3, 'full', (colClass) => (
+        <div
+          key="std-customerPhone"
+          className={`${colClass} nx-field !mb-0 relative ${!customerPhone && cnpjPreview?.phone ? 'nx-field--ghost' : ''}`}
+        >
+          <input
+            type="tel"
+            inputMode="tel"
+            placeholder=" "
+            value={customerPhone}
+            data-testid="sales-phone-input"
+            onChange={(e) => setCustomerPhone(e.target.value)}
+            style={{ paddingRight: '46px' }}
+          />
+          {!customerPhone && cnpjPreview?.phone && (
+            <span className="nx-ghost-value">{cnpjPreview.phone}</span>
+          )}
+          <label>
+            {labelFor('customerPhone', 'Telefone WhatsApp')}
+            {isRequired('customerPhone') ? ' *' : ''}
+          </label>
+          <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
+            <WhatsAppPickerButton
+              active={sidePanel === 'contacts'}
+              onClick={() => setSidePanel(sidePanel === 'contacts' ? 'none' : 'contacts')}
+            />
+          </div>
+        </div>
+      ));
+
       pushStandard('cpfCnpj', 10, 'full', (colClass) => (
         <CnpjLookupField
           key="std-cpfCnpj"
@@ -1105,6 +1193,21 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     }
 
     if (tabKey === 'payment') {
+      pushStandard('totalAmount', 1, 'full', (colClass) => (
+        <div key="std-totalAmount" className={`${colClass} nx-field !mb-0`}>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder=" "
+            value={totalAmount}
+            data-testid="sales-total-amount-input"
+            onChange={(e) => setTotalAmount(formatCurrencyMaskBrl(e.target.value))}
+          />
+          <label>{labelFor('totalAmount', 'Valor Total (R$)')} *</label>
+        </div>
+      ));
+
       pushStandard('professional', 10, 'half', (colClass) => (
         <CustomSelect
           key="std-professional"
@@ -1270,78 +1373,6 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'client' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-client">
-          {/* Âncoras fixas do cliente: Nome + Data + Telefone WhatsApp */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className={`sm:col-span-8 nx-field !mb-0 relative ${!customerName && cnpjPreview?.name ? 'nx-field--ghost' : ''}`}>
-              <input
-                type="text"
-                placeholder=" "
-                value={customerName}
-                data-testid="sales-customer-name-input"
-                onChange={(e) => {
-                  setCustomerName(e.target.value);
-                  if (clientId) setClientId('');
-                }}
-                style={{ paddingRight: '46px' }}
-              />
-              {!customerName && cnpjPreview?.name && (
-                <span className="nx-ghost-value">{cnpjPreview.name}</span>
-              )}
-              <label>Nome do cliente / empresa *</label>
-              <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setSidePanel(sidePanel === 'clients' ? 'none' : 'clients')}
-                  aria-label="Pesquisar clientes cadastrados"
-                  title="Pesquisar clientes cadastrados"
-                  data-testid="sales-client-picker-btn"
-                  className={`w-[32px] h-[32px] md:w-[30px] md:h-[30px] rounded-lg md:rounded-md border flex items-center justify-center transition-all shrink-0 active:scale-95 ${
-                    sidePanel === 'clients'
-                      ? 'border-[#0A0A0B] bg-[#0A0A0B] text-[#D4FF00] dark:border-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
-                      : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface-alt)] text-[var(--nx-text)] hover:border-[var(--nx-primary)]'
-                  }`}
-                >
-                  <Search className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="sm:col-span-4 relative h-[52px] md:h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] transition-all">
-              <span className="absolute left-[14px] top-[8px] text-[10.5px] md:left-[12px] md:top-[7px] md:text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
-                Data
-              </span>
-              <CustomDatePicker
-                variant="embedded"
-                value={quoteDate}
-                onChange={setQuoteDate}
-                placeholder="Data do orçamento"
-                ariaLabel="Data do orçamento"
-              />
-            </div>
-
-            <div className={`sm:col-span-12 nx-field !mb-0 relative ${!customerPhone && cnpjPreview?.phone ? 'nx-field--ghost' : ''}`}>
-              <input
-                type="tel"
-                inputMode="tel"
-                placeholder=" "
-                value={customerPhone}
-                data-testid="sales-phone-input"
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                style={{ paddingRight: '46px' }}
-              />
-              {!customerPhone && cnpjPreview?.phone && (
-                <span className="nx-ghost-value">{cnpjPreview.phone}</span>
-              )}
-              <label>Telefone WhatsApp</label>
-              <div className="absolute right-[8px] top-1/2 -translate-y-1/2 z-10 flex items-center">
-                <WhatsAppPickerButton
-                  active={sidePanel === 'contacts'}
-                  onClick={() => setSidePanel(sidePanel === 'contacts' ? 'none' : 'contacts')}
-                />
-              </div>
-            </div>
-          </div>
-
           {renderOrderedStepItems('client')}
         </div>
       )}
@@ -1360,22 +1391,6 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       {/* ======================================================= */}
       {step === 'payment' && (
         <div className="space-y-3 animate-fade-up" data-testid="sales-step-payment">
-          {/* Âncora fixa do pagamento: Valor Total */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-12 nx-field !mb-0">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder=" "
-                value={totalAmount}
-                data-testid="sales-total-amount-input"
-                onChange={(e) => setTotalAmount(formatCurrencyMaskBrl(e.target.value))}
-              />
-              <label>Valor Total (R$) *</label>
-            </div>
-          </div>
-
           {renderOrderedStepItems('payment')}
         </div>
       )}

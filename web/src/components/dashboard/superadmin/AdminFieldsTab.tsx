@@ -57,6 +57,9 @@ const STEP_META: Array<{
 ];
 
 const STANDARD_FIELD_DESCRIPTIONS: Record<StandardSalesFieldKey, string> = {
+  customerName: 'Nome do cliente ou empresa (com busca rápida de clientes cadastrados)',
+  quoteDate: 'Data do orçamento ou atendimento',
+  customerPhone: 'Telefone WhatsApp do cliente (com seletor de conversas)',
   cpfCnpj: 'CPF/CNPJ com consulta automática e preenchimento de cliente',
   email: 'E-mail do cliente (usado para envio de orçamento)',
   address: 'CEP (autopreenchimento), Cidade, UF, Rua, Número e Bairro',
@@ -65,6 +68,7 @@ const STANDARD_FIELD_DESCRIPTIONS: Record<StandardSalesFieldKey, string> = {
   cubicMeters: 'Medida em metros cúbicos (formulário e PDF)',
   equipment: 'Equipamentos selecionados no atendimento',
   notes: 'Campo de texto livre para observações',
+  totalAmount: 'Valor total do orçamento ou venda em R$',
   professional: 'Profissional responsável pela execução',
   paymentMethod: 'Lista de formas de pagamento (edite opções abaixo)',
   pixQrCode: 'Botão de QR Code & Chave PIX na tela e no PDF',
@@ -73,8 +77,11 @@ const STANDARD_FIELD_DESCRIPTIONS: Record<StandardSalesFieldKey, string> = {
   attachments: 'Etapa de upload de fotos e documentos'
 };
 
+const CORE_LOCKED_STANDARD_KEYS = new Set<StandardSalesFieldKey>(['customerName', 'totalAmount']);
+
 const WIDTH_OPTIONS: Array<{ value: SalesFieldWidth; label: string; short: string }> = [
   { value: 'full', label: 'Inteira (100%)', short: '1/1' },
+  { value: 'two_thirds', label: 'Dois terços (66%)', short: '2/3' },
   { value: 'half', label: 'Meia (50%)', short: '1/2' },
   { value: 'third', label: 'Terço (33%)', short: '1/3' }
 ];
@@ -194,7 +201,7 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
         options: f.options,
         aiQuestion: f.aiQuestion || '',
         hasOptionsEditor: key === 'paymentMethod' || key === 'referralSource',
-        canRequire: key !== 'pixQrCode',
+        canRequire: key !== 'pixQrCode' && !CORE_LOCKED_STANDARD_KEYS.has(key),
         field: f
       });
     });
@@ -1019,41 +1026,51 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
 
-                      {/* Mostrar/Ocultar */}
-                      <button
-                        type="button"
-                        data-testid={`admin-field-toggle-${entry.id}`}
-                        onClick={() => {
-                          if (entry.kind === 'standard') {
-                            updateStandardField(entry.id, (f) => ({
-                              ...f,
-                              enabled: f.enabled === false
-                            }));
-                          } else {
-                            updateCustomField(entry.id, (cf) => ({
-                              ...cf,
-                              enabled: cf.enabled === false
-                            }));
-                          }
-                        }}
-                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                          entry.enabled
-                            ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                            : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
-                        }`}
-                      >
-                        {entry.enabled ? (
-                          <>
-                            <Eye className="w-3 h-3" />
-                            <span>Visível</span>
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="w-3 h-3" />
-                            <span>Oculto</span>
-                          </>
-                        )}
-                      </button>
+                      {/* Mostrar/Ocultar (campos essenciais ficam sempre visíveis) */}
+                      {entry.kind === 'standard' && CORE_LOCKED_STANDARD_KEYS.has(entry.id) ? (
+                        <span
+                          title="Campo essencial sempre visível (você pode ajustar largura, rótulo e ordem)"
+                          className="h-7 px-2.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[11px] font-semibold text-[var(--nx-muted)] inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>Essencial</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`admin-field-toggle-${entry.id}`}
+                          onClick={() => {
+                            if (entry.kind === 'standard') {
+                              updateStandardField(entry.id, (f) => ({
+                                ...f,
+                                enabled: f.enabled === false
+                              }));
+                            } else {
+                              updateCustomField(entry.id, (cf) => ({
+                                ...cf,
+                                enabled: cf.enabled === false
+                              }));
+                            }
+                          }}
+                          className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                            entry.enabled
+                              ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
+                              : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                          }`}
+                        >
+                          {entry.enabled ? (
+                            <>
+                              <Eye className="w-3 h-3" />
+                              <span>Visível</span>
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="w-3 h-3" />
+                              <span>Oculto</span>
+                            </>
+                          )}
+                        </button>
+                      )}
 
                       {entry.kind === 'custom' && (
                         <button
@@ -1296,38 +1313,6 @@ export const AdminFieldsTab: React.FC<AdminFieldsTabProps> = ({
 
               {/* Corpo da Prévia */}
               <div className="p-4 space-y-2.5 bg-[var(--nx-bg)]/45">
-                {previewStep === 'client' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                    <div className="sm:col-span-8 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 flex flex-col justify-center min-h-[46px]">
-                      <span className="text-[10px] font-semibold text-[var(--nx-primary)]">
-                        Nome do cliente / empresa *
-                      </span>
-                      <span className="text-[11px] text-[var(--nx-subtle)]">Campo fixo</span>
-                    </div>
-                    <div className="sm:col-span-4 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 flex flex-col justify-center min-h-[46px]">
-                      <span className="text-[10px] font-semibold text-[var(--nx-primary)]">Data</span>
-                      <span className="text-[11px] text-[var(--nx-subtle)] tabular-data">Hoje</span>
-                    </div>
-                    <div className="sm:col-span-12 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 flex flex-col justify-center min-h-[46px]">
-                      <span className="text-[10px] font-semibold text-[var(--nx-primary)]">
-                        Telefone WhatsApp
-                      </span>
-                      <span className="text-[11px] text-[var(--nx-subtle)]">Campo fixo</span>
-                    </div>
-                  </div>
-                )}
-
-                {previewStep === 'payment' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                    <div className="sm:col-span-12 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 flex flex-col justify-center min-h-[46px]">
-                      <span className="text-[10px] font-semibold text-[var(--nx-primary)]">
-                        Valor Total (R$) *
-                      </span>
-                      <span className="text-[11px] text-[var(--nx-subtle)] tabular-data">Campo fixo</span>
-                    </div>
-                  </div>
-                )}
-
                 {previewStep === 'attachments' ? (
                   config.fields.attachments?.enabled === false ? (
                     <div className="py-8 px-4 text-center text-xs text-[var(--nx-muted)] border border-dashed border-[var(--nx-border)] rounded-xl">

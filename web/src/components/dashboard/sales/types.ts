@@ -9,7 +9,7 @@ export type PaymentMethodKey =
   | 'BOLETO'
   | (string & {});
 
-export type SalesFieldWidth = 'full' | 'half' | 'third';
+export type SalesFieldWidth = 'full' | 'two_thirds' | 'half' | 'third';
 
 export type SalesWizardStepKey = 'client' | 'service' | 'payment' | 'attachments';
 
@@ -73,6 +73,9 @@ export interface SalesCustomField {
 export interface SalesQuoteConfig {
   includePhotoAttachmentsInPdf: boolean;
   fields: {
+    customerName: SalesFieldConfig;
+    quoteDate: SalesFieldConfig;
+    customerPhone: SalesFieldConfig;
     cpfCnpj: SalesFieldConfig;
     address: SalesFieldConfig;
     email: SalesFieldConfig;
@@ -81,6 +84,7 @@ export interface SalesQuoteConfig {
     cubicMeters: SalesFieldConfig;
     equipment: SalesFieldConfig;
     notes: SalesFieldConfig;
+    totalAmount: SalesFieldConfig;
     paymentMethod: SalesFieldConfig;
     pixQrCode: SalesFieldConfig;
     professional: SalesFieldConfig;
@@ -149,6 +153,9 @@ export const DEFAULT_REFERRAL_SOURCE_OPTIONS: string[] = [
 export const DEFAULT_SALES_QUOTE_CONFIG: SalesQuoteConfig = {
   includePhotoAttachmentsInPdf: true,
   fields: {
+    customerName: { enabled: true, required: true, label: 'Nome do cliente / empresa', order: 1, width: 'two_thirds' },
+    quoteDate: { enabled: true, required: false, label: 'Data', order: 2, width: 'third' },
+    customerPhone: { enabled: true, required: false, label: 'Telefone WhatsApp', order: 3, width: 'full' },
     cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'full' },
     email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'half' },
     address: { enabled: true, required: false, label: 'Endereço completo', order: 30, width: 'full' },
@@ -157,6 +164,7 @@ export const DEFAULT_SALES_QUOTE_CONFIG: SalesQuoteConfig = {
     cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos', order: 30, width: 'half' },
     equipment: { enabled: true, required: false, label: 'Equipamentos utilizados', order: 40, width: 'full' },
     notes: { enabled: true, required: false, label: 'Observações', order: 50, width: 'full' },
+    totalAmount: { enabled: true, required: true, label: 'Valor Total (R$)', order: 1, width: 'full' },
     professional: { enabled: true, required: false, label: 'Profissional', order: 10, width: 'half' },
     paymentMethod: {
       enabled: true,
@@ -184,6 +192,9 @@ export const DEFAULT_SALES_QUOTE_CONFIG: SalesQuoteConfig = {
 export type StandardSalesFieldKey = keyof SalesQuoteConfig['fields'];
 
 export const STANDARD_FIELD_STEP_MAP: Record<StandardSalesFieldKey, SalesWizardStepKey> = {
+  customerName: 'client',
+  quoteDate: 'client',
+  customerPhone: 'client',
   cpfCnpj: 'client',
   email: 'client',
   address: 'client',
@@ -192,6 +203,7 @@ export const STANDARD_FIELD_STEP_MAP: Record<StandardSalesFieldKey, SalesWizardS
   cubicMeters: 'service',
   equipment: 'service',
   notes: 'service',
+  totalAmount: 'payment',
   professional: 'payment',
   paymentMethod: 'payment',
   pixQrCode: 'payment',
@@ -203,6 +215,7 @@ export const STANDARD_FIELD_STEP_MAP: Record<StandardSalesFieldKey, SalesWizardS
 export function widthToColSpanClass(width?: SalesFieldWidth): string {
   if (width === 'third') return 'sm:col-span-4';
   if (width === 'half') return 'sm:col-span-6';
+  if (width === 'two_thirds') return 'sm:col-span-8';
   return 'sm:col-span-12';
 }
 
@@ -254,12 +267,13 @@ export function normalizeSalesQuoteConfigClient(raw?: Partial<SalesQuoteConfig> 
     SalesQuoteConfig['fields']
   >;
 
+  const coreLocked = new Set<StandardSalesFieldKey>(['customerName', 'totalAmount']);
   const fields = {} as SalesQuoteConfig['fields'];
   (Object.keys(DEFAULT_SALES_QUOTE_CONFIG.fields) as StandardSalesFieldKey[]).forEach((key) => {
     const def = DEFAULT_SALES_QUOTE_CONFIG.fields[key];
     const inc = rawFields[key] as Partial<SalesFieldConfig> | undefined;
     const validWidth: SalesFieldWidth =
-      inc?.width === 'full' || inc?.width === 'half' || inc?.width === 'third'
+      inc?.width === 'full' || inc?.width === 'two_thirds' || inc?.width === 'half' || inc?.width === 'third'
         ? inc.width
         : def.width || 'full';
 
@@ -270,9 +284,10 @@ export function normalizeSalesQuoteConfigClient(raw?: Partial<SalesQuoteConfig> 
         ? [...def.options]
         : undefined;
 
+    const locked = coreLocked.has(key);
     fields[key] = {
-      enabled: inc?.enabled === undefined ? def.enabled : Boolean(inc.enabled),
-      required: inc?.required === undefined ? def.required : Boolean(inc.required),
+      enabled: locked ? true : inc?.enabled === undefined ? def.enabled : Boolean(inc.enabled),
+      required: locked ? true : inc?.required === undefined ? def.required : Boolean(inc.required),
       label: String(inc?.label || def.label).trim() || def.label,
       order:
         typeof inc?.order === 'number' && Number.isFinite(inc.order) ? Math.round(inc.order) : def.order,
@@ -293,7 +308,9 @@ export function normalizeSalesQuoteConfigClient(raw?: Partial<SalesQuoteConfig> 
           const defaultWidth: SalesFieldWidth =
             type === 'textarea' || type === 'checkbox' ? 'full' : 'half';
           const width: SalesFieldWidth =
-            f.width === 'full' || f.width === 'half' || f.width === 'third' ? f.width : defaultWidth;
+            f.width === 'full' || f.width === 'two_thirds' || f.width === 'half' || f.width === 'third'
+              ? f.width
+              : defaultWidth;
           return {
             id: String(f.id || `cf_${idx + 1}`),
             label: String(f.label).trim(),

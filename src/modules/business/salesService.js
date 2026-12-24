@@ -22,7 +22,8 @@ const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 
 const VALID_QUOTE_STATUSES = new Set(['IN_PROGRESS', 'FINALIZED', 'DRAFT']);
 const VALID_PAYMENT_METHODS = new Set(['TO_DEFINE', 'CASH', 'PIX', 'CREDIT_CARD', 'DEBIT_CARD', 'BOLETO']);
-const VALID_FIELD_WIDTHS = new Set(['full', 'half', 'third']);
+const VALID_FIELD_WIDTHS = new Set(['full', 'two_thirds', 'half', 'third']);
+const CORE_LOCKED_FIELDS = new Set(['customerName', 'totalAmount']);
 const DEFAULT_PAYMENT_METHOD_OPTIONS = ['A definir', 'Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito', 'Boleto'];
 const DEFAULT_REFERRAL_SOURCE_OPTIONS = ['Facebook', 'Instagram', 'Google', 'Cartão/Panfleto', 'Indicação'];
 
@@ -40,6 +41,9 @@ const PAYMENT_LABEL_TO_ENUM = new Map([
 const DEFAULT_SALES_QUOTE_CONFIG = {
   includePhotoAttachmentsInPdf: true,
   fields: {
+    customerName: { enabled: true, required: true, label: 'Nome do cliente / empresa', order: 1, width: 'two_thirds', aiQuestion: '' },
+    quoteDate: { enabled: true, required: false, label: 'Data', order: 2, width: 'third', aiQuestion: '' },
+    customerPhone: { enabled: true, required: false, label: 'Telefone WhatsApp', order: 3, width: 'full', aiQuestion: '' },
     cpfCnpj: { enabled: true, required: false, label: 'CPF/CNPJ', order: 10, width: 'full', aiQuestion: '' },
     email: { enabled: true, required: false, label: 'E-mail', order: 20, width: 'half', aiQuestion: '' },
     address: { enabled: true, required: false, label: 'Endereço completo', order: 30, width: 'full', aiQuestion: '' },
@@ -48,6 +52,7 @@ const DEFAULT_SALES_QUOTE_CONFIG = {
     cubicMeters: { enabled: true, required: false, label: 'Total de metros cúbicos', order: 30, width: 'half', aiQuestion: '' },
     equipment: { enabled: true, required: false, label: 'Equipamentos utilizados', order: 40, width: 'full', aiQuestion: '' },
     notes: { enabled: true, required: false, label: 'Observações', order: 50, width: 'full', aiQuestion: '' },
+    totalAmount: { enabled: true, required: true, label: 'Valor Total (R$)', order: 1, width: 'full', aiQuestion: '' },
     professional: { enabled: true, required: false, label: 'Profissional', order: 10, width: 'half', aiQuestion: '' },
     paymentMethod: {
       enabled: true,
@@ -138,9 +143,10 @@ function normalizeSalesQuoteConfig(rawCfg = {}) {
   for (const [key, def] of Object.entries(DEFAULT_SALES_QUOTE_CONFIG.fields)) {
     const incoming = rawFields[key] && typeof rawFields[key] === 'object' ? rawFields[key] : {};
     const parsedOrder = Number(incoming.order);
+    const isCoreLocked = CORE_LOCKED_FIELDS.has(key);
     const normalizedField = {
-      enabled: incoming.enabled === undefined ? def.enabled : Boolean(incoming.enabled),
-      required: incoming.required === undefined ? def.required : Boolean(incoming.required),
+      enabled: isCoreLocked ? true : incoming.enabled === undefined ? def.enabled : Boolean(incoming.enabled),
+      required: isCoreLocked ? true : incoming.required === undefined ? def.required : Boolean(incoming.required),
       label: String(incoming.label || def.label).trim().slice(0, 80) || def.label,
       order: incoming.order !== undefined && Number.isFinite(parsedOrder) ? Math.round(parsedOrder) : def.order,
       width: VALID_FIELD_WIDTHS.has(incoming.width) ? incoming.width : def.width,
