@@ -147,6 +147,26 @@ function sanitizeBlocks(blocks) {
         url: it?.url ? sanitizeSafeHref(it.url) || '' : ''
       }));
     }
+    if (Array.isArray(copy.images)) {
+      copy.images = copy.images.map((img) => ({
+        ...img,
+        ...sanitizeFrameFields(img),
+        imageUrl: img?.imageUrl
+          ? validateSafeExternalUrl(img.imageUrl, { allowRelative: true }) || ''
+          : '',
+        caption: img?.caption ? String(img.caption).slice(0, 140) : ''
+      }));
+    }
+    if (copy.intervalMs !== undefined) {
+      copy.intervalMs = Math.round(clampNumber(copy.intervalMs, 1500, 15000, 4800));
+    }
+    if (copy.aspectRatio !== undefined) {
+      const allowedRatios = new Set(['16/9', '16/10', '4/3']);
+      copy.aspectRatio = allowedRatios.has(String(copy.aspectRatio)) ? String(copy.aspectRatio) : '16/10';
+    }
+    if (copy.order !== undefined) {
+      copy.order = copy.order === 'random' ? 'random' : 'sequential';
+    }
     return copy;
   });
 }

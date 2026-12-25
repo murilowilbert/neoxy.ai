@@ -60,6 +60,7 @@ const TARGET_FILES = [
   'web/src/components/dashboard/linkhub/LinkHubSectionInsightsPopover.tsx',
   'web/src/components/dashboard/linkhub/LinkHubThemeStudio.tsx',
   'web/src/components/dashboard/linkhub/LinkHubBlocksEditor.tsx',
+  'web/src/components/linkhub/LinkHubButtonModules.tsx',
   'web/src/pages/PublicLinkHubPage.tsx',
   'web/src/components/WhatsAppContactPickerPopover.tsx',
   'web/src/pages/DashboardPage.tsx',

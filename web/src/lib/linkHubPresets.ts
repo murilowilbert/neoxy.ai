@@ -18,9 +18,15 @@ export type LinkHubBlockType =
   | 'offers_carousel'
   | 'bento_grid'
   | 'featured_card'
+  | 'auto_accordion_buttons'
+  | 'image_card_button'
+  | 'slideshow_card_button'
   | 'action_links'
   | 'social_circles'
   | 'hours_accordion';
+
+export type LinkHubCardAspectRatio = '16/9' | '16/10' | '4/3';
+export type SlideshowOrderMode = 'sequential' | 'random';
 
 export interface LinkHubBlockStyleOverride {
   bgColor?: string;
@@ -602,6 +608,76 @@ export const LINK_HUB_THEME_PRESETS: LinkHubThemePreset[] = [
     }
   },
   {
+    id: 'garagem_carmesim',
+    name: 'Garagem & Carmesim',
+    segment: 'Estética Automotiva',
+    mode: 'dark',
+    swatches: ['#0B0B0D', '#DC2626', '#1E1E24'],
+    theme: {
+      mode: 'dark',
+      bg: '#0B0B0D',
+      surface: '#141418',
+      surfaceAlt: '#1E1E24',
+      border: 'rgba(255, 255, 255, 0.10)',
+      text: '#F5F5F7',
+      muted: '#A1A1AA',
+      accent: '#DC2626',
+      accentFg: '#FFFFFF',
+      couponGradient: 'linear-gradient(135deg, #18181B 0%, #7F1D1D 52%, #DC2626 100%)',
+      couponBottomGradient:
+        'linear-gradient(180deg, rgba(11, 11, 13, 0.72) 0%, rgba(11, 11, 13, 0.44) 100%)',
+      couponText: '#FFFFFF',
+      heroOverlay:
+        'linear-gradient(180deg, rgba(11,11,13,0.52) 0%, rgba(11,11,13,0.12) 40%, rgba(11,11,13,0.88) 100%)',
+      navbarGlassBg: 'rgba(11, 11, 13, 0.72)',
+      navbarCtaBg: '#DC2626',
+      navbarCtaFg: '#FFFFFF',
+      typography: {
+        navbarBrand: 'oswald',
+        heroTitle: 'space_grotesk',
+        couponDisplay: 'oswald',
+        cardTitle: 'space_grotesk',
+        buttonLabel: 'dm_sans',
+        body: 'dm_sans'
+      }
+    }
+  },
+  {
+    id: 'laranja_editorial',
+    name: 'Laranja & Grafite',
+    segment: 'Despachante & Serviços',
+    mode: 'light',
+    swatches: ['#F7F7F5', '#EA580C', '#111827'],
+    theme: {
+      mode: 'light',
+      bg: '#F7F7F5',
+      surface: '#FFFFFF',
+      surfaceAlt: '#EFEFEA',
+      border: 'rgba(17, 24, 39, 0.10)',
+      text: '#111827',
+      muted: '#52525B',
+      accent: '#EA580C',
+      accentFg: '#FFFFFF',
+      couponGradient: 'linear-gradient(135deg, #111827 0%, #9A3412 56%, #EA580C 100%)',
+      couponBottomGradient:
+        'linear-gradient(180deg, rgba(17, 24, 39, 0.74) 0%, rgba(17, 24, 39, 0.46) 100%)',
+      couponText: '#FFFFFF',
+      heroOverlay:
+        'linear-gradient(180deg, rgba(17,24,39,0.50) 0%, rgba(17,24,39,0.12) 40%, rgba(17,24,39,0.86) 100%)',
+      navbarGlassBg: 'rgba(17, 24, 39, 0.80)',
+      navbarCtaBg: '#EA580C',
+      navbarCtaFg: '#FFFFFF',
+      typography: {
+        navbarBrand: 'oswald',
+        heroTitle: 'sora',
+        couponDisplay: 'oswald',
+        cardTitle: 'plus_jakarta_sans',
+        buttonLabel: 'plus_jakarta_sans',
+        body: 'plus_jakarta_sans'
+      }
+    }
+  },
+  {
     id: 'marinho_ciano',
     name: 'Marinho & Ciano',
     segment: 'B2B & Consultoria',
@@ -649,6 +725,12 @@ export const LINK_HUB_ICON_OPTIONS: Array<{ id: string; label: string }> = [
   { id: 'tiktok', label: 'TikTok' },
   { id: 'x', label: 'X' },
   { id: 'youtube', label: 'YouTube' },
+  { id: 'car', label: 'Carro / Veículo' },
+  { id: 'shield', label: 'Garantia / Defesa' },
+  { id: 'file', label: 'Documentos' },
+  { id: 'images', label: 'Galeria / Fotos' },
+  { id: 'folder', label: 'Drive / Arquivos' },
+  { id: 'wrench', label: 'Serviço Técnico' },
   { id: 'external', label: 'Link Externo' }
 ];
 
@@ -728,6 +810,21 @@ export const LINK_HUB_BLOCK_CATALOG: Array<{
     type: 'bento_grid',
     label: 'Vitrine / Carrossel',
     description: 'Cards visuais em Deck 3D Loop, Carrossel Elástico ou Grade 2×2.'
+  },
+  {
+    type: 'auto_accordion_buttons',
+    label: 'Botões Auto-Expansíveis (Timer)',
+    description: 'Lista de botões onde um expande por vez em loop revelando a imagem com timer circular.'
+  },
+  {
+    type: 'image_card_button',
+    label: 'Botão com Imagem Fixa',
+    description: 'Card/botão estático com foto sempre visível em proporção fixa no topo.'
+  },
+  {
+    type: 'slideshow_card_button',
+    label: 'Botão com Slideshow de Fotos',
+    description: 'Card com galeria alternando fotos automaticamente sem mudar a altura (aspect-ratio fixo).'
   },
   {
     type: 'action_links',
@@ -895,6 +992,115 @@ export function createDefaultBlock(type: LinkHubBlockType, brandLabel = 'SUA EMP
             imagePosY: 50,
             imageZoom: 1,
             url: ''
+          }
+        ]
+      };
+    case 'auto_accordion_buttons':
+      return {
+        id: uid('accordion'),
+        type: 'auto_accordion_buttons',
+        sectionTitle: 'Nossos serviços',
+        intervalMs: 4800,
+        aspectRatio: '16/10',
+        items: [
+          {
+            id: uid('acc'),
+            label: 'Lavagem Premium & Detalhada',
+            sublabel: 'Limpeza técnica interna e externa',
+            badge: 'Destaque',
+            ctaLabel: 'Agendar',
+            icon: 'car',
+            imageUrl:
+              'https://images.unsplash.com/photo-1607860108855-64acf2078ed9?auto=format&fit=crop&w=900&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          },
+          {
+            id: uid('acc'),
+            label: 'Polimento Técnico',
+            sublabel: 'Remoção de riscos e brilho profundo',
+            ctaLabel: 'Orçamento',
+            icon: 'wrench',
+            imageUrl:
+              'https://images.unsplash.com/photo-1520340356584-f9917d1eea6f?auto=format&fit=crop&w=900&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          },
+          {
+            id: uid('acc'),
+            label: 'Proteção & Vitrificação',
+            sublabel: 'Acabamento duradouro contra sol e chuva',
+            ctaLabel: 'Saber mais',
+            icon: 'shield',
+            imageUrl:
+              'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?auto=format&fit=crop&w=900&q=80',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1,
+            url: ''
+          }
+        ]
+      };
+    case 'image_card_button':
+      return {
+        id: uid('imgbtn'),
+        type: 'image_card_button',
+        aspectRatio: '16/10',
+        label: 'Atendimento Especializado',
+        sublabel: 'Fale com nossa equipe pelo WhatsApp',
+        badge: 'Destaque',
+        ctaLabel: 'Chamar agora',
+        icon: 'whatsapp',
+        imageUrl:
+          'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=900&q=80',
+        imagePosX: 50,
+        imagePosY: 50,
+        imageZoom: 1,
+        url: ''
+      };
+    case 'slideshow_card_button':
+      return {
+        id: uid('slideshow'),
+        type: 'slideshow_card_button',
+        aspectRatio: '16/10',
+        intervalMs: 3400,
+        order: 'sequential',
+        label: 'Ver galeria completa',
+        sublabel: 'Acesse todas as fotos em alta qualidade',
+        badge: 'Galeria',
+        icon: 'folder',
+        url: '',
+        images: [
+          {
+            id: uid('simg'),
+            imageUrl:
+              'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=900&q=80',
+            caption: '',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1
+          },
+          {
+            id: uid('simg'),
+            imageUrl:
+              'https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&w=900&q=80',
+            caption: '',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1
+          },
+          {
+            id: uid('simg'),
+            imageUrl:
+              'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=900&q=80',
+            caption: '',
+            imagePosX: 50,
+            imagePosY: 50,
+            imageZoom: 1
           }
         ]
       };

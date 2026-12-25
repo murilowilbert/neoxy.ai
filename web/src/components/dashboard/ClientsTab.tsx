@@ -37,7 +37,8 @@ import {
   CLIENT_HISTORY_SORT_OPTIONS,
   CLIENT_SALES_SORT_OPTIONS,
   NeoMonthPickerButton,
-  NeoSortButton
+  NeoSortButton,
+  NeoStatusDotFilterButton
 } from '../NeoToolbarControls';
 import {
   BillingItem,
@@ -1594,9 +1595,9 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
 
                 {modalSubTab === 'sales' && editingClient ? (
                   <div className="space-y-4" data-testid="client-sales-panel">
-                    {/* Barra de Pesquisa, Ordenação e Mês de Vendas */}
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                      <div className="relative flex-1">
+                    {/* Barra de Pesquisa + Linha compacta: Status (bolinha) / Filtrar / Data */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
                         <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
@@ -1608,49 +1609,37 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         />
                       </div>
 
-                      <NeoSortButton
-                        value={salesSort}
-                        options={CLIENT_SALES_SORT_OPTIONS}
-                        onChange={(k) => setSalesSort(k as any)}
-                        defaultLabel="Filtrar"
-                        testId="client-sales-sort-btn"
-                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <NeoStatusDotFilterButton
+                          value={salesStatusFilter}
+                          onChange={(k) => setSalesStatusFilter(k as any)}
+                          testId="client-sales-status-btn"
+                          ariaLabel="Filtrar status de vendas"
+                          options={[
+                            { key: 'ALL', label: 'Todos', dotClass: 'bg-[#0A0A0B] dark:bg-[#D4FF00]' },
+                            { key: 'IN_PROGRESS', label: 'Em andamento', dotClass: 'bg-sky-500' },
+                            { key: 'FINALIZED', label: 'Finalizados', dotClass: 'bg-emerald-500' },
+                            { key: 'DRAFT', label: 'Rascunho', dotClass: 'bg-zinc-400' }
+                          ]}
+                        />
 
-                      <NeoMonthPickerButton
-                        value={salesMonth}
-                        onChange={setSalesMonth}
-                        allLabel="Todos os meses"
-                        testId="client-sales-month-btn"
-                      />
-                    </div>
+                        <NeoSortButton
+                          value={salesSort}
+                          options={CLIENT_SALES_SORT_OPTIONS}
+                          onChange={(k) => setSalesSort(k as any)}
+                          defaultLabel="Filtrar"
+                          testId="client-sales-sort-btn"
+                          buttonClassName="nx-btn-sort h-10 pl-2.5 pr-2 text-xs inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap flex-1 sm:flex-initial min-w-0"
+                        />
 
-                    {/* Chips de status rápidos para Vendas */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      {(
-                        [
-                          { key: 'ALL', label: 'Todos', dot: 'bg-zinc-400' },
-                          { key: 'IN_PROGRESS', label: 'Em andamento', dot: 'bg-sky-500' },
-                          { key: 'FINALIZED', label: 'Finalizados', dot: 'bg-emerald-500' },
-                          { key: 'DRAFT', label: 'Rascunho', dot: 'bg-zinc-400' }
-                        ] as const
-                      ).map((opt) => {
-                        const active = salesStatusFilter === opt.key;
-                        return (
-                          <button
-                            key={`cli-sale-st-${opt.key}`}
-                            type="button"
-                            onClick={() => setSalesStatusFilter(opt.key)}
-                            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                              active
-                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
-                            }`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${opt.dot}`} />
-                            <span>{opt.label}</span>
-                          </button>
-                        );
-                      })}
+                        <NeoMonthPickerButton
+                          value={salesMonth}
+                          onChange={setSalesMonth}
+                          allLabel="Todos os meses"
+                          testId="client-sales-month-btn"
+                          buttonClassName="nx-btn-sort h-10 pl-2.5 pr-2 text-xs inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap flex-1 sm:flex-initial min-w-0"
+                        />
+                      </div>
                     </div>
 
                     {/* Resumo Financeiro de Vendas do Cliente (Fundo Branco) */}
@@ -1776,9 +1765,9 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                   </div>
                 ) : modalSubTab === 'billings' && editingClient ? (
                   <div className="space-y-4" data-testid="client-billings-panel">
-                    {/* Barra de Pesquisa, Filtro e Mês de Cobranças */}
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                      <div className="relative flex-1">
+                    {/* Barra de Pesquisa + Linha compacta: Status (bolinha) / Filtrar / Data */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
                         <Search className="w-4 h-4 text-[var(--nx-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
@@ -1790,54 +1779,39 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         />
                       </div>
 
-                      <NeoSortButton
-                        value={billingSort}
-                        options={CLIENT_HISTORY_SORT_OPTIONS}
-                        onChange={(k) => setBillingSort(k as any)}
-                        defaultLabel="Filtrar"
-                        testId="client-history-sort-btn"
-                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <NeoStatusDotFilterButton
+                          value={billingStatusFilter}
+                          onChange={(k) => setBillingStatusFilter(k as any)}
+                          testId="client-billings-status-btn"
+                          ariaLabel="Filtrar status de cobranças"
+                          options={[
+                            { key: 'ALL', label: 'Todos', dotClass: 'bg-[#0A0A0B] dark:bg-[#D4FF00]' },
+                            ...BILLING_STATUS_OPTIONS.filter((o) => o.key !== 'DRAFT').map((o) => ({
+                              key: o.key,
+                              label: o.label,
+                              dotClass: o.dotClass
+                            }))
+                          ]}
+                        />
 
-                      <NeoMonthPickerButton
-                        value={billingMonth}
-                        onChange={setBillingMonth}
-                        allLabel="Todos os meses"
-                        testId="client-history-month-btn"
-                      />
-                    </div>
+                        <NeoSortButton
+                          value={billingSort}
+                          options={CLIENT_HISTORY_SORT_OPTIONS}
+                          onChange={(k) => setBillingSort(k as any)}
+                          defaultLabel="Filtrar"
+                          testId="client-history-sort-btn"
+                          buttonClassName="nx-btn-sort h-10 pl-2.5 pr-2 text-xs inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap flex-1 sm:flex-initial min-w-0"
+                        />
 
-                    {/* Chips de status rápidos para Cobranças */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      <button
-                        type="button"
-                        onClick={() => setBillingStatusFilter('ALL')}
-                        className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                          billingStatusFilter === 'ALL'
-                            ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                            : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
-                        }`}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
-                        <span>Todos</span>
-                      </button>
-                      {BILLING_STATUS_OPTIONS.filter((o) => o.key !== 'DRAFT').map((opt) => {
-                        const active = billingStatusFilter === opt.key;
-                        return (
-                          <button
-                            key={`cli-bill-st-${opt.key}`}
-                            type="button"
-                            onClick={() => setBillingStatusFilter(opt.key)}
-                            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                              active
-                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
-                            }`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
-                            <span>{opt.label}</span>
-                          </button>
-                        );
-                      })}
+                        <NeoMonthPickerButton
+                          value={billingMonth}
+                          onChange={setBillingMonth}
+                          allLabel="Todos os meses"
+                          testId="client-history-month-btn"
+                          buttonClassName="nx-btn-sort h-10 pl-2.5 pr-2 text-xs inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap flex-1 sm:flex-initial min-w-0"
+                        />
+                      </div>
                     </div>
 
                     {/* Resumo Financeiro de Cobranças do Cliente (Fundo Branco) */}

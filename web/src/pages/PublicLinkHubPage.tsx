@@ -7,6 +7,7 @@ import {
   BellRing,
   BookOpen,
   CalendarPlus,
+  Car,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -14,7 +15,10 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  FileCheck2,
+  FolderOpen,
   Globe,
+  Images,
   Instagram,
   MapPin,
   Phone,
@@ -22,11 +26,17 @@ import {
   ShoppingBag,
   Tag,
   Truck,
+  Wrench,
   X
 } from 'lucide-react';
 import NeoxyLogo from '../components/NeoxyLogo';
 import { applyBrowserChromeColor, THEME_CHROME_COLORS } from '../components/ThemeProvider';
 import { WhatsAppBrandIcon } from '../components/WhatsAppContactPickerPopover';
+import {
+  AutoAccordionButtonsBlock,
+  ImageCardButtonBlock,
+  SlideshowCardButtonBlock
+} from '../components/linkhub/LinkHubButtonModules';
 import googleMapsLogo from '../assets/apps/google-maps.png';
 import wazeLogo from '../assets/apps/waze.png';
 import appleMapsLogo from '../assets/apps/apple-maps.png';
@@ -229,6 +239,18 @@ export function renderActionIcon(iconName?: string) {
       return <Globe className="w-5 h-5 shrink-0" />;
     case 'phone':
       return <Phone className="w-5 h-5 shrink-0" />;
+    case 'car':
+      return <Car className="w-5 h-5 shrink-0" />;
+    case 'shield':
+      return <ShieldCheck className="w-5 h-5 shrink-0" />;
+    case 'file':
+      return <FileCheck2 className="w-5 h-5 shrink-0" />;
+    case 'images':
+      return <Images className="w-5 h-5 shrink-0" />;
+    case 'folder':
+      return <FolderOpen className="w-5 h-5 shrink-0" />;
+    case 'wrench':
+      return <Wrench className="w-5 h-5 shrink-0" />;
     default:
       return <ExternalLink className="w-5 h-5 shrink-0" />;
   }
@@ -2459,6 +2481,94 @@ export const LinkHubCanvas: React.FC<{
                     </div>
                   )}
                 </section>
+              );
+            }
+
+            // 4B. MÓDULO A — BOTÕES EM SEQUÊNCIA COM EXPANSÃO AUTOMÁTICA (AUTO-ACCORDION COM TIMER CIRCULAR)
+            if (block.type === 'auto_accordion_buttons') {
+              return (
+                <AutoAccordionButtonsBlock
+                  key={block.id}
+                  block={block}
+                  theme={{
+                    surface: blockSurface,
+                    surfaceAlt: theme.surfaceAlt,
+                    border: theme.border,
+                    text: blockText,
+                    muted: theme.muted,
+                    accent: blockAccent,
+                    accentFg: theme.accentFg
+                  }}
+                  litSurfaceClass={litSurfaceClass}
+                  focusRingClass={focusRingClass}
+                  fonts={{
+                    cardTitle: fonts.cardTitle,
+                    buttonLabel: fonts.buttonLabel,
+                    body: fonts.body
+                  }}
+                  renderIcon={renderActionIcon}
+                  buildFramedImageStyle={buildFramedImageStyle}
+                  onItemClick={handleBlockClick}
+                  onManualSelect={(bId, label) => handleSlideSwipe(bId, label)}
+                />
+              );
+            }
+
+            // 4C. MÓDULO B — BOTÃO COM IMAGEM FIXA
+            if (block.type === 'image_card_button') {
+              return (
+                <ImageCardButtonBlock
+                  key={block.id}
+                  block={block}
+                  theme={{
+                    surface: blockSurface,
+                    surfaceAlt: theme.surfaceAlt,
+                    border: theme.border,
+                    text: blockText,
+                    muted: theme.muted,
+                    accent: blockAccent,
+                    accentFg: theme.accentFg
+                  }}
+                  litSurfaceClass={litSurfaceClass}
+                  focusRingClass={focusRingClass}
+                  fonts={{
+                    cardTitle: fonts.cardTitle,
+                    buttonLabel: fonts.buttonLabel,
+                    body: fonts.body
+                  }}
+                  renderIcon={renderActionIcon}
+                  buildFramedImageStyle={buildFramedImageStyle}
+                  onItemClick={handleBlockClick}
+                />
+              );
+            }
+
+            // 4D. MÓDULO C — BOTÃO COM GALERIA/SLIDESHOW DINÂMICO (PROPORÇÃO FIXA)
+            if (block.type === 'slideshow_card_button') {
+              return (
+                <SlideshowCardButtonBlock
+                  key={block.id}
+                  block={block}
+                  theme={{
+                    surface: blockSurface,
+                    surfaceAlt: theme.surfaceAlt,
+                    border: theme.border,
+                    text: blockText,
+                    muted: theme.muted,
+                    accent: blockAccent,
+                    accentFg: theme.accentFg
+                  }}
+                  litSurfaceClass={litSurfaceClass}
+                  focusRingClass={focusRingClass}
+                  fonts={{
+                    cardTitle: fonts.cardTitle,
+                    buttonLabel: fonts.buttonLabel,
+                    body: fonts.body
+                  }}
+                  renderIcon={renderActionIcon}
+                  buildFramedImageStyle={buildFramedImageStyle}
+                  onItemClick={handleBlockClick}
+                />
               );
             }
 

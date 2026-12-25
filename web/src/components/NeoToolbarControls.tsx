@@ -384,3 +384,139 @@ export const NeoMonthPickerButton: React.FC<NeoMonthPickerButtonProps> = ({
     </>
   );
 };
+
+export interface NeoStatusDotOption {
+  key: string;
+  label: string;
+  dotClass: string;
+}
+
+interface NeoStatusDotFilterButtonProps {
+  value: string;
+  options: NeoStatusDotOption[];
+  onChange: (nextKey: string) => void;
+  allKey?: string;
+  testId?: string;
+  ariaLabel?: string;
+  buttonClassName?: string;
+  dropdownWidth?: number;
+  align?: 'left' | 'right';
+}
+
+export const NeoStatusDotFilterButton: React.FC<NeoStatusDotFilterButtonProps> = ({
+  value,
+  options,
+  onChange,
+  allKey = 'ALL',
+  testId,
+  ariaLabel,
+  buttonClassName = 'nx-btn-sort h-10 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap shrink-0',
+  dropdownWidth = 200,
+  align = 'left'
+}) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ left: 0, top: 0 });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const activeOption = useMemo(
+    () => options.find((o) => o.key === value) || options[0],
+    [options, value]
+  );
+
+  const isFiltered = value !== allKey;
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        data-testid={testId}
+        title={`Status: ${activeOption?.label || ''}`}
+        aria-label={ariaLabel || `Status: ${activeOption?.label || ''}`}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={(e) => {
+          e.stopPropagation();
+          const rect = btnRef.current?.getBoundingClientRect();
+          if (rect) {
+            const estimatedHeight = Math.min(options.length * 38 + 20, 320);
+            const rawLeft = align === 'right' ? rect.right - dropdownWidth : rect.left;
+            setPos(clampPopoverPos(rawLeft, rect.bottom + 6, dropdownWidth, estimatedHeight));
+          }
+          setOpen((o) => !o);
+        }}
+        className={`${buttonClassName} ${isFiltered ? 'nx-btn-sort--active' : ''}`}
+      >
+        <span
+          className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeOption?.dotClass || 'bg-zinc-400'}`}
+          aria-hidden="true"
+        />
+        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0 -ml-0.5" />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            onClick={(e) => e.stopPropagation()}
+            data-testid={testId ? `${testId}-menu` : undefined}
+            style={{ left: pos.left, top: pos.top, width: dropdownWidth }}
+            className="fixed z-[10050] rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] shadow-xl p-1.5 space-y-0.5"
+          >
+            {options.map((opt) => {
+              const isActive = value === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  data-testid={testId ? `${testId}-opt-${opt.key}` : undefined}
+                  onClick={() => {
+                    onChange(opt.key);
+                    setOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors text-left ${
+                    isActive
+                      ? 'bg-[#0A0A0B] text-[#D4FF00] dark:bg-[#D4FF00] dark:text-[#0A0A0B] font-semibold'
+                      : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${opt.dotClass}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate leading-none">{opt.label}</span>
+                  </span>
+                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};

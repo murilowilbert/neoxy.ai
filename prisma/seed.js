@@ -1860,6 +1860,10 @@ async function main() {
     13
   );
 
+  // Novas páginas LinkHub: Moura Estética Automotiva & ABG Despachante
+  const { seedNewLinkHubClients } = require('../scripts/seed_linkhub_clients');
+  await seedNewLinkHubClients(prisma, defaultPassHash);
+
   console.log('✅ Seed completo finalizado com sucesso!');
   console.log('--------------------------------------------------');
   console.log('🔑 Credenciais de Acesso (Senha padrão: neo123):');

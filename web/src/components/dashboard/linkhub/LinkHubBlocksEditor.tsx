@@ -8,6 +8,8 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Images,
+  Layers,
   LayoutGrid,
   Link2,
   Palette,
@@ -101,6 +103,28 @@ function getBlockMeta(block: any): { icon: React.ReactNode; title: string; subti
         icon: <Link2 className="w-4 h-4" />,
         title: 'Botões de Ação',
         subtitle: `${Array.isArray(block.items) ? block.items.length : 0} botões`
+      };
+    case 'auto_accordion_buttons':
+      return {
+        icon: <Layers className="w-4 h-4" />,
+        title: block.sectionTitle || 'Botões Auto-Expansíveis',
+        subtitle: `${Array.isArray(block.items) ? block.items.length : 0} itens · Timer ${
+          ((Number(block.intervalMs) || 4800) / 1000).toFixed(1)
+        }s`
+      };
+    case 'image_card_button':
+      return {
+        icon: <ImageIcon className="w-4 h-4" />,
+        title: block.label || 'Botão com Imagem Fixa',
+        subtitle: `Imagem fixa · ${block.aspectRatio || '16/10'}`
+      };
+    case 'slideshow_card_button':
+      return {
+        icon: <Images className="w-4 h-4" />,
+        title: block.label || 'Botão com Slideshow',
+        subtitle: `${Array.isArray(block.images) ? block.images.length : 0} fotos · ${
+          block.order === 'random' ? 'Aleatória' : 'Sequencial'
+        }`
       };
     case 'social_circles':
       return {
@@ -1718,6 +1742,597 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
                         />
                         <label>Link de destino</label>
                       </div>
+                    </div>
+                  )}
+
+                  {/* 10. MÓDULO A — BOTÕES AUTO-EXPANSÍVEIS COM TIMER CIRCULAR */}
+                  {block.type === 'auto_accordion_buttons' && (
+                    <div className="space-y-3">
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={block.sectionTitle || ''}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({ ...b, sectionTitle: e.target.value }))
+                          }
+                        />
+                        <label>Título da seção (opcional)</label>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)]">
+                            Tempo por botão
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {[3000, 4800, 6000, 8000].map((ms) => (
+                              <button
+                                key={ms}
+                                type="button"
+                                onClick={() =>
+                                  updateBlock(block.id, (b) => ({ ...b, intervalMs: ms }))
+                                }
+                                className={`h-7 rounded-lg text-[10.5px] font-bold border transition-colors ${
+                                  (Number(block.intervalMs) || 4800) === ms
+                                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                }`}
+                              >
+                                {ms === 4800 ? '4.8s' : `${ms / 1000}s`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)]">
+                            Proporção da foto
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(['16/10', '16/9', '4/3'] as const).map((ratio) => (
+                              <button
+                                key={ratio}
+                                type="button"
+                                onClick={() =>
+                                  updateBlock(block.id, (b) => ({ ...b, aspectRatio: ratio }))
+                                }
+                                className={`h-7 rounded-lg text-[10.5px] font-bold border transition-colors ${
+                                  (block.aspectRatio || '16/10') === ratio
+                                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                }`}
+                              >
+                                {ratio}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {(Array.isArray(block.items) ? block.items : []).map(
+                          (item: any, idx: number) => (
+                            <div
+                              key={item.id || idx}
+                              className="p-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-[var(--nx-text)]">
+                                  Botão {idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, (b) => ({
+                                      ...b,
+                                      items: (b.items || []).filter((_: any, i: number) => i !== idx)
+                                    }))
+                                  }
+                                  className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-500/10 inline-flex items-center justify-center"
+                                  aria-label="Remover botão"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <ImageFrameEditor
+                                tenantSlug={tenantSlug}
+                                label={`Foto do botão ${idx + 1}`}
+                                aspectClass={
+                                  block.aspectRatio === '16/9'
+                                    ? 'aspect-video'
+                                    : block.aspectRatio === '4/3'
+                                    ? 'aspect-[4/3]'
+                                    : 'aspect-[16/10]'
+                                }
+                                imageUrl={item.imageUrl}
+                                imagePosX={item.imagePosX}
+                                imagePosY={item.imagePosY}
+                                imageZoom={item.imageZoom}
+                                onNotify={onNotify}
+                                onChange={(patch) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    items: b.items.map((it: any, i: number) =>
+                                      i === idx ? { ...it, ...patch } : it
+                                    )
+                                  }))
+                                }
+                              />
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="nx-field !mb-0">
+                                  <input
+                                    type="text"
+                                    placeholder=" "
+                                    value={item.label || ''}
+                                    onChange={(e) =>
+                                      updateBlock(block.id, (b) => ({
+                                        ...b,
+                                        items: b.items.map((it: any, i: number) =>
+                                          i === idx ? { ...it, label: e.target.value } : it
+                                        )
+                                      }))
+                                    }
+                                  />
+                                  <label>Título do botão</label>
+                                </div>
+                                <div className="nx-field !mb-0">
+                                  <input
+                                    type="text"
+                                    placeholder=" "
+                                    value={item.badge || ''}
+                                    onChange={(e) =>
+                                      updateBlock(block.id, (b) => ({
+                                        ...b,
+                                        items: b.items.map((it: any, i: number) =>
+                                          i === idx ? { ...it, badge: e.target.value } : it
+                                        )
+                                      }))
+                                    }
+                                  />
+                                  <label>Selo (opcional)</label>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="nx-field !mb-0">
+                                  <input
+                                    type="text"
+                                    placeholder=" "
+                                    value={item.sublabel || ''}
+                                    onChange={(e) =>
+                                      updateBlock(block.id, (b) => ({
+                                        ...b,
+                                        items: b.items.map((it: any, i: number) =>
+                                          i === idx ? { ...it, sublabel: e.target.value } : it
+                                        )
+                                      }))
+                                    }
+                                  />
+                                  <label>Subtítulo</label>
+                                </div>
+                                <div className="nx-field !mb-0">
+                                  <input
+                                    type="text"
+                                    placeholder=" "
+                                    value={item.ctaLabel || ''}
+                                    onChange={(e) =>
+                                      updateBlock(block.id, (b) => ({
+                                        ...b,
+                                        items: b.items.map((it: any, i: number) =>
+                                          i === idx ? { ...it, ctaLabel: e.target.value } : it
+                                        )
+                                      }))
+                                    }
+                                  />
+                                  <label>Botão na foto</label>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1">
+                                {LINK_HUB_ICON_OPTIONS.slice(0, 12).map((ico) => (
+                                  <button
+                                    key={ico.id}
+                                    type="button"
+                                    title={ico.label}
+                                    onClick={() =>
+                                      updateBlock(block.id, (b) => ({
+                                        ...b,
+                                        items: b.items.map((it: any, i: number) =>
+                                          i === idx ? { ...it, icon: ico.id } : it
+                                        )
+                                      }))
+                                    }
+                                    className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
+                                      item.icon === ico.id
+                                        ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                        : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                    }`}
+                                  >
+                                    {renderActionIcon(ico.id)}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="nx-field !mb-0">
+                                <input
+                                  type="url"
+                                  placeholder=" "
+                                  value={item.url || ''}
+                                  onChange={(e) =>
+                                    updateBlock(block.id, (b) => ({
+                                      ...b,
+                                      items: b.items.map((it: any, i: number) =>
+                                        i === idx ? { ...it, url: e.target.value } : it
+                                      )
+                                    }))
+                                  }
+                                />
+                                <label>Link de destino</label>
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(block.id, (b) => ({
+                            ...b,
+                            items: [
+                              ...(Array.isArray(b.items) ? b.items : []),
+                              {
+                                id: `acc-${Date.now().toString(36)}`,
+                                label: 'Novo serviço',
+                                sublabel: 'Descrição curta',
+                                ctaLabel: 'Saiba mais',
+                                icon: 'car',
+                                imageUrl: '',
+                                imagePosX: 50,
+                                imagePosY: 50,
+                                imageZoom: 1,
+                                url: ''
+                              }
+                            ]
+                          }))
+                        }
+                        className="w-full h-9 rounded-xl border border-dashed border-[var(--nx-border-strong)] text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar botão ao ciclo
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 11. MÓDULO B — BOTÃO COM IMAGEM FIXA */}
+                  {block.type === 'image_card_button' && (
+                    <div className="space-y-3">
+                      <ImageFrameEditor
+                        tenantSlug={tenantSlug}
+                        label="Foto fixa do botão"
+                        aspectClass={
+                          block.aspectRatio === '16/9'
+                            ? 'aspect-video'
+                            : block.aspectRatio === '4/3'
+                            ? 'aspect-[4/3]'
+                            : 'aspect-[16/10]'
+                        }
+                        imageUrl={block.imageUrl}
+                        imagePosX={block.imagePosX}
+                        imagePosY={block.imagePosY}
+                        imageZoom={block.imageZoom}
+                        onNotify={onNotify}
+                        onChange={(patch) => updateBlock(block.id, (b) => ({ ...b, ...patch }))}
+                      />
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['16/10', '16/9', '4/3'] as const).map((ratio) => (
+                          <button
+                            key={ratio}
+                            type="button"
+                            onClick={() =>
+                              updateBlock(block.id, (b) => ({ ...b, aspectRatio: ratio }))
+                            }
+                            className={`h-8 rounded-lg text-[11px] font-bold border transition-colors ${
+                              (block.aspectRatio || '16/10') === ratio
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                            }`}
+                          >
+                            Proporção {ratio}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.label || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, label: e.target.value }))
+                            }
+                          />
+                          <label>Título do botão</label>
+                        </div>
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.badge || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, badge: e.target.value }))
+                            }
+                          />
+                          <label>Selo (opcional)</label>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.sublabel || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, sublabel: e.target.value }))
+                            }
+                          />
+                          <label>Subtítulo</label>
+                        </div>
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.ctaLabel || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, ctaLabel: e.target.value }))
+                            }
+                          />
+                          <label>Botão na foto</label>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {LINK_HUB_ICON_OPTIONS.slice(0, 12).map((ico) => (
+                          <button
+                            key={ico.id}
+                            type="button"
+                            title={ico.label}
+                            onClick={() =>
+                              updateBlock(block.id, (b) => ({ ...b, icon: ico.id }))
+                            }
+                            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
+                              block.icon === ico.id
+                                ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                            }`}
+                          >
+                            {renderActionIcon(ico.id)}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="url"
+                          placeholder=" "
+                          value={block.url || ''}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({ ...b, url: e.target.value }))
+                          }
+                        />
+                        <label>Link de destino</label>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 12. MÓDULO C — BOTÃO COM GALERIA / SLIDESHOW (PROPORÇÃO FIXA) */}
+                  {block.type === 'slideshow_card_button' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)]">
+                            Ordem das fotos
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                { id: 'sequential', label: 'Sequencial' },
+                                { id: 'random', label: 'Aleatória' }
+                              ] as const
+                            ).map((mode) => (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() =>
+                                  updateBlock(block.id, (b) => ({ ...b, order: mode.id }))
+                                }
+                                className={`h-7 rounded-lg text-[10.5px] font-bold border transition-colors ${
+                                  (block.order || 'sequential') === mode.id
+                                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                }`}
+                              >
+                                {mode.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--nx-muted)]">
+                            Proporção fixa
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(['16/10', '16/9', '4/3'] as const).map((ratio) => (
+                              <button
+                                key={ratio}
+                                type="button"
+                                onClick={() =>
+                                  updateBlock(block.id, (b) => ({ ...b, aspectRatio: ratio }))
+                                }
+                                className={`h-7 rounded-lg text-[10.5px] font-bold border transition-colors ${
+                                  (block.aspectRatio || '16/10') === ratio
+                                    ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B]'
+                                    : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                }`}
+                              >
+                                {ratio}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.label || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, label: e.target.value }))
+                            }
+                          />
+                          <label>Título do botão</label>
+                        </div>
+                        <div className="nx-field !mb-0">
+                          <input
+                            type="text"
+                            placeholder=" "
+                            value={block.badge || ''}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({ ...b, badge: e.target.value }))
+                            }
+                          />
+                          <label>Selo (opcional)</label>
+                        </div>
+                      </div>
+
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="text"
+                          placeholder=" "
+                          value={block.sublabel || ''}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({ ...b, sublabel: e.target.value }))
+                          }
+                        />
+                        <label>Subtítulo</label>
+                      </div>
+
+                      <div className="nx-field !mb-0">
+                        <input
+                          type="url"
+                          placeholder=" "
+                          value={block.url || ''}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({ ...b, url: e.target.value }))
+                          }
+                        />
+                        <label>Link de destino (ex.: Google Drive)</label>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {(Array.isArray(block.images) ? block.images : []).map(
+                          (img: any, idx: number) => (
+                            <div
+                              key={img.id || idx}
+                              className="p-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-[var(--nx-text)]">
+                                  Foto {idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, (b) => ({
+                                      ...b,
+                                      images: (b.images || []).filter(
+                                        (_: any, i: number) => i !== idx
+                                      )
+                                    }))
+                                  }
+                                  className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-500/10 inline-flex items-center justify-center"
+                                  aria-label="Remover foto"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <ImageFrameEditor
+                                tenantSlug={tenantSlug}
+                                label={`Imagem ${idx + 1}`}
+                                aspectClass={
+                                  block.aspectRatio === '16/9'
+                                    ? 'aspect-video'
+                                    : block.aspectRatio === '4/3'
+                                    ? 'aspect-[4/3]'
+                                    : 'aspect-[16/10]'
+                                }
+                                imageUrl={img.imageUrl}
+                                imagePosX={img.imagePosX}
+                                imagePosY={img.imagePosY}
+                                imageZoom={img.imageZoom}
+                                onNotify={onNotify}
+                                onChange={(patch) =>
+                                  updateBlock(block.id, (b) => ({
+                                    ...b,
+                                    images: b.images.map((itemImg: any, i: number) =>
+                                      i === idx ? { ...itemImg, ...patch } : itemImg
+                                    )
+                                  }))
+                                }
+                              />
+                              <div className="nx-field !mb-0">
+                                <input
+                                  type="text"
+                                  placeholder=" "
+                                  value={img.caption || ''}
+                                  onChange={(e) =>
+                                    updateBlock(block.id, (b) => ({
+                                      ...b,
+                                      images: b.images.map((itemImg: any, i: number) =>
+                                        i === idx ? { ...itemImg, caption: e.target.value } : itemImg
+                                      )
+                                    }))
+                                  }
+                                />
+                                <label>Legenda curta (opcional)</label>
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(block.id, (b) => ({
+                            ...b,
+                            images: [
+                              ...(Array.isArray(b.images) ? b.images : []),
+                              {
+                                id: `simg-${Date.now().toString(36)}`,
+                                imageUrl: '',
+                                caption: '',
+                                imagePosX: 50,
+                                imagePosY: 50,
+                                imageZoom: 1
+                              }
+                            ]
+                          }))
+                        }
+                        className="w-full h-9 rounded-xl border border-dashed border-[var(--nx-border-strong)] text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar foto ao slideshow
+                      </button>
                     </div>
                   )}
 

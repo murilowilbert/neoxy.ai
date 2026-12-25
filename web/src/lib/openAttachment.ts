@@ -30,26 +30,26 @@ function base64DataUrlToBlob(dataUrl: string, fallbackMime?: string): Blob | nul
   return new Blob([bytes], { type: fallbackMime || mime });
 }
 
-function openBlobUrl(objectUrl: string, popup: Window | null, fileName?: string) {
-  if (popup && !popup.closed) {
-    popup.location.href = objectUrl;
-  } else {
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    if (fileName) {
-      link.setAttribute('data-filename', fileName);
-    }
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+/**
+ * Abre a URL em exatamente UMA nova aba com `noopener noreferrer`.
+ * Evita `window.open(..., '_blank', 'noopener,noreferrer')` porque a spec HTML
+ * sempre retorna `null` nesse modo, causando disparo duplicado quando há fallback.
+ */
+function openUrlInSingleTab(url: string, fileName?: string) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  if (fileName) {
+    link.setAttribute('data-filename', fileName);
   }
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 /**
- * Abre um anexo (PDF, XML ou imagem) com segurança em nova aba.
+ * Abre um anexo (PDF, XML ou imagem) com segurança em uma única nova aba.
  * Suporta URLs `/uploads/...`, `http(s)://`, `blob:`, endpoints autenticados `/api/...`
  * e `data:` restritos a tipos seguros (PDF, XML e imagens).
  */
@@ -78,47 +78,33 @@ export async function openAttachmentUrl(
       throw new Error('Formato de arquivo embutido não suportado para visualização direta.');
     }
     const objectUrl = URL.createObjectURL(blob);
-    const popup = window.open('', '_blank', 'noopener,noreferrer');
-    openBlobUrl(objectUrl, popup, fileName);
+    openUrlInSingleTab(objectUrl, fileName);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     return true;
   }
 
   // Caso 2: endpoint autenticado `/api/...`
   if (/^\/api\//.test(trimmed)) {
-    const popup = window.open('', '_blank', 'noopener,noreferrer');
-    try {
-      const token = getToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const res = await fetch(trimmed, { method: 'GET', headers });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `Erro HTTP ${res.status} ao abrir documento.`);
-      }
-      const blob = await res.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      openBlobUrl(objectUrl, popup, fileName);
-      return true;
-    } catch (err) {
-      if (popup && !popup.closed) popup.close();
-      throw err;
+    const token = getToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
     }
+    const res = await fetch(trimmed, { method: 'GET', headers });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Erro HTTP ${res.status} ao abrir documento.`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    openUrlInSingleTab(objectUrl, fileName);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    return true;
   }
 
   // Caso 3: `/uploads/...`, `https://`, `http://`, `blob:`
   if (isSafeDirectUrl(trimmed)) {
-    const opened = window.open(trimmed, '_blank', 'noopener,noreferrer');
-    if (!opened) {
-      const link = document.createElement('a');
-      link.href = trimmed;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
+    openUrlInSingleTab(trimmed, fileName);
     return true;
   }
 
