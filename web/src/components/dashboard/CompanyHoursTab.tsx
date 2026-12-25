@@ -9,7 +9,6 @@ import {
   Share2,
   Check,
   Building2,
-  Sparkles,
   ArrowUpRight,
   Search,
   Star,
@@ -807,7 +806,7 @@ export const CompanyHoursTab: React.FC<CompanyHoursTabProps> = ({
             <div className="p-4 rounded-2xl bg-[var(--nx-bg)] border border-[var(--nx-border)] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[var(--nx-text)]">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--nx-volt-ink)]" />
+                  <MapPin className="w-3.5 h-3.5 text-[var(--nx-volt-ink)]" />
                   <span>Google Maps & Avaliação Google (preenchimento automático)</span>
                 </div>
                 <button

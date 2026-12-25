@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  ExternalLink,
   FileText,
   Loader2,
   Receipt,
@@ -9,6 +10,7 @@ import {
   X
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import { openAttachmentUrl } from '../../../lib/openAttachment';
 import { CustomDatePicker } from '../../CustomDatePicker';
 import { formatCurrencyFromNumberBrl } from '../../NumberField';
 import { SalesQuoteItem } from './types';
@@ -332,18 +334,32 @@ export const GenerateBillingModal: React.FC<GenerateBillingModalProps> = ({
                 {nfDoc && (
                   <div
                     data-testid="generate-billing-nf-pill"
-                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)]"
+                    className="flex items-center rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] transition-colors overflow-hidden"
                   >
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] text-[10px] font-bold shrink-0">
-                      Nota Fiscal
-                    </span>
-                    <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
-                    <span className="text-xs text-[var(--nx-text)] truncate flex-1">{nfDoc.fileName}</span>
+                    <button
+                      type="button"
+                      data-testid="generate-billing-nf-open-btn"
+                      title="Clique para abrir o documento"
+                      onClick={() => {
+                        openAttachmentUrl(nfDoc.fileUrl, nfDoc.fileName, nfDoc.mimeType).catch((err: any) => {
+                          onNotify(err?.message || 'Não foi possível abrir a Nota Fiscal.');
+                        });
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-2 flex-1 min-w-0 text-left hover:bg-[var(--nx-surface-alt)] transition-colors cursor-pointer"
+                    >
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--nx-primary-soft)] text-[var(--nx-primary)] text-[10px] font-bold shrink-0">
+                        Nota Fiscal
+                      </span>
+                      <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+                      <span className="text-xs text-[var(--nx-text)] truncate flex-1">{nfDoc.fileName}</span>
+                      <ExternalLink className="w-3 h-3 text-[var(--nx-subtle)] shrink-0" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setNfDoc(null)}
                       aria-label="Remover Nota Fiscal"
-                      className="w-6 h-6 rounded-md text-[var(--nx-subtle)] hover:text-rose-500 hover:bg-[var(--nx-surface-alt)] flex items-center justify-center shrink-0"
+                      title="Remover Nota Fiscal"
+                      className="w-8 self-stretch border-l border-[var(--nx-border)] text-[var(--nx-subtle)] hover:text-rose-500 hover:bg-[var(--nx-surface-alt)] flex items-center justify-center shrink-0 transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -352,18 +368,32 @@ export const GenerateBillingModal: React.FC<GenerateBillingModalProps> = ({
                 {boletoDoc && (
                   <div
                     data-testid="generate-billing-boleto-pill"
-                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)]"
+                    className="flex items-center rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] transition-colors overflow-hidden"
                   >
-                    <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 text-[10px] font-bold shrink-0">
-                      Boleto
-                    </span>
-                    <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
-                    <span className="text-xs text-[var(--nx-text)] truncate flex-1">{boletoDoc.fileName}</span>
+                    <button
+                      type="button"
+                      data-testid="generate-billing-boleto-open-btn"
+                      title="Clique para abrir o documento"
+                      onClick={() => {
+                        openAttachmentUrl(boletoDoc.fileUrl, boletoDoc.fileName, boletoDoc.mimeType).catch((err: any) => {
+                          onNotify(err?.message || 'Não foi possível abrir o Boleto.');
+                        });
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-2 flex-1 min-w-0 text-left hover:bg-[var(--nx-surface-alt)] transition-colors cursor-pointer"
+                    >
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 text-[10px] font-bold shrink-0">
+                        Boleto
+                      </span>
+                      <FileText className="w-3.5 h-3.5 text-[var(--nx-muted)] shrink-0" />
+                      <span className="text-xs text-[var(--nx-text)] truncate flex-1">{boletoDoc.fileName}</span>
+                      <ExternalLink className="w-3 h-3 text-[var(--nx-subtle)] shrink-0" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setBoletoDoc(null)}
                       aria-label="Remover Boleto"
-                      className="w-6 h-6 rounded-md text-[var(--nx-subtle)] hover:text-rose-500 hover:bg-[var(--nx-surface-alt)] flex items-center justify-center shrink-0"
+                      title="Remover Boleto"
+                      className="w-8 self-stretch border-l border-[var(--nx-border)] text-[var(--nx-subtle)] hover:text-rose-500 hover:bg-[var(--nx-surface-alt)] flex items-center justify-center shrink-0 transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

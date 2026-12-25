@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileDown,
   FileText,
   FolderArchive,
@@ -27,6 +28,7 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch } from '../../lib/api';
+import { openAttachmentUrl } from '../../lib/openAttachment';
 import { useConfirmDialog } from '../ConfirmDialogProvider';
 import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
@@ -1044,6 +1046,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       onNotify(err.message || 'Não foi possível enviar a cobrança por e-mail.');
     } finally {
       setBusyActionId(null);
+    }
+  }
+
+  async function handleOpenAttachedFile(url: string, fileName?: string, mimeType?: string) {
+    try {
+      await openAttachmentUrl(url, fileName, mimeType);
+    } catch (err: any) {
+      onNotify(err?.message || 'Não foi possível abrir o documento.');
     }
   }
 
@@ -2452,17 +2462,34 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   {(form.nfFileUrl || form.boletoFileUrl) && (
                     <div className="mt-3 pt-3 border-t border-[var(--nx-border)] flex flex-wrap gap-2">
                       {form.nfFileUrl && (
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs">
-                          <FileText className="w-3.5 h-3.5 text-[var(--nx-primary)]" />
-                          <span className="font-medium text-[var(--nx-text)] truncate max-w-[220px]">
-                            {form.nfFileName || 'Nota Fiscal anexada'}
-                          </span>
+                        <div className="inline-flex items-center rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] transition-colors text-xs overflow-hidden max-w-full">
                           <button
                             type="button"
+                            data-testid="billing-attached-nf-open-btn"
+                            title="Clique para abrir o documento"
+                            onClick={() =>
+                              handleOpenAttachedFile(
+                                form.nfFileUrl,
+                                form.nfFileName || 'Nota Fiscal',
+                                form.nfMimeType || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--nx-surface-alt)] transition-colors cursor-pointer min-w-0"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[var(--nx-primary)] shrink-0" />
+                            <span className="font-medium text-[var(--nx-text)] truncate max-w-[220px]">
+                              {form.nfFileName || 'Nota Fiscal anexada'}
+                            </span>
+                            <ExternalLink className="w-3 h-3 text-[var(--nx-subtle)] shrink-0" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Remover Nota Fiscal"
+                            title="Remover Nota Fiscal"
                             onClick={() =>
                               setForm((p) => ({ ...p, nfFileUrl: '', nfFileName: '', nfMimeType: '' }))
                             }
-                            className="text-[var(--nx-subtle)] hover:text-[var(--nx-error)]"
+                            className="border-l border-[var(--nx-border)] px-2 py-1.5 text-[var(--nx-subtle)] hover:text-[var(--nx-error)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -2470,13 +2497,30 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       )}
 
                       {form.boletoFileUrl && (
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs">
-                          <Receipt className="w-3.5 h-3.5 text-emerald-500" />
-                          <span className="font-medium text-[var(--nx-text)] truncate max-w-[220px]">
-                            {form.boletoFileName || 'Boleto anexado'}
-                          </span>
+                        <div className="inline-flex items-center rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] hover:border-[var(--nx-primary)] transition-colors text-xs overflow-hidden max-w-full">
                           <button
                             type="button"
+                            data-testid="billing-attached-boleto-open-btn"
+                            title="Clique para abrir o documento"
+                            onClick={() =>
+                              handleOpenAttachedFile(
+                                form.boletoFileUrl,
+                                form.boletoFileName || 'Boleto',
+                                form.boletoMimeType || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--nx-surface-alt)] transition-colors cursor-pointer min-w-0"
+                          >
+                            <Receipt className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span className="font-medium text-[var(--nx-text)] truncate max-w-[220px]">
+                              {form.boletoFileName || 'Boleto anexado'}
+                            </span>
+                            <ExternalLink className="w-3 h-3 text-[var(--nx-subtle)] shrink-0" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Remover Boleto"
+                            title="Remover Boleto"
                             onClick={() =>
                               setForm((p) => ({
                                 ...p,
@@ -2485,7 +2529,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                                 boletoMimeType: ''
                               }))
                             }
-                            className="text-[var(--nx-subtle)] hover:text-[var(--nx-error)]"
+                            className="border-l border-[var(--nx-border)] px-2 py-1.5 text-[var(--nx-subtle)] hover:text-[var(--nx-error)] hover:bg-[var(--nx-surface-alt)] transition-colors"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>

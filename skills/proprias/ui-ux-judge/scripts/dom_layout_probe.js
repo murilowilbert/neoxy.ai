@@ -99,7 +99,12 @@
       nativeControls: [],
       brokenImages: [],
       darkModeLightLeaks: [],
-      lowContrastText: []
+      lowContrastText: [],
+      unmaskedHorizontalScrollers: [],
+      greyControlsInWhiteModals: [],
+      rawBrowserCheckboxes: [],
+      mobileGiantShortInputs: [],
+      uncontainedFloatingStrips: []
     };
 
     // 1. Overflow horizontal — maiores infratores
@@ -347,6 +352,152 @@
       }
     });
 
+    // 10. Scrollers horizontais sem máscara de blur/fade lateral (corte seco) e faixas soltas sobre o canvas --nx-bg
+    document.querySelectorAll('div, nav, ul, section').forEach((el) => {
+      if (!isVisible(el)) return;
+      const cs = getComputedStyle(el);
+      const isScrollX = (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 8;
+      if (!isScrollX) return;
+      if (el.closest('table') || el.querySelector('table')) return;
+      const r = el.getBoundingClientRect();
+      if (r.height > 140 || r.height < 28) return;
+
+      // Verifica se possui wrapper com data-fade-edges="true" ou overlay lateral gradient pointer-events-none
+      if (report.unmaskedHorizontalScrollers.length < 12) {
+        const parent = el.parentElement;
+        const hasFadeAttr =
+          el.getAttribute('data-fade-edges') === 'true' ||
+          Boolean(el.closest('[data-fade-edges="true"]'));
+        const hasGradientOverlay = Boolean(
+          parent &&
+            Array.from(parent.children).some((sib) => {
+              if (sib === el) return false;
+              const s = getComputedStyle(sib);
+              return (
+                s.pointerEvents === 'none' &&
+                s.position === 'absolute' &&
+                /gradient/i.test(s.backgroundImage || '')
+              );
+            })
+        );
+        if (!hasFadeAttr && !hasGradientOverlay) {
+          report.unmaskedHorizontalScrollers.push({
+            ...describeEl(el),
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            height: Math.round(r.height)
+          });
+        }
+      }
+
+      // Verifica se faixa horizontal compacta está jogada diretamente no fundo da página (--nx-bg) sem card
+      if (r.height <= 120 && report.uncontainedFloatingStrips.length < 12) {
+        let cur = el.parentElement;
+        let insideCard = false;
+        while (cur && cur !== document.body) {
+          const s = getComputedStyle(cur);
+          const bg = parseRgb(s.backgroundColor);
+          const hasBorder =
+            (parseFloat(s.borderTopWidth) || 0) >= 1 &&
+            (parseFloat(s.borderLeftWidth) || 0) >= 1 &&
+            (parseFloat(s.borderRightWidth) || 0) >= 1 &&
+            (parseFloat(s.borderBottomWidth) || 0) >= 1;
+          const isSurface =
+            Boolean(bg && bg.a >= 0.85) &&
+            (isDark ? luminance(bg) > 0.008 && luminance(bg) < 0.25 : luminance(bg) > 0.96);
+          if (
+            cur.classList.contains('nx-spotlight-card') ||
+            cur.getAttribute('role') === 'dialog' ||
+            (hasBorder && isSurface)
+          ) {
+            insideCard = true;
+            break;
+          }
+          cur = cur.parentElement;
+        }
+        if (!insideCard) {
+          report.uncontainedFloatingStrips.push({
+            ...describeEl(el),
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            height: Math.round(r.height)
+          });
+        }
+      }
+    });
+
+    // 11. Inputs/textareas/botões secundários cinzas dentro de modais brancos (modo claro)
+    if (!isDark) {
+      document.querySelectorAll('[role="dialog"]').forEach((dialog) => {
+        if (!isVisible(dialog)) return;
+        const dbg = effectiveBg(dialog);
+        if (!dbg || luminance(dbg) < 0.95) return;
+        dialog.querySelectorAll('input, textarea, button').forEach((ctrl) => {
+          if (!isVisible(ctrl) || report.greyControlsInWhiteModals.length >= 12) return;
+          if (ctrl.hasAttribute('disabled')) return;
+          const type = (ctrl.getAttribute('type') || '').toLowerCase();
+          if (['checkbox', 'radio', 'hidden', 'file', 'range', 'color'].includes(type)) return;
+          if (ctrl.tagName === 'BUTTON') {
+            const cls = typeof ctrl.className === 'string' ? ctrl.className : '';
+            if (cls.includes('nx-btn-primary') || cls.includes('bg-[#0A0A0B]') || cls.includes('bg-[#D4FF00]')) return;
+            // Ignora botões ghost quadrados/pequenos de ícone
+            const br = ctrl.getBoundingClientRect();
+            if (br.width <= 44 && br.height <= 44) return;
+          }
+          const bg = parseRgb(getComputedStyle(ctrl).backgroundColor);
+          if (!bg || bg.a < 0.8) return;
+          const isNeutralGrey =
+            Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b) <= 10 &&
+            bg.r >= 230 &&
+            bg.r <= 249 &&
+            bg.g >= 230 &&
+            bg.g <= 249 &&
+            bg.b >= 230 &&
+            bg.b <= 249;
+          if (isNeutralGrey) {
+            report.greyControlsInWhiteModals.push({
+              ...describeEl(ctrl),
+              backgroundColor: getComputedStyle(ctrl).backgroundColor
+            });
+          }
+        });
+      });
+    }
+
+    // 12. Checkboxes nativos fora do padrão .nx-checkbox
+    document.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      if (!isVisible(cb) || report.rawBrowserCheckboxes.length >= 12) return;
+      const cls = typeof cb.className === 'string' ? cb.className : '';
+      if (cls.includes('nx-checkbox') || cls.includes('sr-only')) return;
+      report.rawBrowserCheckboxes.push(describeEl(cb));
+    });
+
+    // 13. Campos curtos ocupando linha inteira no mobile (390px)
+    if (isMobile) {
+      const shortFieldRe = /\b(cep|uf|nº|n°|número|duração|horário|sku|unidade)\b/i;
+      document.querySelectorAll('input[type="text"], input[type="number"], input:not([type])').forEach((inp) => {
+        if (!isVisible(inp) || report.mobileGiantShortInputs.length >= 12) return;
+        const label = [
+          inp.getAttribute('placeholder') || '',
+          inp.getAttribute('aria-label') || '',
+          inp.getAttribute('name') || ''
+        ].join(' ');
+        if (!shortFieldRe.test(label)) return;
+        const parent = inp.closest('form, [role="dialog"], .space-y-3, .space-y-4') || inp.parentElement;
+        if (!parent) return;
+        const ir = inp.getBoundingClientRect();
+        const pr = parent.getBoundingClientRect();
+        if (pr.width >= 260 && ir.width / pr.width > 0.82) {
+          report.mobileGiantShortInputs.push({
+            ...describeEl(inp),
+            inputWidth: Math.round(ir.width),
+            containerWidth: Math.round(pr.width),
+            widthPct: Math.round((ir.width / pr.width) * 100)
+          });
+        }
+      });
+    }
+
     report.summary = {
       horizontalOverflow: report.horizontalOverflow.hasOverflow,
       emptyVoidsCount: report.emptyVoids.length,
@@ -358,7 +509,12 @@
       nativeControlsCount: report.nativeControls.length,
       brokenImagesCount: report.brokenImages.length,
       darkModeLightLeaksCount: report.darkModeLightLeaks.length,
-      lowContrastTextCount: report.lowContrastText.length
+      lowContrastTextCount: report.lowContrastText.length,
+      unmaskedHorizontalScrollersCount: report.unmaskedHorizontalScrollers.length,
+      greyControlsInWhiteModalsCount: report.greyControlsInWhiteModals.length,
+      rawBrowserCheckboxesCount: report.rawBrowserCheckboxes.length,
+      mobileGiantShortInputsCount: report.mobileGiantShortInputs.length,
+      uncontainedFloatingStripsCount: report.uncontainedFloatingStrips.length
     };
 
     return report;

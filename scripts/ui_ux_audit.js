@@ -39,9 +39,22 @@ const TARGET_FILES = [
   'web/src/components/dashboard/WhatsAppInboxTab.tsx',
   'web/src/components/dashboard/WhatsAppContactsTab.tsx',
   'web/src/components/dashboard/AgendaViewTab.tsx',
+  'web/src/components/dashboard/AgendaWeekView.tsx',
   'web/src/components/dashboard/BillingTab.tsx',
   'web/src/components/dashboard/ClientsTab.tsx',
+  'web/src/components/dashboard/CompanyHoursTab.tsx',
+  'web/src/components/dashboard/PromotionsTab.tsx',
+  'web/src/components/dashboard/SalesTab.tsx',
+  'web/src/components/dashboard/sales/SaleQuoteModal.tsx',
+  'web/src/components/dashboard/sales/GenerateBillingModal.tsx',
+  'web/src/components/dashboard/sales/SalesFormConfigModal.tsx',
+  'web/src/components/dashboard/sales/PixQrCodeModal.tsx',
+  'web/src/components/dashboard/sales/AttachmentCardAndViewer.tsx',
   'web/src/components/dashboard/WebLinksTab.tsx',
+  'web/src/components/CnpjLookupField.tsx',
+  'web/src/components/SmoothHeightContainer.tsx',
+  'web/src/components/UfSelectField.tsx',
+  'web/src/components/NumberField.tsx',
   'web/src/components/dashboard/linkhub/PhoneMockupFrame.tsx',
   'web/src/components/dashboard/linkhub/ImageFrameEditor.tsx',
   'web/src/components/dashboard/linkhub/LinkHubSectionInsightsPopover.tsx',
@@ -104,6 +117,41 @@ const RULES = [
     id: 'P2-LEGACY-MEDPET-COPY',
     desc: 'Texto legado específico de Pet Shop/MedPet vazando em componente genérico',
     pattern: /(Carteira de vacinação|Jejum prévio|Pelagem com nós)/gi
+  },
+  {
+    id: 'P1-INTERNAL-TECH-JARGON',
+    desc: 'Jargão técnico interno exposto na interface (use linguagem natural em português)',
+    skipComments: true,
+    pattern: /\b(gmaps-scraper|PROSPECTING_SCRAPER_URL|futuro 2º chip)\b/gi
+  },
+  {
+    id: 'P1-WATERMARKED-BASEMAP',
+    desc: 'Tiles CartoDB com marca d’água (use Esri Light/Dark Gray Canvas minimalista)',
+    skipComments: true,
+    pattern: /basemaps\.cartocdn\.com/gi
+  },
+  {
+    id: 'P1-VOLT-ON-VOLT-COUNTER',
+    desc: 'Inversão Dark Mode ausente em elemento Volt sólido (dark:bg-[#D4FF00] com text-[#D4FF00] sem dark:text-[#0A0A0B]/#09090B)',
+    skipComments: true,
+    testLine: (line) =>
+      /dark:bg-\[#D4FF00\](?!\/)/.test(line) &&
+      /text-\[#D4FF00\]/.test(line) &&
+      !/dark:text-\[#0[9aA]0[9aA]0[bB]\]/.test(line)
+  },
+  {
+    id: 'P2-RAW-ACCENT-CHECKBOX',
+    desc: 'Checkbox nativo com Tailwind accent-* (use o componente/classe padrão .nx-checkbox)',
+    skipComments: true,
+    pattern: /\baccent-(?:black|lime|emerald|blue|neutral|zinc|indigo|slate|gray)-\d+/g
+  },
+  {
+    id: 'P0-UNSAFE-TARGET-BLANK',
+    desc: 'window.open(..., "_blank") sem noopener (risco OWASP de tabnabbing)',
+    skipComments: true,
+    testLine: (line) =>
+      /window\.open\([^)]*['"]_blank['"]/.test(line) &&
+      !line.includes('noopener')
   }
 ];
 
@@ -120,12 +168,13 @@ for (const rel of TARGET_FILES) {
   for (const rule of RULES) {
     lines.forEach((line, idx) => {
       if (rule.skipComments && /^\s*(\*|\/\/|\/\*)/.test(line)) return;
-      if (rule.pattern.test(line)) {
+      const matched = rule.testLine ? rule.testLine(line) : rule.pattern.test(line);
+      if (matched) {
         totalFindings += 1;
         console.error(`❌ [${rule.id}] ${rel}:${idx + 1} — ${rule.desc}`);
         console.error(`   > ${line.trim()}`);
       }
-      rule.pattern.lastIndex = 0;
+      if (rule.pattern) rule.pattern.lastIndex = 0;
     });
   }
 }

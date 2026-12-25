@@ -21,6 +21,7 @@ import {
   NumberField,
   parseDecimalNumber
 } from '../NumberField';
+import { CustomDatePicker } from '../CustomDatePicker';
 import { CustomSelect } from '../CustomSelect';
 
 export interface PromotionItem {
@@ -769,24 +770,28 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
                 )}
 
                 {/* Vigência opcional */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="nx-field !mb-0">
-                    <input
-                      type="date"
-                      placeholder=" "
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--nx-muted)] mb-1">
+                      Início (opcional)
+                    </label>
+                    <CustomDatePicker
                       value={form.startsAt}
-                      onChange={(e) => setForm((p) => ({ ...p, startsAt: e.target.value }))}
+                      onChange={(val) => setForm((p) => ({ ...p, startsAt: val }))}
+                      placeholder="DD/MM/AAAA"
+                      ariaLabel="Data de início da promoção"
                     />
-                    <label>Início (opcional)</label>
                   </div>
-                  <div className="nx-field !mb-0">
-                    <input
-                      type="date"
-                      placeholder=" "
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--nx-muted)] mb-1">
+                      Término (opcional)
+                    </label>
+                    <CustomDatePicker
                       value={form.endsAt}
-                      onChange={(e) => setForm((p) => ({ ...p, endsAt: e.target.value }))}
+                      onChange={(val) => setForm((p) => ({ ...p, endsAt: val }))}
+                      placeholder="DD/MM/AAAA"
+                      ariaLabel="Data de término da promoção"
                     />
-                    <label>Término (opcional)</label>
                   </div>
                 </div>
 

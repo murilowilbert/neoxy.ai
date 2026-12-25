@@ -1,7 +1,7 @@
 ---
 title: Design System & Diretrizes de UI/UX — Neoxy.ai
 tags: [architecture, design-system, uiux, mobile, neo, icons]
-updated: 2026-12-11
+updated: 2026-12-25
 ---
 
 # 🎨 Design System & Diretrizes de UI/UX — Neoxy.ai (NEO)
@@ -89,8 +89,18 @@ Regra obrigatória em **todas** as páginas do Dashboard (`DashboardPage.tsx`, `
   - `20px` (`w-5 h-5`): botões principais do agregador mobile (`PublicLinkHubPage`) e barra inferior mobile.
 - **Exceções de marca:** ícones oficiais de aplicativos de terceiros (Google Maps, Waze, Apple Mapas no seletor de rotas) usam seus emblemas vetoriais coloridos reais (`32×32px`), e o ícone do WhatsApp nas listas de link usa traço harmonizado de `1.75px` (`WhatsAppStrokeIcon`).
 
+### 3.7 Padrões Consolidados da Auditoria NEO
+Regras recorrentes aprovadas nas revisões reais do produto e verificadas automaticamente:
+- **Inputs e botões secundários brancos:** dentro de modais e toolbars brancas (modo claro), usar `bg-[var(--nx-surface)]` + `border-[var(--nx-border-strong)]` (`.nx-search-input` em buscas), nunca fundo cinza `--nx-bg`.
+- **Contenção em card e fade lateral:** faixas horizontais de dias, chips e filtros ficam dentro de card NEO (`nx-spotlight-card` / `--nx-surface`), nunca soltas sobre o canvas `--nx-bg`, e usam máscaras laterais `data-fade-edges="true"` + gradiente `pointer-events-none` para evitar corte seco.
+- **Ghost icon buttons e transições suaves:** controles utilitários secundários (expandir/recolher mês na Agenda, busca, notificações, sidebar) usam botão ghost quadrado (`w-8 h-8` desktop / `w-9 h-9` mobile) e alternância de abas/painéis usa `SmoothHeightContainer`.
+- **Mobile 2 colunas e desktop balanceado:** campos curtos (`CEP`, `UF`, `Nº`, `Cidade`, `Bairro`, `Horário`, `Duração`, `SKU`, `Unidade`, `Metros`) ocupam 2 colunas no mobile (`390px`), e grades de 12 colunas no desktop usam `computeBalancedColClasses` para eliminar espaços vazios à direita.
+- **Anexos clicáveis:** chips de documentos anexados (`Nota Fiscal`, `Boleto`, `PDF`, `XML`) abrem ao clicar via `openAttachmentUrl` (com validação OWASP), mantendo o botão `×` de remoção separado.
+- **Controles e copy consistentes:** usar `.nx-checkbox`, `CustomSelect`, `UfSelectField`, `NumberField`, `CustomDatePicker` e `CustomTimePicker`; zero jargão técnico interno; mapas minimalistas Esri Light/Dark Gray Canvas; modais com `role="dialog" aria-modal="true"`, `Escape` e `overflow-hidden`.
+
 ---
 
-## 4. Auditoria Automatizada Anti-AI-Slop
-- Comando oficial obrigatório após toda alteração visual: `npm run test:uiux` (scanner `avoid-ai-design/scripts/detect.mjs` sobre `web/src`).
-- Meta permanente: **0 findings** (P0, P1 e P2) + validação visual em Desktop (`1366×768`) e Mobile (`390×844`).
+## 4. Auditoria Automatizada Anti-AI-Slop & Juiz de UI/UX
+- **Auditoria estática:** `npm run test:uiux` (`scripts/ui_ux_audit.js`) — verifica clichês de IA, jargão técnico interno, tiles com marca d’água, inversão Volt-sobre-Volt no modo escuro, checkboxes com `accent-*`, pickers nativos e `window.open(..., '_blank')` sem `noopener`.
+- **Auditoria comportamental e visual:** skill `ui-ux-judge` (`skills/proprias/ui-ux-judge/SKILL.md`) + sonda DOM [`dom_layout_probe.js`](../../skills/proprias/ui-ux-judge/scripts/dom_layout_probe.js) em Desktop (`1440×900`), Laptop (`1366×768`) e Mobile (`390×844`), Claro e Escuro.
+- **Meta permanente:** **0 findings** (`P0`, `P1` e `P2`).
