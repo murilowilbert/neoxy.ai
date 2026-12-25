@@ -216,8 +216,8 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-4 space-y-1.5">
+          <div className="grid grid-cols-12 gap-2.5 sm:gap-3 items-end">
+            <div className="col-span-8 sm:col-span-4 space-y-1.5">
               <label className="block text-[11px] font-semibold text-[var(--nx-text)]">Cidade *</label>
               <input
                 type="text"
@@ -227,7 +227,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                 className="w-full h-11 sm:h-10 px-3 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[15px] sm:text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-text)]"
               />
             </div>
-            <div className="sm:col-span-3 space-y-1.5">
+            <div className="col-span-4 sm:col-span-3 space-y-1.5">
               <label className="block text-[11px] font-semibold text-[var(--nx-text)]">UF</label>
               <UfSelectField
                 value={state}
@@ -237,7 +237,7 @@ export const ProspectSearchModal: React.FC<ProspectSearchModalProps> = ({
                 buttonClassName="w-full h-11 sm:h-10 rounded-xl"
               />
             </div>
-            <div className="sm:col-span-5 space-y-1.5">
+            <div className="col-span-12 sm:col-span-5 space-y-1.5">
               <label className="block text-[11px] font-semibold text-[var(--nx-text)]">
                 Bairro (opcional)
               </label>

@@ -2078,7 +2078,19 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                           }}
                           onApplyCnpjData={(data, { preserveExisting }) => {
                             setForm((p) => {
-                              const keep = preserveExisting || Boolean(editingClient?.id);
+                              const keep = preserveExisting;
+                              const nextCep =
+                                keep && p.addressCep.trim()
+                                  ? p.addressCep
+                                  : data.cep || p.addressCep;
+                              const nextCity =
+                                keep && p.addressCity.trim()
+                                  ? p.addressCity
+                                  : data.city || p.addressCity;
+                              const nextState =
+                                keep && p.addressState.trim()
+                                  ? p.addressState
+                                  : data.state || p.addressState;
                               return {
                                 ...p,
                                 document: data.document || p.document,
@@ -2090,10 +2102,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                                   keep && p.legalName.trim()
                                     ? p.legalName
                                     : data.legalName || p.legalName,
-                                addressCep:
-                                  keep && p.addressCep.trim()
-                                    ? p.addressCep
-                                    : data.cep || p.addressCep,
+                                addressCep: nextCep,
                                 addressStreet:
                                   keep && p.addressStreet.trim()
                                     ? p.addressStreet
@@ -2106,20 +2115,18 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                                   keep && p.addressNeighborhood.trim()
                                     ? p.addressNeighborhood
                                     : data.district || p.addressNeighborhood,
-                                addressCity:
-                                  keep && p.addressCity.trim()
-                                    ? p.addressCity
-                                    : data.city || p.addressCity,
-                                addressState:
-                                  keep && p.addressState.trim()
-                                    ? p.addressState
-                                    : data.state || p.addressState,
+                                addressCity: nextCity,
+                                addressState: nextState,
                                 phone:
                                   keep && p.phone.trim() ? p.phone : data.phone || p.phone,
                                 email:
                                   keep && p.email.trim() ? p.email : data.email || p.email
                               };
                             });
+                            const cepDigits = String(data.cep || '').replace(/\D/g, '');
+                            if (cepDigits.length === 8 && (!data.city || !data.state)) {
+                              void lookupCep(cepDigits);
+                            }
                             onNotify('Dados do CNPJ aplicados no cadastro do cliente.');
                           }}
                         />
@@ -2263,10 +2270,10 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                     </div>
                   )}
 
-                  {/* Endereço Estruturado + Busca Automática por CEP */}
+                  {/* Endereço Estruturado + Busca Automática por CEP (2 campos curtos por linha no mobile) */}
                   <div className="space-y-3.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                      <div className="nx-field !mb-0 relative sm:col-span-4">
+                    <div className="grid grid-cols-12 gap-2.5 sm:gap-3.5">
+                      <div className="nx-field !mb-0 relative col-span-6 order-1 sm:col-span-4 sm:order-1">
                         <input
                           type="text"
                           inputMode="numeric"
@@ -2295,7 +2302,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         )}
                       </div>
 
-                      <div className="nx-field !mb-0 sm:col-span-5">
+                      <div className="nx-field !mb-0 col-span-6 order-3 sm:col-span-5 sm:order-2">
                         <input
                           type="text"
                           placeholder=" "
@@ -2306,7 +2313,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         <label>Cidade</label>
                       </div>
 
-                      <div className="sm:col-span-3">
+                      <div className="col-span-6 order-2 sm:col-span-3 sm:order-3">
                         <UfSelectField
                           value={form.addressState}
                           onChange={(val) => setForm((p) => ({ ...p, addressState: val }))}
@@ -2314,10 +2321,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                           className="!mb-0"
                         />
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                      <div className="nx-field !mb-0 sm:col-span-6">
+                      <div className="nx-field !mb-0 col-span-8 order-5 sm:col-span-6 sm:order-4">
                         <input
                           type="text"
                           placeholder=" "
@@ -2328,7 +2333,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         <label>Endereço</label>
                       </div>
 
-                      <div className="nx-field !mb-0 sm:col-span-2">
+                      <div className="nx-field !mb-0 col-span-4 order-6 sm:col-span-2 sm:order-5">
                         <input
                           type="text"
                           inputMode="numeric"
@@ -2340,7 +2345,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
                         <label>Nº</label>
                       </div>
 
-                      <div className="nx-field !mb-0 sm:col-span-4">
+                      <div className="nx-field !mb-0 col-span-6 order-4 sm:col-span-4 sm:order-6">
                         <input
                           type="text"
                           placeholder=" "

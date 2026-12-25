@@ -9,6 +9,32 @@ const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 }
 const CONTACT_JID_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias
 const CONTACT_JID_MISS_TTL_MS = 15 * 60 * 1000; // 15 minutos
 
+function cancellableSleep(ms, signal = null) {
+  const wait = Math.max(0, Math.round(Number(ms) || 0));
+  if (wait <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, wait);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+function waitForAbort(signal) {
+  if (!signal) return new Promise(() => {});
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
+
 class EvolutionClient {
   constructor() {
     this.client = axios.create({
@@ -359,8 +385,15 @@ class EvolutionClient {
       : cached?.canonicalJid || this.resolveTargetNumber(number);
     if (!target) return null;
 
-    const delayNum = Number(options?.delay);
-    if (Number.isFinite(delayNum) && delayNum > 0 && !options?.skipPresence) {
+    const signal = options?.signal || null;
+    if (signal?.aborted) return null;
+
+    const explicitDelay = options?.delay;
+    const hasExplicitDelay = explicitDelay !== undefined && explicitDelay !== null && explicitDelay !== '';
+    const computedDefaultDelay = Math.min(3200, Math.max(1500, Math.round(safeText.length * 22)));
+    const delayNum = hasExplicitDelay ? Number(explicitDelay) : computedDefaultDelay;
+
+    if (Number.isFinite(delayNum) && delayNum > 0 && options?.skipPresence !== true) {
       const presenceType = options?.presence || 'composing';
       await this.sendTypingIndicator(
         instanceName,
@@ -368,9 +401,12 @@ class EvolutionClient {
         delayNum,
         overrideCfg,
         options?.altJid || quotedJid || null,
-        { quotedMessageKey, presence: presenceType }
+        { quotedMessageKey, presence: presenceType, signal }
       ).catch(() => {});
     }
+
+    // Se o cliente interrompeu durante o "digitando...", aborta sem disparar o texto
+    if (signal?.aborted) return null;
 
     const basePayload = {
       number: target,
@@ -494,6 +530,8 @@ class EvolutionClient {
     extraOpts = {}
   ) {
     if (!instanceName) return null;
+    const signal = extraOpts?.signal || null;
+    if (signal?.aborted) return null;
     const clampedMs = Math.min(5500, Math.max(1200, Math.round(Number(durationMs) || 2000)));
     const presenceType = extraOpts?.presence || 'composing';
     const targets = await this.resolveTypingTargets(instanceName, phoneNumber, {
@@ -501,12 +539,17 @@ class EvolutionClient {
       quotedMessageKey: extraOpts?.quotedMessageKey || null,
       overrideCfg
     });
-    if (targets.length === 0) return null;
+    if (targets.length === 0 || signal?.aborted) return null;
 
-    await Promise.allSettled(
+    const sendPromise = Promise.allSettled(
       targets.map((t) => this.sendPresence(instanceName, t, presenceType, clampedMs, overrideCfg))
     );
-    return { targets, delay: clampedMs, presence: presenceType };
+    if (signal) {
+      await Promise.race([sendPromise, waitForAbort(signal)]);
+    } else {
+      await sendPromise;
+    }
+    return { targets, delay: clampedMs, presence: presenceType, aborted: Boolean(signal?.aborted) };
   }
 
   /**
@@ -602,7 +645,8 @@ class EvolutionClient {
   }
 
   /**
-   * Envia múltiplos balões de texto em sequência com "digitando..." realista (~2s+) em TODOS os balões.
+   * Envia múltiplos balões de texto em sequência com "digitando..." realista (~1.8s–3.8s) em TODOS os balões
+   * e suporte a interrupção imediata (barge-in) caso o cliente envie nova mensagem no meio do disparo.
    */
   async sendTextBubblesWithTyping(
     instanceName,
@@ -615,34 +659,71 @@ class EvolutionClient {
       typingEnabled = true,
       firstBubbleTypingHandled = false,
       perBubbleTypingMs = 2100,
-      interBubblePauseMs = 450,
+      interBubblePauseMs = 600,
       computeBubbleDelay = null,
-      beforeEachBubble = null
+      beforeEachBubble = null,
+      signal = null,
+      isInterrupted = null
     } = {}
   ) {
     const cleanBubbles = (Array.isArray(bubbles) ? bubbles : [])
       .map((b) => String(b || '').trim())
       .filter(Boolean);
-    if (!instanceName || cleanBubbles.length === 0) return [];
-
     const results = [];
+    results.sentBubbles = [];
+    results.interrupted = false;
+    results.remainingBubbles = [...cleanBubbles];
+    if (!instanceName || cleanBubbles.length === 0) return results;
+
+    const effectiveTyping = typingEnabled !== false;
+    const shouldAbort = () =>
+      Boolean(signal?.aborted || (typeof isInterrupted === 'function' && isInterrupted()));
+
     for (let idx = 0; idx < cleanBubbles.length; idx++) {
+      if (shouldAbort()) {
+        results.interrupted = true;
+        break;
+      }
+
       const bubble = cleanBubbles[idx];
       if (idx > 0 && interBubblePauseMs > 0) {
-        await new Promise((r) => setTimeout(r, interBubblePauseMs));
+        const jitter = Math.floor(Math.random() * 300);
+        await cancellableSleep(interBubblePauseMs + jitter, signal);
+        if (shouldAbort()) {
+          results.interrupted = true;
+          break;
+        }
       }
       if (typeof beforeEachBubble === 'function') {
         await beforeEachBubble(bubble, idx);
+        if (shouldAbort()) {
+          results.interrupted = true;
+          break;
+        }
       }
 
       const skipTypingThisBubble = idx === 0 && firstBubbleTypingHandled;
       let delayMs = 0;
-      if (typingEnabled && !skipTypingThisBubble) {
+      if (effectiveTyping && !skipTypingThisBubble) {
         const computed =
           typeof computeBubbleDelay === 'function'
             ? Number(computeBubbleDelay(bubble, idx))
             : Number(perBubbleTypingMs);
-        delayMs = Math.min(4500, Math.max(2000, Number.isFinite(computed) ? computed : 2100));
+        delayMs = Math.min(3800, Math.max(1800, Number.isFinite(computed) ? computed : 2100));
+        await this.sendTypingIndicator(
+          instanceName,
+          number,
+          delayMs,
+          overrideCfg,
+          altJid || quotedMessageKey?.remoteJid || null,
+          { quotedMessageKey: idx === 0 ? quotedMessageKey : null, presence: 'composing', signal }
+        ).catch(() => {});
+
+        // Checa interrupção LOGO após "digitando..." e ANTES de enviar este balão
+        if (shouldAbort()) {
+          results.interrupted = true;
+          break;
+        }
       }
 
       const res = await this.sendTextMessage(
@@ -651,12 +732,13 @@ class EvolutionClient {
         bubble,
         idx === 0 ? quotedMessageKey : null,
         overrideCfg,
-        delayMs > 0
-          ? { delay: delayMs, presence: 'composing', altJid: altJid || quotedMessageKey?.remoteJid || null }
-          : { delay: 0, skipPresence: true, altJid: altJid || quotedMessageKey?.remoteJid || null }
+        { delay: 0, skipPresence: true, altJid: altJid || quotedMessageKey?.remoteJid || null, signal }
       );
       results.push(res);
+      results.sentBubbles.push(bubble);
     }
+
+    results.remainingBubbles = cleanBubbles.slice(results.sentBubbles.length);
     return results;
   }
 
@@ -678,11 +760,17 @@ class EvolutionClient {
   /**
    * Envia Enquete Nativa do WhatsApp (funciona em todas as contas, ideal para triagem e CSAT).
    */
-  async sendPoll(instanceName, number, name, values = [], selectableCount = 1, overrideCfg = null) {
+  async sendPoll(instanceName, number, name, values = [], selectableCount = 1, overrideCfg = null, options = {}) {
     if (!instanceName || !number || !name || !Array.isArray(values) || values.length < 2) {
       return null;
     }
     try {
+      const signal = options?.signal || null;
+      if (signal?.aborted) return null;
+      if (options?.skipPresence !== true) {
+        await this.sendTypingIndicator(instanceName, number, 1300, overrideCfg, options?.altJid || null, { signal }).catch(() => {});
+        if (signal?.aborted) return null;
+      }
       const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const response = await httpClient.post(`/message/sendPoll/${instanceName}`, {
@@ -702,11 +790,17 @@ class EvolutionClient {
   /**
    * Envia Localização Nativa (Pin clicável no Mapa do WhatsApp).
    */
-  async sendLocation(instanceName, number, { name, address, latitude, longitude }, overrideCfg = null) {
+  async sendLocation(instanceName, number, { name, address, latitude, longitude }, overrideCfg = null, options = {}) {
     if (!instanceName || !number || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
       return null;
     }
     try {
+      const signal = options?.signal || null;
+      if (signal?.aborted) return null;
+      if (options?.skipPresence !== true) {
+        await this.sendTypingIndicator(instanceName, number, 1300, overrideCfg, options?.altJid || null, { signal }).catch(() => {});
+        if (signal?.aborted) return null;
+      }
       const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const response = await httpClient.post(`/message/sendLocation/${instanceName}`, {
@@ -727,9 +821,15 @@ class EvolutionClient {
   /**
    * Envia Cartão de Contato oficial (vCard) da empresa.
    */
-  async sendContactCard(instanceName, number, { fullName, phoneNumber, organization }, overrideCfg = null) {
+  async sendContactCard(instanceName, number, { fullName, phoneNumber, organization }, overrideCfg = null, options = {}) {
     if (!instanceName || !number || !phoneNumber) return null;
     try {
+      const signal = options?.signal || null;
+      if (signal?.aborted) return null;
+      if (options?.skipPresence !== true) {
+        await this.sendTypingIndicator(instanceName, number, 1300, overrideCfg, options?.altJid || null, { signal }).catch(() => {});
+        if (signal?.aborted) return null;
+      }
       const httpClient = this.getHttpClient(overrideCfg);
       const cleanNumber = this.cleanPhone(number);
       const cleanCardPhone = this.cleanPhone(phoneNumber);
@@ -786,9 +886,15 @@ class EvolutionClient {
 
   async sendMediaMessage(instanceName, number, mediaUrl, caption = '', mediatype = null, overrideCfg = null, options = {}) {
     try {
+      const signal = options?.signal || null;
+      if (signal?.aborted) return null;
       const httpClient = this.getHttpClient(overrideCfg);
       const target = this.resolveTargetNumber(number);
       if (!target) return null;
+      if (options?.skipPresence !== true) {
+        await this.sendTypingIndicator(instanceName, number || target, 1300, overrideCfg, options?.altJid || null, { signal }).catch(() => {});
+        if (signal?.aborted) return null;
+      }
       const rawMedia = String(mediaUrl || '').trim();
       const dataUriMatch = rawMedia.match(/^data:([^;]+);base64,([\s\S]+)$/i);
 

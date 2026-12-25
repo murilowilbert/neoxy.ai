@@ -2753,7 +2753,7 @@ async function sendAppointmentConfirmation(tenant, appointmentId, instanceName =
 
       await evolutionClient.sendTextBubblesWithTyping(activeInstance, phone, bubbles, {
         overrideCfg,
-        typingEnabled: syncPrefs?.typingIndicator !== false,
+        typingEnabled: true,
         perBubbleTypingMs: 2100,
         interBubblePauseMs: 450,
         computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant)))
@@ -3012,7 +3012,7 @@ async function tryHandleConfirmationReply({
   let ownedTypingSession = false;
 
   if (!decision && (audioParts.length > 0 || replySummary)) {
-    if (instanceName && syncPrefs?.typingIndicator !== false) {
+    if (instanceName && true) {
       if (!localTypingSession) {
         localTypingSession = evolutionClient.createTypingSession(instanceName, customerPhone, {
           overrideCfg,
@@ -3083,7 +3083,7 @@ async function tryHandleConfirmationReply({
     const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
       ? lastMessageKey.remoteJid
       : customerPhone;
-    const typingOn = syncPrefs?.typingIndicator !== false;
+    const typingOn = true;
     const typingMs = typingOn
       ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(replyText, tenant)))
       : 0;
@@ -3507,7 +3507,7 @@ async function commitOperatorDraft({
       `${saved.address ? ` (${saved.address})` : ''}.` +
       `${saved.customerPhone ? ' O cliente receberá o pedido de confirmação automático no WhatsApp.' : ''}`;
 
-  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingOn = true;
   const typingMs = typingOn
     ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(savedMsg, tenant)))
     : 0;
@@ -3584,7 +3584,7 @@ async function cancelOperatorDraft({
   }
 
   const cancelMsg = 'Combinado, cancelei o rascunho. Nada foi salvo na agenda.';
-  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingOn = true;
   const typingMs = typingOn
     ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(cancelMsg, tenant)))
     : 0;
@@ -3647,7 +3647,7 @@ async function dispatchAgendaDraftPrompt({
 
   const tz = getTenantTimeZone(tenant);
   const confirmMsg = formatAgendaConfirmationMessage(draft, conflictInfo, tz, availabilityInfo);
-  const typingOn = syncPrefs?.typingIndicator !== false;
+  const typingOn = true;
   const typingMs = typingOn
     ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(confirmMsg, tenant)))
     : 0;
@@ -4004,7 +4004,7 @@ async function handleOperatorPendingDraftTurn({
   // Garante "digitando..." contínuo sem corrida enquanto processa confirmação/edição do rascunho
   let activeTypingSession = typingSession;
   let ownsTypingSession = false;
-  if (instanceName && syncPrefs?.typingIndicator !== false) {
+  if (instanceName && true) {
     if (!activeTypingSession) {
       activeTypingSession = evolutionClient.createTypingSession(instanceName, operatorPhone, {
         overrideCfg,
@@ -4260,7 +4260,7 @@ async function tryHandleWhatsAppAgendaCommand({
   if (!isAgendaCmdSyntax) return null;
 
   let activeTypingSession = typingSession;
-  if (instanceName && syncPrefs?.typingIndicator !== false) {
+  if (instanceName && true) {
     if (!activeTypingSession) {
       activeTypingSession = evolutionClient.createTypingSession(instanceName, customerPhone, {
         overrideCfg,
@@ -4290,7 +4290,7 @@ async function tryHandleWhatsAppAgendaCommand({
       `*!agenda João Silva, 15/12 14:30, Rua das Flores 120, Igrejinha, Desentupimento pia, 60min, 51999998888*\n\n` +
       `(Ou mande um áudio natural falando cliente, serviço, data, horário e endereço.)`;
     if (instanceName) {
-      const typingOn = syncPrefs?.typingIndicator !== false;
+      const typingOn = true;
       const typingMs = typingOn
         ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(helpMsg, tenant)))
         : 0;
@@ -5215,7 +5215,7 @@ async function createOrUpdateOperatorEditDraft({
       const targetJid = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
         ? lastMessageKey.remoteJid
         : operatorPhone;
-      const typingOn = syncPrefs?.typingIndicator !== false;
+      const typingOn = true;
       const typingMs = typingOn
         ? Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(msg, tenant)))
         : 0;

@@ -7288,7 +7288,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                       <div className="nx-field !mb-0">
                         <input
                           type="text"
@@ -7323,9 +7323,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <label>Linha / Equipamento (opcional)</label>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                       <NumberField
-                        label="Duração base (min)"
+                        label="Duração (min)"
                         value={srvForm.durationMinutes}
                         onChange={(val) => setSrvForm({ ...srvForm, durationMinutes: val })}
                         allowDecimal={false}
@@ -7779,8 +7779,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     : '10:00';
 
                   return (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-stretch">
-                      <div className="sm:col-span-5 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
+                    <div className="grid grid-cols-12 gap-2.5 sm:gap-3.5 items-stretch">
+                      <div className="col-span-12 sm:col-span-5 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
                         <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
                           Data *
                         </span>
@@ -7798,7 +7798,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         />
                       </div>
 
-                      <div className="sm:col-span-3 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
+                      <div className="col-span-6 sm:col-span-3 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all">
                         <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
                           Horário *
                         </span>
@@ -7820,9 +7820,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         />
                       </div>
 
-                      <div className="sm:col-span-4">
+                      <div className="col-span-6 sm:col-span-4">
                         <NumberField
-                          label="Duração média (min)"
+                          label="Duração (min)"
                           value={apptForm.agreedDuration}
                           onChange={(val) => setApptForm({ ...apptForm, agreedDuration: val })}
                           allowDecimal={false}
@@ -8725,7 +8725,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <label>Nome do produto *</label>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                     <div className="nx-field !mb-0">
                       <input
                         type="text"
@@ -8748,8 +8748,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                    <div className="sm:col-span-4 min-w-0">
+                  <div className="grid grid-cols-12 gap-2.5 sm:gap-3.5">
+                    <div className="col-span-6 sm:col-span-4 min-w-0">
                       <CustomSelect
                         label="Unidade"
                         value={newCatalog.unit}
@@ -8767,7 +8767,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ]}
                       />
                     </div>
-                    <div className="nx-field !mb-0 sm:col-span-3 min-w-0">
+                    <div className="nx-field !mb-0 col-span-6 sm:col-span-3 min-w-0">
                       <input
                         type="text"
                         placeholder=" "
@@ -8776,7 +8776,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                       <label>Marca</label>
                     </div>
-                    <div className="nx-field !mb-0 sm:col-span-5 min-w-0">
+                    <div className="nx-field !mb-0 col-span-12 sm:col-span-5 min-w-0">
                       <input
                         type="text"
                         placeholder=" "

@@ -2687,29 +2687,31 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     />
                   </div>
 
-                  {/* Valor + Vencimento + Status (Componentes Oficiais NEO 46px) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
-                    <NumberField
-                      label="Valor (R$)"
-                      value={form.amount}
-                      onChange={(val) => {
-                        setForm((p) => ({ ...p, amount: val }));
-                        if (fieldErrors.amount) {
-                          setFieldErrors((p) => ({ ...p, amount: undefined }));
-                        }
-                      }}
-                      currency
-                      step={1}
-                      min={0}
-                      error={fieldErrors.amount}
-                      shake={shaking}
-                      testId="billing-amount-input"
-                      className="!mb-0"
-                    />
+                  {/* Valor + Vencimento + Status (Componentes Oficiais NEO 46px · 2 por linha no mobile) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 items-start">
+                    <div className="col-span-1 order-1 sm:order-1">
+                      <NumberField
+                        label="Valor (R$)"
+                        value={form.amount}
+                        onChange={(val) => {
+                          setForm((p) => ({ ...p, amount: val }));
+                          if (fieldErrors.amount) {
+                            setFieldErrors((p) => ({ ...p, amount: undefined }));
+                          }
+                        }}
+                        currency
+                        step={1}
+                        min={0}
+                        error={fieldErrors.amount}
+                        shake={shaking}
+                        testId="billing-amount-input"
+                        className="!mb-0"
+                      />
+                    </div>
 
                     <div
                       data-testid="billing-duedate-picker"
-                      className="relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all"
+                      className="col-span-2 order-3 sm:col-span-1 sm:order-2 relative h-[46px] rounded-lg border-[1.5px] border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)] focus-within:border-[var(--nx-primary)] focus-within:ring-[3px] focus-within:ring-[var(--nx-primary-ring)] transition-all"
                     >
                       <span className="absolute left-3 top-[6px] text-[10px] font-semibold text-[var(--nx-primary)] leading-none pointer-events-none z-10">
                         Vencimento
@@ -2726,16 +2728,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       />
                     </div>
 
-                    <CustomSelect
-                      label="Status"
-                      className="!mb-0"
-                      value={form.status}
-                      onChange={(val) => setForm((p) => ({ ...p, status: val as BillingStatusKey }))}
-                      options={BILLING_STATUS_OPTIONS.map((opt) => ({
-                        value: opt.key,
-                        label: opt.label
-                      }))}
-                    />
+                    <div className="col-span-1 order-2 sm:order-3">
+                      <CustomSelect
+                        label="Status"
+                        className="!mb-0"
+                        value={form.status}
+                        onChange={(val) => setForm((p) => ({ ...p, status: val as BillingStatusKey }))}
+                        options={BILLING_STATUS_OPTIONS.map((opt) => ({
+                          value: opt.key,
+                          label: opt.label
+                        }))}
+                      />
+                    </div>
                   </div>
 
                   <div className="nx-field !mb-0">

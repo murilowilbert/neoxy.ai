@@ -354,17 +354,19 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <NumberField
-                  label="Limite diário"
-                  value={String(form.dailyLimit)}
-                  onChange={(v) =>
-                    setForm((p) => ({ ...p, dailyLimit: Math.max(1, Math.min(60, Number(v) || 20)) }))
-                  }
-                  min={1}
-                  max={60}
-                  step={1}
-                />
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div className="col-span-2 sm:col-span-1">
+                  <NumberField
+                    label="Limite diário"
+                    value={String(form.dailyLimit)}
+                    onChange={(v) =>
+                      setForm((p) => ({ ...p, dailyLimit: Math.max(1, Math.min(60, Number(v) || 20)) }))
+                    }
+                    min={1}
+                    max={60}
+                    step={1}
+                  />
+                </div>
                 <NumberField
                   label="Intervalo mín. (seg)"
                   value={String(form.minDelaySeconds)}
@@ -396,7 +398,7 @@ export const ProspectConfigModal: React.FC<ProspectConfigModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <NumberField
                   label="Início janela comercial (hora)"
                   value={String(form.windowStartHour)}

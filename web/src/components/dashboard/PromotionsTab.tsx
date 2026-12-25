@@ -532,7 +532,7 @@ export const PromotionsTab: React.FC<PromotionsTabProps> = ({
                 </div>
 
                 {/* Alvo (Produtos / Serviços), Tipo de Desconto & Escopo */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
                   <CustomSelect
                     label="Válido para"
                     value={form.appliesTo}

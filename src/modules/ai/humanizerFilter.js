@@ -101,6 +101,101 @@ function humanizeWhatsAppReply(rawText) {
   return text;
 }
 
+/**
+ * Divide uma resposta humanizada em balões curtos e naturais de WhatsApp (2 a 3 balões quando houver conteúdo).
+ * - Preserva respostas curtas / saudações em 1 único balão.
+ * - Preserva listas numeradas e valores monetários sem quebrar no meio.
+ * - Quando há 1 blocão longo com 2+ frases, separa naturalmente e coloca a pergunta final em um balão próprio.
+ */
+function splitIntoHumanBubbles(rawText, { maxBubbles = 3, softMaxChars = 155 } = {}) {
+  const clean = String(rawText || '').trim();
+  if (!clean) return [];
+
+  const paragraphs = clean
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  // Protege contra listas numeradas (1. ... \n 2. ...) não serem picadas em excesso
+  const hasNumberedList = (txt) => /(?:^|\n)\s*\d+\.\s+/.test(txt);
+
+  const splitSingleParagraph = (para) => {
+    if (!para || para.length <= softMaxChars || hasNumberedList(para)) {
+      return [para];
+    }
+
+    // Protege pontos em abreviações comuns, URLs e decimais/milhares (R$ 1.230,00)
+    const PLACEHOLDER = '\u0000DOT\u0000';
+    let safe = para
+      .replace(/https?:\/\/\S+/g, (url) => url.replace(/\./g, PLACEHOLDER))
+      .replace(/\b(Av|R|Dr|Dra|Sr|Sra|Prof|Eng|Ltd|Ltda|S\.A|nº|no|Ex|ex|pág|tel|cep|aprox)\./gi, `$1${PLACEHOLDER}`)
+      .replace(/(\d)\.(\d)/g, `$1${PLACEHOLDER}$2`);
+
+    const sentences = safe
+      .split(/(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ*"'“\(])/)
+      .map((s) => s.replaceAll(PLACEHOLDER, '.').trim())
+      .filter(Boolean);
+
+    if (sentences.length < 2) {
+      return [para];
+    }
+
+    // Se a última frase for uma pergunta, separa-a como balão final natural
+    const lastSentence = sentences[sentences.length - 1];
+    const lastIsQuestion = /\?\s*["'”)]*$/.test(lastSentence) && sentences.length >= 2;
+    let bodySentences = lastIsQuestion ? sentences.slice(0, -1) : sentences;
+    const tailBubble = lastIsQuestion ? lastSentence : null;
+
+    const result = [];
+    let current = '';
+    const bodyLimit = tailBubble ? Math.max(1, maxBubbles - 1) : maxBubbles;
+
+    for (let i = 0; i < bodySentences.length; i++) {
+      const s = bodySentences[i];
+      if (!current) {
+        current = s;
+      } else if (
+        result.length < bodyLimit - 1 &&
+        current.length + 1 + s.length > softMaxChars
+      ) {
+        result.push(current);
+        current = s;
+      } else {
+        current = `${current} ${s}`;
+      }
+    }
+    if (current) result.push(current);
+    if (tailBubble) result.push(tailBubble);
+
+    return result;
+  };
+
+  // Se já veio separado em 2+ parágrafos, apenas garante que não haja blocão gigante e respeita maxBubbles
+  let rawBubbles = [];
+  if (paragraphs.length >= 2) {
+    for (const p of paragraphs) {
+      if (p.length > 240 && !hasNumberedList(p)) {
+        rawBubbles.push(...splitSingleParagraph(p));
+      } else {
+        rawBubbles.push(p);
+      }
+    }
+  } else {
+    rawBubbles = splitSingleParagraph(paragraphs[0]);
+  }
+
+  rawBubbles = rawBubbles.map((b) => b.trim()).filter(Boolean);
+  if (rawBubbles.length <= maxBubbles) {
+    return rawBubbles;
+  }
+
+  // Mescla excedente no último balão para nunca virar spam
+  const head = rawBubbles.slice(0, maxBubbles - 1);
+  const mergedTail = rawBubbles.slice(maxBubbles - 1).join('\n\n');
+  return [...head, mergedTail];
+}
+
 module.exports = {
-  humanizeWhatsAppReply
+  humanizeWhatsAppReply,
+  splitIntoHumanBubbles
 };

@@ -34,13 +34,73 @@ export interface CnpjGhostPreview {
   source?: 'registered' | 'receita';
 }
 
+export function formatCepValue(raw: string): string {
+  const digits = onlyDigits(raw).slice(0, 8);
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+}
+
+export function parseStructuredAddress(raw?: string | null) {
+  let work = String(raw || '').trim();
+  if (!work) return { cep: '', street: '', number: '', district: '', city: '', state: '' };
+  let cep = '';
+  const cepMatch = work.match(/(?:,|\s*[-–]\s*)?\s*CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i);
+  if (cepMatch) {
+    cep = formatCepValue(cepMatch[1]);
+    work = work.slice(0, cepMatch.index).trim().replace(/[,\s-]+$/, '');
+  } else {
+    const inlineCep = work.match(/\b(\d{5}-\d{3})\b/);
+    if (inlineCep) {
+      cep = formatCepValue(inlineCep[1]);
+      work = work.replace(inlineCep[0], '').replace(/\s{2,}/g, ' ').trim().replace(/[,\s-]+$/, '');
+    }
+  }
+  let state = '';
+  const ufMatch = work.match(/\s*[-/]\s*([A-Za-z]{2})\s*$/);
+  if (ufMatch) {
+    state = ufMatch[1].toUpperCase();
+    work = work.slice(0, ufMatch.index).trim().replace(/[,\s-]+$/, '');
+  }
+  // Trata também "Rua X, 417 - Centro, Igrejinha" (com hífen antes do bairro)
+  const parts = work
+    .split(/\s*(?:,|\s[-–]\s)\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  let street = '';
+  let number = '';
+  let district = '';
+  let city = '';
+  if (parts.length >= 4) {
+    street = parts[0];
+    number = parts[1];
+    district = parts.slice(2, -1).join(', ');
+    city = parts[parts.length - 1];
+  } else if (parts.length === 3) {
+    street = parts[0];
+    if (/^\d|^s\/n$/i.test(parts[1])) {
+      number = parts[1];
+      city = parts[2];
+    } else {
+      district = parts[1];
+      city = parts[2];
+    }
+  } else if (parts.length === 2) {
+    street = parts[0];
+    if (/^\d|^s\/n$/i.test(parts[1])) number = parts[1];
+    else city = parts[1];
+  } else if (parts.length === 1) {
+    street = parts[0];
+  }
+  return { cep, street, number, district, city, state };
+}
+
 interface CnpjLookupFieldProps {
   value: string;
   onChange: (formattedValue: string) => void;
   label?: string;
   clients?: ClientItem[];
   selectedClientId?: string | null;
-  onApplyRegisteredClient?: (client: ClientItem) => void;
+  onApplyRegisteredClient?: (client: ClientItem, receitaEnrichment?: CnpjLookupResult | null) => void;
   onApplyCnpjData: (data: CnpjLookupResult, opts: { preserveExisting: boolean }) => void;
   onPreviewChange?: (preview: CnpjGhostPreview | null) => void;
   required?: boolean;
@@ -100,6 +160,7 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingRegistered, setPendingRegistered] = useState<ClientItem | null>(null);
+  const [registeredReceitaFallback, setRegisteredReceitaFallback] = useState<CnpjLookupResult | null>(null);
   const [pendingReceita, setPendingReceita] = useState<CnpjLookupResult | null>(null);
   const lastLookedUpRef = useRef<string>(onlyDigits(value));
   const userTypedRef = useRef<boolean>(false);
@@ -111,11 +172,26 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
   useEffect(() => {
     if (!onPreviewChange) return;
     if (pendingRegistered) {
+      const parsedAddr = parseStructuredAddress(pendingRegistered.address);
       onPreviewChange({
-        name: pendingRegistered.tradeName || pendingRegistered.legalName || '',
-        phone: pendingRegistered.linkedContactPhone || pendingRegistered.phone || '',
-        email: pendingRegistered.email || '',
-        street: pendingRegistered.address || '',
+        name:
+          pendingRegistered.tradeName ||
+          pendingRegistered.legalName ||
+          registeredReceitaFallback?.tradeName ||
+          registeredReceitaFallback?.legalName ||
+          '',
+        phone:
+          pendingRegistered.linkedContactPhone ||
+          pendingRegistered.phone ||
+          registeredReceitaFallback?.phone ||
+          '',
+        email: pendingRegistered.email || registeredReceitaFallback?.email || '',
+        cep: parsedAddr.cep || registeredReceitaFallback?.cep || '',
+        city: parsedAddr.city || registeredReceitaFallback?.city || '',
+        state: parsedAddr.state || registeredReceitaFallback?.state || '',
+        street: parsedAddr.street || registeredReceitaFallback?.street || '',
+        number: parsedAddr.number || registeredReceitaFallback?.number || '',
+        district: parsedAddr.district || registeredReceitaFallback?.district || '',
         source: 'registered'
       });
       return;
@@ -136,7 +212,7 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
       return;
     }
     onPreviewChange(null);
-  }, [pendingRegistered, pendingReceita]);
+  }, [pendingRegistered, registeredReceitaFallback, pendingReceita]);
 
   useEffect(() => {
     return () => {
@@ -162,6 +238,28 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
     if (matchedLocal && matchedLocal.id !== selectedClientId && onApplyRegisteredClient) {
       setPendingReceita(null);
       setPendingRegistered(matchedLocal);
+      setRegisteredReceitaFallback(null);
+      // Enriquece silenciosamente campos vazios (CEP, Cidade, UF, Bairro, e-mail) via Receita
+      const parsedAddr = parseStructuredAddress(matchedLocal.address);
+      const missingFields =
+        !parsedAddr.cep ||
+        !parsedAddr.city ||
+        !parsedAddr.state ||
+        !parsedAddr.district ||
+        !parsedAddr.number ||
+        !parsedAddr.street ||
+        !matchedLocal.email;
+      if (missingFields) {
+        apiFetch(`/api/lookup/cnpj/${targetDigits}`)
+          .then((res) => {
+            if (res?.data && lastLookedUpRef.current === targetDigits) {
+              setRegisteredReceitaFallback(res.data as CnpjLookupResult);
+            }
+          })
+          .catch(() => {
+            // Silencioso: nunca bloqueia o banner do cliente cadastrado
+          });
+      }
       return;
     }
 
@@ -176,6 +274,7 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
       const res = await apiFetch(`/api/lookup/cnpj/${targetDigits}`);
       if (res?.data) {
         setPendingRegistered(null);
+        setRegisteredReceitaFallback(null);
         setPendingReceita(res.data as CnpjLookupResult);
       }
     } catch (err: any) {
@@ -192,6 +291,7 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
       lastLookedUpRef.current = '';
       setPendingReceita(null);
       setPendingRegistered(null);
+      setRegisteredReceitaFallback(null);
       setErrorMsg(null);
       return;
     }
@@ -272,8 +372,9 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
               type="button"
               data-testid="cnpj-apply-registered-btn"
               onClick={() => {
-                onApplyRegisteredClient(pendingRegistered);
+                onApplyRegisteredClient(pendingRegistered, registeredReceitaFallback);
                 setPendingRegistered(null);
+                setRegisteredReceitaFallback(null);
               }}
               className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
             >
@@ -282,7 +383,10 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setPendingRegistered(null)}
+              onClick={() => {
+                setPendingRegistered(null);
+                setRegisteredReceitaFallback(null);
+              }}
               className="h-7 px-2 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:text-[var(--nx-text)] text-[11px] font-medium"
             >
               Ignorar
@@ -312,7 +416,7 @@ export const CnpjLookupField: React.FC<CnpjLookupFieldProps> = ({
               type="button"
               data-testid="cnpj-confirm-apply-btn"
               onClick={() => {
-                onApplyCnpjData(pendingReceita, { preserveExisting: Boolean(selectedClientId) });
+                onApplyCnpjData(pendingReceita, { preserveExisting: false });
                 setPendingReceita(null);
               }}
               className="nx-btn-primary h-7 px-2.5 text-[11px] rounded-lg"

@@ -7,6 +7,7 @@ const chatSessionService = require('../chat/chatSessionService');
 const evolutionClient = require('../whatsapp/evolutionClient');
 const whatsappSyncService = require('../whatsapp/whatsappSyncService');
 const antiBanService = require('../whatsapp/antiBanService');
+const { splitIntoHumanBubbles } = require('../ai/humanizerFilter');
 const crmExtensions = require('../business/crmExtensionsService');
 const agendaService = require('../business/agendaService');
 const billingService = require('../business/billingService');
@@ -14,10 +15,36 @@ const salesService = require('../business/salesService');
 
 class MessageQueueService {
   constructor() {
-    this.debounceTimeMs = 4500; // 4.5 segundos
-    this.buffer = new Map(); // key -> { timer, messages, mediaItems, audioItems, documentItems, ... }
+    this.debounceTimeMs = Number(process.env.WA_DEBOUNCE_MS) || 6500; // 6.5 segundos (agrupa rajadas naturais)
+    this.buffer = new Map(); // queueKey -> { timer, messages, mediaItems, audioItems, documentItems, ... }
     this.processingLocks = new Set(); // Trava de concorrência por conversa
     this.inFlightInboundWaIds = new Set(); // IDs de mensagens do cliente em debounce/processamento (evita duplicata com sync Evolution)
+    this.conversationEpochs = new Map(); // queueKey -> número monotônico incrementado a cada nova msg do cliente
+    this.activeDispatches = new Map(); // queueKey -> { epoch, abortController, phase, inboundPersisted, carried*, typingSession }
+  }
+
+  /**
+   * Normaliza o telefone brasileiro (com/sem 9º dígito móvel) em uma chave canônica única
+   * para que mensagens do mesmo contato sempre caiam no mesmo debounce e trava de concorrência.
+   */
+  getCanonicalQueueKey(tenantId, customerPhone) {
+    let digits = String(customerPhone || '').replace(/\D/g, '');
+    if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+      digits = `${digits.slice(0, 4)}${digits.slice(5)}`;
+    } else if (digits.length === 11 && digits[2] === '9') {
+      digits = `55${digits.slice(0, 2)}${digits.slice(3)}`;
+    } else if (digits.length === 10 && /^[1-9]\d/.test(digits)) {
+      digits = `55${digits}`;
+    }
+    return `${tenantId}:${digits || String(customerPhone || '').trim()}`;
+  }
+
+  getDebounceMsForTenant(tenant) {
+    const raw = Number(tenant?.parsedSettings?.botFeatures?.debounceMs);
+    if (Number.isFinite(raw) && raw >= 2000 && raw <= 15000) {
+      return Math.round(raw);
+    }
+    return this.debounceTimeMs;
   }
 
   isInboundMessagePending(waId) {
@@ -82,10 +109,9 @@ class MessageQueueService {
    * Verifica rapidamente se o bot está apto a responder este contato para iniciar "digitando..." cedo
    * (sem vazar "digitando..." em chats pausados, bloqueados ou fora do Modo de Teste).
    */
-  async shouldStartEarlyTyping(tenant, customerPhone, syncPrefs) {
+  async shouldStartEarlyTyping(tenant, customerPhone) {
     try {
       if (!tenant || !customerPhone) return false;
-      if (syncPrefs?.typingIndicator === false) return false;
       const features = this.getBotFeatures(tenant);
       if (!features.whatsappEnabled) return false;
       if (features.testModeEnabled) {
@@ -114,10 +140,12 @@ class MessageQueueService {
    */
   cancelPendingForCustomer(tenantId, customerPhone) {
     if (!tenantId || !customerPhone) return false;
+    const keysToCancel = new Set([this.getCanonicalQueueKey(tenantId, customerPhone)]);
     const variants = chatSessionService.getBrazilianPhoneVariants(customerPhone);
+    for (const v of variants) keysToCancel.add(`${tenantId}:${v}`);
+
     let cancelled = false;
-    for (const v of variants) {
-      const queueKey = `${tenantId}:${v}`;
+    for (const queueKey of keysToCancel) {
       const pending = this.buffer.get(queueKey);
       if (pending) {
         if (pending.timer) {
@@ -139,9 +167,19 @@ class MessageQueueService {
         this.buffer.delete(queueKey);
         cancelled = true;
       }
+
+      const active = this.activeDispatches.get(queueKey);
+      if (active) {
+        this.conversationEpochs.set(queueKey, (this.conversationEpochs.get(queueKey) || 0) + 1);
+        active.abortController.abort('human_takeover');
+        if (active.typingSession) {
+          active.typingSession.stop();
+        }
+        cancelled = true;
+      }
     }
     if (cancelled) {
-      logger.info({ tenantId, customerPhone }, 'Buffer de debounce da IA cancelado após intervenção humana.');
+      logger.info({ tenantId, customerPhone }, 'Buffer de debounce/disparo da IA cancelado após intervenção humana.');
     }
     return cancelled;
   }
@@ -161,7 +199,32 @@ class MessageQueueService {
     messageKey = null,
     instanceName
   }) {
-    const queueKey = `${tenant.id}:${customerPhone}`;
+    const queueKey = this.getCanonicalQueueKey(tenant.id, customerPhone);
+    const nextEpoch = (this.conversationEpochs.get(queueKey) || 0) + 1;
+    this.conversationEpochs.set(queueKey, nextEpoch);
+
+    // Verifica se há geração/disparo da IA em andamento para este contato (Barge-In!)
+    const activeDispatch = this.activeDispatches.get(queueKey);
+    let interruptedPreSend = null;
+    if (activeDispatch) {
+      activeDispatch.abortController.abort('customer_interrupted');
+      if (activeDispatch.typingSession) {
+        activeDispatch.typingSession.stop();
+      }
+      if (activeDispatch.phase === 'pre_send' && !activeDispatch.mergedIntoBuffer) {
+        activeDispatch.mergedIntoBuffer = true;
+        interruptedPreSend = activeDispatch;
+        logger.info(
+          { queueKey, epoch: nextEpoch },
+          'Nova mensagem do cliente durante geração da IA — abortando turno anterior e agrupando tudo.'
+        );
+      } else {
+        logger.info(
+          { queueKey, epoch: nextEpoch, phase: activeDispatch.phase },
+          'Nova mensagem do cliente durante envio de balões — sinalizando interrupção imediata.'
+        );
+      }
+    }
 
     let queueItem = this.buffer.get(queueKey);
     const isFirstInBurst = !queueItem;
@@ -178,11 +241,44 @@ class MessageQueueService {
         documentItems: [],
         sharedContacts: [],
         waIds: [],
+        alreadyPersistedMessageCount: 0,
         lastMessageKey: null,
         typingSession: null,
         timer: null
       };
       this.buffer.set(queueKey, queueItem);
+    }
+
+    // Se interrompeu antes do 1º balão sair, resgata e prepende as mensagens/mídias anteriores no novo turno
+    if (interruptedPreSend) {
+      if (Array.isArray(interruptedPreSend.carriedMessages) && interruptedPreSend.carriedMessages.length > 0) {
+        queueItem.messages.unshift(...interruptedPreSend.carriedMessages);
+        if (interruptedPreSend.inboundPersisted) {
+          queueItem.alreadyPersistedMessageCount =
+            (queueItem.alreadyPersistedMessageCount || 0) + interruptedPreSend.carriedMessages.length;
+        }
+      }
+      if (Array.isArray(interruptedPreSend.carriedMedia) && interruptedPreSend.carriedMedia.length > 0) {
+        queueItem.mediaItems.unshift(...interruptedPreSend.carriedMedia);
+      }
+      if (Array.isArray(interruptedPreSend.carriedAudios) && interruptedPreSend.carriedAudios.length > 0) {
+        queueItem.audioItems.unshift(...interruptedPreSend.carriedAudios);
+      }
+      if (Array.isArray(interruptedPreSend.carriedDocs) && interruptedPreSend.carriedDocs.length > 0) {
+        queueItem.documentItems.unshift(...interruptedPreSend.carriedDocs);
+      }
+      if (Array.isArray(interruptedPreSend.carriedSharedContacts) && interruptedPreSend.carriedSharedContacts.length > 0) {
+        for (const sc of interruptedPreSend.carriedSharedContacts) {
+          if (sc?.phone && !queueItem.sharedContacts.some((e) => e.phone === sc.phone)) {
+            queueItem.sharedContacts.unshift(sc);
+          }
+        }
+      }
+      if (Array.isArray(interruptedPreSend.carriedWaIds) && interruptedPreSend.carriedWaIds.length > 0) {
+        for (const id of interruptedPreSend.carriedWaIds) {
+          if (!queueItem.waIds.includes(id)) queueItem.waIds.push(id);
+        }
+      }
     }
 
     if (messageKey?.id) {
@@ -218,12 +314,11 @@ class MessageQueueService {
       queueItem.lastMessageKey = messageKey;
     }
 
-    // Inicia "digitando..." logo após a 1ª mensagem do cliente (padrão whatsapp-stock-bot),
+    // Inicia "digitando..." logo após a 1ª mensagem do cliente (padrão global NEO),
     // mantendo presença viva sem corrida durante o debounce e o raciocínio da IA.
     if (isFirstInBurst && instanceName) {
-      const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
       const overrideCfg = whatsappSyncService.getOverrideCfg(tenant);
-      void this.shouldStartEarlyTyping(tenant, customerPhone, syncPrefs).then((canType) => {
+      void this.shouldStartEarlyTyping(tenant, customerPhone).then((canType) => {
         if (!canType) return;
         if (queueItem.typingSession) return;
         const sessionCtrl = evolutionClient.createTypingSession(instanceName, customerPhone, {
@@ -242,9 +337,12 @@ class MessageQueueService {
       clearTimeout(queueItem.timer);
     }
 
+    const waitMs = this.getDebounceMsForTenant(tenant);
     logger.debug(
       {
         queueKey,
+        epoch: nextEpoch,
+        debounceMs: waitMs,
         msgCount: queueItem.messages.length,
         images: queueItem.mediaItems.length,
         audios: queueItem.audioItems.length,
@@ -255,7 +353,7 @@ class MessageQueueService {
 
     queueItem.timer = setTimeout(() => {
       this.processQueueItem(queueKey);
-    }, this.debounceTimeMs);
+    }, waitMs);
   }
 
   async trackMatchedDemands(tenantId, stockContext) {
@@ -664,27 +762,48 @@ class MessageQueueService {
     if (!item) return;
 
     if (this.processingLocks.has(queueKey)) {
-      item.timer = setTimeout(() => this.processQueueItem(queueKey), 1000);
+      item.timer = setTimeout(() => this.processQueueItem(queueKey), 200);
       return;
     }
 
     this.processingLocks.add(queueKey);
     this.buffer.delete(queueKey);
 
-    const {
-      tenant,
-      customerPhone,
-      pushName,
-      messages,
-      mediaItems,
-      audioItems,
-      documentItems,
-      sharedContacts = [],
-      waIds = [],
-      lastMessageKey,
-      instanceName
-    } = item;
-    let typingSession = item.typingSession || null;
+      const {
+        tenant,
+        customerPhone,
+        pushName,
+        messages,
+        mediaItems,
+        audioItems,
+        documentItems,
+        sharedContacts = [],
+        waIds = [],
+        alreadyPersistedMessageCount = 0,
+        lastMessageKey,
+        instanceName
+      } = item;
+      let typingSession = item.typingSession || null;
+
+      const myEpoch = this.conversationEpochs.get(queueKey) || 0;
+      const abortController = new AbortController();
+      const activeDispatch = {
+        epoch: myEpoch,
+        abortController,
+        phase: 'pre_send',
+        inboundPersisted: alreadyPersistedMessageCount > 0,
+        mergedIntoBuffer: false,
+        carriedMessages: [...messages],
+        carriedMedia: [...mediaItems],
+        carriedAudios: [...audioItems],
+        carriedDocs: [...documentItems],
+        carriedSharedContacts: [...sharedContacts],
+        carriedWaIds: [...waIds],
+        typingSession
+      };
+      this.activeDispatches.set(queueKey, activeDispatch);
+      const isStale = () =>
+        abortController.signal.aborted || (this.conversationEpochs.get(queueKey) || 0) !== myEpoch;
 
     const features = this.getBotFeatures(tenant);
     const syncPrefs = whatsappSyncService.getSyncSettings(tenant).preferences;
@@ -1026,17 +1145,24 @@ class MessageQueueService {
       // 2. Busca histórico recente
       const history = await chatSessionService.getRecentHistory(tenant.id, customerPhone, 10);
 
-      // 3. Salva a mensagem do usuário
-      await chatSessionService.appendMessage({
-        tenantId: tenant.id,
-        customerPhone,
-        role: 'user',
-        content: mediaSummaryLabel,
-        mediaType,
-        mediaUrl: savedAudioUrl,
-        metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined,
-        silent: Boolean(session.hideFromInbox)
-      });
+      // 3. Salva apenas a parte nova da mensagem do usuário (evita duplicata após barge-in pré-envio)
+      const newInboundLabel =
+        alreadyPersistedMessageCount > 0
+          ? messages.slice(alreadyPersistedMessageCount).join('\n').trim() || ''
+          : mediaSummaryLabel;
+      if (newInboundLabel) {
+        await chatSessionService.appendMessage({
+          tenantId: tenant.id,
+          customerPhone,
+          role: 'user',
+          content: newInboundLabel,
+          mediaType,
+          mediaUrl: savedAudioUrl,
+          metadata: lastMessageKey ? { waMessageKey: lastMessageKey } : undefined,
+          silent: Boolean(session.hideFromInbox)
+        });
+      }
+      activeDispatch.inboundPersisted = true;
 
       // 3.35 Intercepta consulta do cliente sobre cobranças/boletos em aberto (respeitando governança de ferramentas)
       const toolGovernanceService = require('../ai/toolGovernanceService');
@@ -1083,24 +1209,27 @@ class MessageQueueService {
             const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
               ? lastMessageKey.remoteJid
               : presenceTarget;
-            const qrBubbles = String(autoReply.renderedText || '')
-              .split('\n\n')
-              .map((b) => b.trim())
-              .filter(Boolean);
-            const typingOn = syncPrefs.typingIndicator !== false;
-            if (typingOn && typingSession) {
+            const qrBubbles = splitIntoHumanBubbles(autoReply.renderedText || '');
+            const typingOn = true; // Padrão global NEO
+            if (typingSession) {
               await typingSession.finishBeforeFirstBubble(2000);
             }
+            if (isStale()) {
+              return { text: '', isNoResponse: true, interruptedBeforeSend: true };
+            }
+            activeDispatch.phase = 'sending';
             qrSentResults = await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, qrBubbles, {
               quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
               overrideCfg,
               altJid: lastMessageKey?.remoteJid || null,
               typingEnabled: typingOn,
-              firstBubbleTypingHandled: Boolean(typingOn && typingSession),
+              firstBubbleTypingHandled: Boolean(typingSession),
               perBubbleTypingMs: 2100,
-              interBubblePauseMs: 450,
-              computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant))),
-              beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
+              interBubblePauseMs: 550,
+              computeBubbleDelay: (b) => Math.min(3500, Math.max(1800, antiBanService.computeTypingDelayMs(b, tenant))),
+              beforeEachBubble: () => antiBanService.enforceRateLimit(tenant),
+              signal: abortController.signal,
+              isInterrupted: isStale
             });
           }
           const qrWaIds = evolutionClient.extractWaMessageIds(qrSentResults);
@@ -1173,8 +1302,8 @@ class MessageQueueService {
           ? `${basePromptText}\n[Contato compartilhado pelo colaborador para Celular: ${activeSharedContacts[0].name || 'Contato'} (+${activeSharedContacts[0].phone})]`
           : basePromptText;
 
-      // 4.9 Garante "digitando..." contínuo e sem corrida enquanto a IA gera a resposta
-      if (instanceName && syncPrefs.typingIndicator !== false) {
+      // 4.9 Garante "digitando..." contínuo e sem corrida enquanto a IA gera a resposta (padrão global NEO)
+      if (instanceName && !isStale()) {
         if (!typingSession) {
           typingSession = evolutionClient.createTypingSession(instanceName, presenceTarget || customerPhone, {
             overrideCfg,
@@ -1182,6 +1311,7 @@ class MessageQueueService {
             quotedMessageKey: lastMessageKey || null,
             pulseMs: 2400
           });
+          activeDispatch.typingSession = typingSession;
         }
         typingSession.start(0);
       }
@@ -1211,6 +1341,16 @@ class MessageQueueService {
         activeProspectLead,
         prospectingContext
       });
+
+      // 6.0 Barge-In: se o cliente enviou nova mensagem enquanto a IA pensava, descarta esta resposta sem enviar nada
+      if (isStale()) {
+        if (typingSession) typingSession.stop();
+        logger.info(
+          { tenantId: tenant.id, customerPhone, queueKey },
+          'Cliente enviou nova mensagem durante geração da IA — resposta descartada e agrupada no novo turno.'
+        );
+        return { text: '', isNoResponse: true, interruptedBeforeSend: true };
+      }
 
       // 6. Verifica silêncio inteligente
       if (aiResult.isNoResponse) {
@@ -1396,41 +1536,84 @@ class MessageQueueService {
         } catch {}
       }
 
-      // 7. Envia resposta via Evolution API com "digitando..." realista (~2s+) em TODOS os balões + Citação no 1º balão
+      // 7. Envia resposta via Evolution API em balões humanizados com "digitando..." padrão em TODOS os balões
+      // e interrupção imediata (barge-in) caso o cliente envie nova mensagem no meio dos balões.
       let aiSentResults = [];
-      if (aiResult.text && instanceName) {
+      let wasInterruptedMidDispatch = false;
+      const bubbles = aiResult.text ? splitIntoHumanBubbles(aiResult.text) : [];
+      if (bubbles.length > 0 && instanceName) {
         const canonicalTarget = /@s\.whatsapp\.net$/i.test(String(lastMessageKey?.remoteJid || ''))
           ? lastMessageKey.remoteJid
           : presenceTarget;
-        const bubbles = aiResult.text.split('\n\n').filter((b) => b.trim() !== '');
-        const typingOn = syncPrefs.typingIndicator !== false;
-        if (typingOn && typingSession) {
+        if (typingSession) {
           const firstBubbleMinMs = Math.min(
             3200,
-            Math.max(2000, antiBanService.computeTypingDelayMs(bubbles[0] || '', tenant))
+            Math.max(1800, antiBanService.computeTypingDelayMs(bubbles[0] || '', tenant))
           );
           await typingSession.finishBeforeFirstBubble(firstBubbleMinMs);
         }
+
+        if (isStale()) {
+          logger.info(
+            { tenantId: tenant.id, customerPhone, queueKey },
+            'Interrupção detectada imediatamente antes do 1º balão — nada enviado.'
+          );
+          return { text: '', isNoResponse: true, interruptedBeforeSend: true };
+        }
+
+        activeDispatch.phase = 'sending';
         aiSentResults = await evolutionClient.sendTextBubblesWithTyping(instanceName, canonicalTarget, bubbles, {
           quotedMessageKey: features.quotedRepliesEnabled ? lastMessageKey : null,
           overrideCfg,
           altJid: lastMessageKey?.remoteJid || null,
-          typingEnabled: typingOn,
-          firstBubbleTypingHandled: Boolean(typingOn && typingSession),
+          typingEnabled: true,
+          firstBubbleTypingHandled: Boolean(typingSession),
           perBubbleTypingMs: 2100,
-          interBubblePauseMs: 450,
-          computeBubbleDelay: (b) => Math.min(3500, Math.max(2000, antiBanService.computeTypingDelayMs(b, tenant))),
-          beforeEachBubble: () => antiBanService.enforceRateLimit(tenant)
+          interBubblePauseMs: 550,
+          computeBubbleDelay: (b) => Math.min(3500, Math.max(1800, antiBanService.computeTypingDelayMs(b, tenant))),
+          beforeEachBubble: () => antiBanService.enforceRateLimit(tenant),
+          signal: abortController.signal,
+          isInterrupted: isStale
         });
+        wasInterruptedMidDispatch = Boolean(aiSentResults?.interrupted);
       }
       const aiSentWaIds = evolutionClient.extractWaMessageIds(aiSentResults);
 
-      // 7.1 Envia fotos/vídeos reais do catálogo quando a IA referenciar {{COD:...}}
+      // Se o cliente mandou nova mensagem entre o balão 1 e o balão 2/3:
+      // registra exatamente o que já foi entregue (para manter contexto fiel) e libera o novo turno.
+      if (wasInterruptedMidDispatch) {
+        const deliveredBubbles = Array.isArray(aiSentResults?.sentBubbles) ? aiSentResults.sentBubbles : [];
+        const deliveredText = deliveredBubbles.join('\n\n').trim();
+        logger.info(
+          { tenantId: tenant.id, customerPhone, sentCount: deliveredBubbles.length, totalCount: bubbles.length },
+          'Disparo de balões interrompido no meio por nova mensagem do cliente.'
+        );
+        if (deliveredText) {
+          await chatSessionService.appendMessage({
+            tenantId: tenant.id,
+            customerPhone,
+            role: 'model',
+            content: deliveredText,
+            metadata: {
+              partialInterrupted: true,
+              sentBubbles: deliveredBubbles.length,
+              totalBubbles: bubbles.length,
+              ...(aiSentWaIds.length > 0 ? { waMessageIds: aiSentWaIds } : {}),
+              ...(aiSentResults?.[0]?.key ? { waMessageKey: aiSentResults[0].key } : {})
+            },
+            silent: Boolean(session.hideFromInbox)
+          });
+        }
+        return { ...aiResult, text: deliveredText, interruptedMidDispatch: true };
+      }
+
+      // 7.1 Envia fotos/vídeos reais do catálogo (serviços SÓ quando o cliente pedir foto explicitamente)
       const resolvedMedia = features.catalogMediaSendEnabled
-        ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes)
+        ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes, { customerText: consolidatedText })
         : [];
-      if (resolvedMedia.length > 0 && instanceName) {
+      if (resolvedMedia.length > 0 && instanceName && !isStale()) {
         for (const m of resolvedMedia) {
+          if (isStale()) break;
           await antiBanService.enforceRateLimit(tenant);
           await evolutionClient.sendMediaMessage(
             instanceName,
@@ -1438,7 +1621,8 @@ class MessageQueueService {
             m.url,
             m.caption,
             m.mediaType,
-            overrideCfg
+            overrideCfg,
+            { signal: abortController.signal }
           );
           await antiBanService.sleep(antiBanService.computeBubbleJitterMs(tenant));
         }
@@ -1522,6 +1706,9 @@ class MessageQueueService {
       if (typingSession) {
         typingSession.stop();
       }
+      if (this.activeDispatches.get(queueKey)?.epoch === myEpoch) {
+        this.activeDispatches.delete(queueKey);
+      }
       if (Array.isArray(waIds) && waIds.length > 0) {
         for (const id of waIds) {
           this.inFlightInboundWaIds.delete(String(id));
@@ -1536,11 +1723,17 @@ class MessageQueueService {
 
   /**
    * Resolve códigos {{COD:...}} emitidos pela IA em URLs reais de foto/vídeo do catálogo ou serviços.
+   * Regra anti-spam: imagens de SERVIÇOS (ServiceItem) só são enviadas quando o cliente pediu foto/vídeo explicitamente.
    */
-  async resolveCatalogMedia(tenantId, photoCodes = []) {
+  async resolveCatalogMedia(tenantId, photoCodes = [], { customerText = '' } = {}) {
     if (!tenantId || !Array.isArray(photoCodes) || photoCodes.length === 0) return [];
     const uniqueCodes = [...new Set(photoCodes.map((c) => String(c || '').trim()).filter(Boolean))].slice(0, 4);
     if (uniqueCodes.length === 0) return [];
+
+    const customerAskedForMedia =
+      /\b(foto|fotos|imagem|imagens|v[ií]deo|v[ií]deos|mostrar|mostra|ver\s+(?:a\s+|as\s+|o\s+|os\s+)?(?:foto|imagem|modelo|servi[cç]o|produto|como)|manda\s+(?:uma\s+|a\s+)?foto|envia\s+(?:uma\s+|a\s+)?foto|cat[aá]logo)\b/i.test(
+        String(customerText || '')
+      );
 
     const [products, services] = await Promise.all([
       prisma.catalogItem.findMany({
@@ -1564,7 +1757,7 @@ class MessageQueueService {
         continue;
       }
       const srv = services.find((s) => s.sku === code || s.id.slice(0, 8) === code);
-      if (srv) {
+      if (srv && customerAskedForMedia) {
         if (srv.imageUrl) {
           media.push({ code, mediaType: 'image', url: srv.imageUrl, caption: srv.name });
         }
@@ -1573,7 +1766,7 @@ class MessageQueueService {
         }
       }
     }
-    return media;
+    return customerAskedForMedia ? media : media.slice(0, 2);
   }
 
   normalizeMediaPart(m, fallbackMime = 'image/jpeg') {
@@ -2341,7 +2534,7 @@ class MessageQueueService {
     }
 
     const resolvedMedia = features.catalogMediaSendEnabled
-      ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes).catch(() => [])
+      ? await this.resolveCatalogMedia(tenant.id, aiResult.photoCodes, { customerText: text || '' }).catch(() => [])
       : [];
 
     let sideEffects;

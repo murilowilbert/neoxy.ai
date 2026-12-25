@@ -32,7 +32,13 @@ import {
   X
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
-import { CnpjGhostPreview, CnpjLookupField, CnpjLookupResult } from '../../CnpjLookupField';
+import {
+  CnpjGhostPreview,
+  CnpjLookupField,
+  CnpjLookupResult,
+  formatCepValue,
+  parseStructuredAddress
+} from '../../CnpjLookupField';
 import { useConfirmDialog } from '../../ConfirmDialogProvider';
 import { CustomDatePicker } from '../../CustomDatePicker';
 import { CustomSelect } from '../../CustomSelect';
@@ -154,53 +160,11 @@ function getTodayIsoBrt(): string {
 }
 
 function formatCep(raw: string): string {
-  const digits = String(raw || '').replace(/\D/g, '').slice(0, 8);
-  if (digits.length <= 5) return digits;
-  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return formatCepValue(raw);
 }
 
 function parseAddressString(raw?: string | null) {
-  let work = String(raw || '').trim();
-  if (!work) return { cep: '', street: '', number: '', district: '', city: '', state: '' };
-  let cep = '';
-  const cepMatch = work.match(/(?:,|\s*[-–]\s*)?\s*CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i);
-  if (cepMatch) {
-    cep = formatCep(cepMatch[1]);
-    work = work.slice(0, cepMatch.index).trim().replace(/[,\s-]+$/, '');
-  }
-  let state = '';
-  const ufMatch = work.match(/\s*[-/]\s*([A-Za-z]{2})\s*$/);
-  if (ufMatch) {
-    state = ufMatch[1].toUpperCase();
-    work = work.slice(0, ufMatch.index).trim().replace(/[,\s-]+$/, '');
-  }
-  const parts = work.split(/\s*,\s*/).map((p) => p.trim()).filter(Boolean);
-  let street = '';
-  let number = '';
-  let district = '';
-  let city = '';
-  if (parts.length >= 4) {
-    street = parts[0];
-    number = parts[1];
-    district = parts.slice(2, -1).join(', ');
-    city = parts[parts.length - 1];
-  } else if (parts.length === 3) {
-    street = parts[0];
-    if (/^\d|^s\/n$/i.test(parts[1])) {
-      number = parts[1];
-      city = parts[2];
-    } else {
-      district = parts[1];
-      city = parts[2];
-    }
-  } else if (parts.length === 2) {
-    street = parts[0];
-    if (/^\d|^s\/n$/i.test(parts[1])) number = parts[1];
-    else city = parts[1];
-  } else if (parts.length === 1) {
-    street = parts[0];
-  }
-  return { cep, street, number, district, city, state };
+  return parseStructuredAddress(raw);
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -396,6 +360,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     }
     const digits = String(addressCep || '').replace(/\D/g, '');
     if (digits.length !== 8) {
+      lastCepRef.current = '';
       setCepLoading(false);
       return;
     }
@@ -528,25 +493,45 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       ? parsedAmountNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
       : null;
 
-  function applyRegisteredClient(client: ClientItem) {
+  function applyRegisteredClient(client: ClientItem, receitaFallback?: CnpjLookupResult | null) {
     setClientId(client.id);
-    setCustomerName(client.tradeName || client.legalName || '');
+    setCustomerName(
+      client.tradeName ||
+        client.legalName ||
+        receitaFallback?.tradeName ||
+        receitaFallback?.legalName ||
+        ''
+    );
     if (client.document) setCustomerDocument(client.document);
-    const phone = client.linkedContactPhone || client.phone || '';
+    const phone =
+      client.linkedContactPhone || client.phone || receitaFallback?.phone || '';
     if (phone) setCustomerPhone(phone);
-    if (client.email) setCustomerEmail(client.email);
-    if (client.address) {
-      const parsed = parseAddressString(client.address);
-      if (parsed.cep) {
-        lastCepRef.current = parsed.cep.replace(/\D/g, '');
-        setAddressCep(parsed.cep);
-      }
-      if (parsed.street) setAddressStreet(parsed.street);
-      if (parsed.number) setAddressNumber(parsed.number);
-      if (parsed.district) setAddressDistrict(parsed.district);
-      if (parsed.city) setAddressCity(parsed.city);
-      if (parsed.state) setAddressState(parsed.state);
+    const nextEmail = client.email || receitaFallback?.email || '';
+    if (nextEmail) setCustomerEmail(nextEmail);
+
+    const parsed = parseAddressString(client.address);
+    const nextCep =
+      parsed.cep || (receitaFallback?.cep ? formatCep(receitaFallback.cep) : '');
+    const nextCity = parsed.city || receitaFallback?.city || '';
+    const nextState = (parsed.state || receitaFallback?.state || '')
+      .toUpperCase()
+      .slice(0, 2);
+    const nextStreet = parsed.street || receitaFallback?.street || '';
+    const nextNumber = parsed.number || receitaFallback?.number || '';
+    const nextDistrict = parsed.district || receitaFallback?.district || '';
+
+    // Só trava lastCepRef se cidade e UF já vieram preenchidos; senão deixa o lookup de CEP completar
+    if (nextCep) {
+      lastCepRef.current =
+        nextCity && nextState ? nextCep.replace(/\D/g, '') : '';
+      setAddressCep(nextCep);
     }
+    if (nextStreet) setAddressStreet(nextStreet);
+    if (nextNumber) setAddressNumber(nextNumber);
+    if (nextDistrict) setAddressDistrict(nextDistrict);
+    if (nextCity) setAddressCity(nextCity);
+    if (nextState) setAddressState(nextState);
+
     setSidePanel('none');
     onNotify(`Cliente "${client.tradeName}" selecionado (dados cadastrados priorizados).`);
   }
@@ -555,11 +540,15 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     const p = opts.preserveExisting;
     if (!p || !customerName.trim()) setCustomerName(data.tradeName || data.legalName || customerName);
     if (data.cep && (!p || !addressCep.trim())) {
-      lastCepRef.current = data.cep.replace(/\D/g, '');
-      setAddressCep(data.cep);
+      const formattedCep = formatCep(data.cep);
+      lastCepRef.current =
+        data.city && data.state ? formattedCep.replace(/\D/g, '') : '';
+      setAddressCep(formattedCep);
     }
     if (data.city && (!p || !addressCity.trim())) setAddressCity(data.city);
-    if (data.state && (!p || !addressState.trim())) setAddressState(data.state);
+    if (data.state && (!p || !addressState.trim())) {
+      setAddressState(String(data.state).toUpperCase().slice(0, 2));
+    }
     if (data.street && (!p || !addressStreet.trim())) setAddressStreet(data.street);
     if (data.number && (!p || !addressNumber.trim())) setAddressNumber(data.number);
     if (data.district && (!p || !addressDistrict.trim())) setAddressDistrict(data.district);
@@ -874,6 +863,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       order: number;
       seq: number;
       width: SalesFieldWidth;
+      mobileHalf?: boolean;
       render: (colClass: string) => React.ReactNode;
     };
     const items: OrderedItem[] = [];
@@ -883,13 +873,14 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       key: StandardSalesFieldKey,
       fallbackOrder: number,
       fallbackWidth: SalesFieldWidth,
-      renderer: (colClass: string) => React.ReactNode
+      renderer: (colClass: string) => React.ReactNode,
+      mobileHalf = false
     ) => {
       if (!isEnabled(key)) return;
       const f = fieldsCfg[key];
       const order = typeof f?.order === 'number' ? f.order : fallbackOrder;
       const width = f?.width || fallbackWidth;
-      items.push({ id: `std-${key}`, order, seq: seq++, width, render: renderer });
+      items.push({ id: `std-${key}`, order, seq: seq++, width, mobileHalf, render: renderer });
     };
 
     if (tabKey === 'client') {
@@ -1013,9 +1004,9 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
       ));
 
       pushStandard('address', 30, 'full', (colClass) => (
-        <div key="std-address" className={`${colClass} space-y-3`}>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressCep && cnpjPreview?.cep ? 'nx-field--ghost' : ''}`}>
+        <div key="std-address" className={`${colClass}`}>
+          <div className="grid grid-cols-12 gap-2.5 sm:gap-3">
+            <div className={`col-span-6 order-1 sm:col-span-4 sm:order-1 nx-field !mb-0 relative ${!addressCep && cnpjPreview?.cep ? 'nx-field--ghost' : ''}`}>
               <input
                 type="text"
                 inputMode="numeric"
@@ -1033,7 +1024,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
               )}
             </div>
 
-            <div className={`sm:col-span-5 nx-field !mb-0 relative ${!addressCity && cnpjPreview?.city ? 'nx-field--ghost' : ''}`}>
+            <div className={`col-span-6 order-3 sm:col-span-5 sm:order-2 nx-field !mb-0 relative ${!addressCity && cnpjPreview?.city ? 'nx-field--ghost' : ''}`}>
               <input
                 type="text"
                 placeholder=" "
@@ -1047,7 +1038,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
               <label>Cidade</label>
             </div>
 
-            <div className={`sm:col-span-3 ${!addressState && cnpjPreview?.state ? 'nx-field--ghost' : ''}`}>
+            <div className={`col-span-6 order-2 sm:col-span-3 sm:order-3 ${!addressState && cnpjPreview?.state ? 'nx-field--ghost' : ''}`}>
               <UfSelectField
                 value={addressState}
                 onChange={setAddressState}
@@ -1056,10 +1047,8 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
                 className="!mb-0"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className={`sm:col-span-6 nx-field !mb-0 relative ${!addressStreet && cnpjPreview?.street ? 'nx-field--ghost' : ''}`}>
+            <div className={`col-span-8 order-5 sm:col-span-6 sm:order-4 nx-field !mb-0 relative ${!addressStreet && cnpjPreview?.street ? 'nx-field--ghost' : ''}`}>
               <input
                 type="text"
                 placeholder=" "
@@ -1073,7 +1062,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
               <label>Endereço (Rua / Av.){isRequired('address') ? ' *' : ''}</label>
             </div>
 
-            <div className={`sm:col-span-2 nx-field !mb-0 relative ${!addressNumber && cnpjPreview?.number ? 'nx-field--ghost' : ''}`}>
+            <div className={`col-span-4 order-6 sm:col-span-2 sm:order-5 nx-field !mb-0 relative ${!addressNumber && cnpjPreview?.number ? 'nx-field--ghost' : ''}`}>
               <input
                 type="text"
                 inputMode="numeric"
@@ -1088,7 +1077,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
               <label>Nº</label>
             </div>
 
-            <div className={`sm:col-span-4 nx-field !mb-0 relative ${!addressDistrict && cnpjPreview?.district ? 'nx-field--ghost' : ''}`}>
+            <div className={`col-span-6 order-4 sm:col-span-4 sm:order-6 nx-field !mb-0 relative ${!addressDistrict && cnpjPreview?.district ? 'nx-field--ghost' : ''}`}>
               <input
                 type="text"
                 placeholder=" "
@@ -1132,31 +1121,43 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
         </div>
       ));
 
-      pushStandard('linearMeters', 20, 'half', (colClass) => (
-        <NumberField
-          key="std-linearMeters"
-          label={`${labelFor('linearMeters', 'Total de metros lineares')}${isRequired('linearMeters') ? ' *' : ''}`}
-          required={isRequired('linearMeters')}
-          value={linearMeters}
-          onChange={setLinearMeters}
-          step={0.5}
-          min={0}
-          className={`${colClass} !mb-0`}
-        />
-      ));
+      pushStandard(
+        'linearMeters',
+        20,
+        'half',
+        (colClass) => (
+          <NumberField
+            key="std-linearMeters"
+            label={`${labelFor('linearMeters', 'Total de metros lineares')}${isRequired('linearMeters') ? ' *' : ''}`}
+            required={isRequired('linearMeters')}
+            value={linearMeters}
+            onChange={setLinearMeters}
+            step={0.5}
+            min={0}
+            className={`${colClass} !mb-0`}
+          />
+        ),
+        true
+      );
 
-      pushStandard('cubicMeters', 30, 'half', (colClass) => (
-        <NumberField
-          key="std-cubicMeters"
-          label={`${labelFor('cubicMeters', 'Total de metros cúbicos')}${isRequired('cubicMeters') ? ' *' : ''}`}
-          required={isRequired('cubicMeters')}
-          value={cubicMeters}
-          onChange={setCubicMeters}
-          step={0.5}
-          min={0}
-          className={`${colClass} !mb-0`}
-        />
-      ));
+      pushStandard(
+        'cubicMeters',
+        30,
+        'half',
+        (colClass) => (
+          <NumberField
+            key="std-cubicMeters"
+            label={`${labelFor('cubicMeters', 'Total de metros cúbicos')}${isRequired('cubicMeters') ? ' *' : ''}`}
+            required={isRequired('cubicMeters')}
+            value={cubicMeters}
+            onChange={setCubicMeters}
+            step={0.5}
+            min={0}
+            className={`${colClass} !mb-0`}
+          />
+        ),
+        true
+      );
 
       pushStandard('equipment', 40, 'full', (colClass) => (
         <div key="std-equipment" className={colClass}>
@@ -1365,6 +1366,7 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
         order,
         seq: seq++,
         width,
+        mobileHalf: cf.type === 'number' && width !== 'full',
         render: (colClass) => renderCustomFieldControl(cf, colClass)
       });
     });
@@ -1372,9 +1374,20 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
     items.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.seq - b.seq));
     if (items.length === 0) return null;
     const balancedClasses = computeBalancedColClasses(items);
+
+    // Pareia campos curtos adjacentes marcados como mobileHalf em 2 colunas (col-span-6) no mobile
+    const mobileColClasses = items.map(() => 'col-span-12');
+    for (let i = 0; i < items.length; i += 1) {
+      if (items[i].mobileHalf && items[i + 1]?.mobileHalf) {
+        mobileColClasses[i] = 'col-span-6';
+        mobileColClasses[i + 1] = 'col-span-6';
+        i += 1;
+      }
+    }
+
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        {items.map((it, idx) => it.render(balancedClasses[idx]))}
+      <div className="grid grid-cols-12 gap-2.5 sm:gap-3">
+        {items.map((it, idx) => it.render(`${mobileColClasses[idx]} ${balancedClasses[idx]}`))}
       </div>
     );
   }

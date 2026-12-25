@@ -934,7 +934,7 @@ async function dispatchBillingReminder(
   const { greetingBubble, infoBubble, closingBubble, bubbles } = buildInformativeDueMessages(enriched, { now });
   const messageText = bubbles.join('\n\n');
   const syncPrefs = whatsappSyncService.getSyncSettings(tenant)?.preferences || {};
-  const typingDelayMs = syncPrefs.typingIndicator === false ? 0 : 2000;
+  const typingDelayMs = syncPrefs.typingIndicator === false ? 2000 : 2000;
 
   const sentWaIds = [];
   let firstWaKey = null;
@@ -2025,8 +2025,8 @@ async function sendCustomerBillingReply({
   typingSession = null,
   transportOverride = null
 }) {
-  const typingOn = syncPrefs.typingIndicator !== false;
-  const typingDelayMs = typingOn ? 2000 : 0;
+  const typingOn = true; // Padrão global NEO: sempre exibir "digitando..."
+  const typingDelayMs = 2000;
 
   const sendTextBubble = async (msgText, includeQuoted = false, handledBySession = false) => {
     if (transportOverride?.sendText) {

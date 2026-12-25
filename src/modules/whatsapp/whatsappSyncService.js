@@ -52,7 +52,8 @@ class WhatsAppSyncService {
       lastSyncAt: raw.lastSyncAt || null,
       preferences: {
         ...DEFAULT_SYNC_PREFERENCES,
-        ...(raw.preferences || {})
+        ...(raw.preferences || {}),
+        typingIndicator: true // Indicador "digitando..." sempre ativo como padrão global do NEO
       }
     };
   }
