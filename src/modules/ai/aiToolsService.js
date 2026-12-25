@@ -59,9 +59,17 @@ async function resolveServiceAndDuration(tenantId, { serviceName, durationMinute
 
 async function resolveProfessional(tenantId, professionalName) {
   if (!professionalName) return null;
-  const profs = await prisma.professional.findMany({
+  const rawProfs = await prisma.professional.findMany({
     where: { tenantId, active: true },
-    select: { id: true, name: true, role: true }
+    select: { id: true, name: true, role: true, availableScopes: true }
+  });
+  const profs = rawProfs.filter((p) => {
+    try {
+      const scopes = p.availableScopes ? JSON.parse(p.availableScopes) : ['inbox', 'sales', 'agenda'];
+      return !Array.isArray(scopes) || scopes.includes('agenda');
+    } catch {
+      return true;
+    }
   });
   const norm = normalizeText(professionalName);
   return (

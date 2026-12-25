@@ -59,6 +59,13 @@ import {
   Radar
 } from 'lucide-react';
 import { apiFetch, apiDownloadBlob, getToken, setToken } from '../lib/api';
+import {
+  DEFAULT_PROFESSIONAL_SCOPES,
+  hasProfessionalScope,
+  normalizeProfessionalScopes,
+  PROFESSIONAL_SCOPE_OPTIONS,
+  type ProfessionalScopeKey
+} from '../lib/professionalScopes';
 import MobileBottomDock, { MobileSubTabStrip } from '../components/mobile/MobileBottomDock';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
@@ -333,12 +340,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   // Modal de Profissional / Recurso e Comissões
   const [profModalOpen, setProfModalOpen] = useState(false);
   const [editingProf, setEditingProf] = useState<any | null>(null);
-  const [profForm, setProfForm] = useState({
+  const [profForm, setProfForm] = useState<{
+    name: string;
+    role: string;
+    specialty: string;
+    commissionPct: string;
+    phone: string;
+    availableScopes: ProfessionalScopeKey[];
+  }>({
     name: '',
     role: 'Especialista / Profissional',
     specialty: '',
     commissionPct: '25',
-    phone: ''
+    phone: '',
+    availableScopes: [...DEFAULT_PROFESSIONAL_SCOPES]
   });
 
   // Modal de Equipamento (Equipe -> Equipamentos)
@@ -1060,7 +1075,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       role: 'Especialista / Recurso',
       specialty: '',
       commissionPct: '25',
-      phone: ''
+      phone: '',
+      availableScopes: [...DEFAULT_PROFESSIONAL_SCOPES]
     });
     setProfModalOpen(true);
   }
@@ -1072,7 +1088,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       role: prof.role || 'Especialista',
       specialty: prof.specialty || '',
       commissionPct: String(prof.commissionPct ?? 20),
-      phone: prof.phone || ''
+      phone: prof.phone || '',
+      availableScopes: normalizeProfessionalScopes(prof.availableScopes)
     });
     setProfModalOpen(true);
   }
@@ -1089,7 +1106,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           role: profForm.role,
           specialty: profForm.specialty,
           commissionPct: Number(profForm.commissionPct || 0),
-          phone: profForm.phone
+          phone: profForm.phone,
+          availableScopes: profForm.availableScopes
         })
       });
       setProfModalOpen(false);
@@ -5176,6 +5194,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </strong>
                             </div>
                           )}
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--nx-border)]">
+                            <span className="text-[var(--nx-muted)] shrink-0">Exibir em:</span>
+                            <div className="flex flex-wrap justify-end gap-1">
+                              {(() => {
+                                const scopes = normalizeProfessionalScopes(prof.availableScopes);
+                                if (scopes.length === 0) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-surface-alt)] text-[var(--nx-subtle)]">
+                                      Oculto
+                                    </span>
+                                  );
+                                }
+                                return PROFESSIONAL_SCOPE_OPTIONS.filter((opt) =>
+                                  scopes.includes(opt.key)
+                                ).map((opt) => (
+                                  <span
+                                    key={opt.key}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-text)]"
+                                  >
+                                    {opt.shortLabel}
+                                  </span>
+                                ));
+                              })()}
+                            </div>
+                          </div>
                         </div>
                       </div>
 
@@ -7762,10 +7805,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onChange={(val) => setApptForm({ ...apptForm, professionalId: val })}
                     options={[
                       { value: '', label: 'Sem equipe específica' },
-                      ...professionals.map((p) => ({
-                        value: p.id,
-                        label: p.role ? `${p.name} (${p.role})` : p.name
-                      }))
+                      ...professionals
+                        .filter(
+                          (p) =>
+                            p.active !== false &&
+                            (hasProfessionalScope(p, 'agenda') ||
+                              (Boolean(apptForm.professionalId) && p.id === apptForm.professionalId))
+                        )
+                        .map((p) => ({
+                          value: p.id,
+                          label: p.role ? `${p.name} (${p.role})` : p.name
+                        }))
                     ]}
                   />
                 </div>
@@ -8247,7 +8297,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             if (e.target === e.currentTarget) setProfModalOpen(false);
           }}
         >
-          <div className="nx-modal-main p-6 max-w-md" role="dialog" aria-modal="true">
+          <div className="nx-modal-main p-6 max-w-md max-h-[90dvh] overflow-y-auto" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-[var(--nx-text)]">
                 {editingProf ? 'Editar Profissional / Recurso' : 'Novo Profissional / Recurso'}
@@ -8294,7 +8344,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <label>Especialidade / área de atuação</label>
               </div>
 
-              <div className="nx-field">
+              <div className="nx-field !mb-0">
                 <input
                   type="tel"
                   inputMode="tel"
@@ -8303,6 +8353,57 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onChange={(e) => setProfForm({ ...profForm, phone: e.target.value })}
                 />
                 <label>Telefone / WhatsApp do profissional</label>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <div>
+                  <div className="text-xs font-bold text-[var(--nx-text)]">
+                    Onde pode ser selecionado
+                  </div>
+                  <p className="text-[11px] text-[var(--nx-muted)]">
+                    Escolha em quais telas este profissional ou recurso aparece para seleção.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {PROFESSIONAL_SCOPE_OPTIONS.map((opt) => {
+                    const checked = profForm.availableScopes.includes(opt.key);
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        data-testid={`prof-scope-${opt.key}`}
+                        onClick={() =>
+                          setProfForm((prev) => ({
+                            ...prev,
+                            availableScopes: checked
+                              ? prev.availableScopes.filter((s) => s !== opt.key)
+                              : [...prev.availableScopes, opt.key]
+                          }))
+                        }
+                        className={`w-full p-3 rounded-xl border text-left flex items-start gap-3 transition-colors ${
+                          checked
+                            ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/35'
+                            : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:border-[var(--nx-primary)]'
+                        }`}
+                      >
+                        <span className="nx-checkbox mt-0.5 shrink-0" aria-hidden="true">
+                          {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-[var(--nx-text)]">
+                            {opt.label}
+                          </span>
+                          <span className="block text-[11px] text-[var(--nx-muted)] mt-0.5 leading-snug">
+                            {opt.description}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3">
@@ -8601,7 +8702,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             if (e.target === e.currentTarget) setNotifyAppt(null);
           }}
         >
-          <div className="nx-modal-main p-6 max-w-md" role="dialog" aria-modal="true">
+          <div className="nx-modal-main p-6 max-w-md max-h-[90dvh] overflow-y-auto" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-[var(--nx-text)]">
                 Enviar Comprovante & Lembrete

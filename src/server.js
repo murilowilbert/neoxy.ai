@@ -2071,7 +2071,8 @@ app.delete('/api/tenants/:slug/services/:serviceId', requireAuth, requireTenantA
 // B2. Grade de Profissionais / Recursos e Comissões (services)
 app.get('/api/tenants/:slug/professionals', requireAuth, requireTenantAccess, requireModule('services'), async (req, res) => {
   try {
-    const professionals = await businessModuleService.listProfessionals(req.tenant.id);
+    const scope = req.query?.scope ? String(req.query.scope).trim().toLowerCase() : null;
+    const professionals = await businessModuleService.listProfessionals(req.tenant.id, { scope });
     res.json({ success: true, professionals });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

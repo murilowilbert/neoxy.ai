@@ -54,7 +54,7 @@ interface SalesTabProps {
   clients: ClientItem[];
   whatsappContacts: WhatsAppContactItem[];
   services: Array<{ id: string; name: string; price?: number; active?: boolean }>;
-  professionals: Array<{ id: string; name: string; role?: string; active?: boolean }>;
+  professionals: Array<{ id: string; name: string; role?: string; active?: boolean; availableScopes?: string[] }>;
   equipment: EquipmentItem[];
   onRefresh: () => Promise<void>;
   onRefreshBillings?: () => Promise<void>;

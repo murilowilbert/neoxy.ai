@@ -35,6 +35,7 @@ import {
   X
 } from 'lucide-react';
 import { apiDownloadBlob, apiFetch, getToken } from '../../lib/api';
+import { hasProfessionalScope } from '../../lib/professionalScopes';
 import { NumberField, parseDecimalNumber } from '../NumberField';
 import { QuickReplyItem } from './QuickRepliesAndRadarTab';
 import { ClientItem } from './ClientsTab';
@@ -56,7 +57,7 @@ export interface WhatsAppInboxTabProps {
   onRefreshInbox?: (focusPhone?: string) => Promise<void> | void;
   onNotify?: (msg: string) => void;
   userName?: string;
-  professionals?: Array<{ id: string; name: string; active?: boolean }>;
+  professionals?: Array<{ id: string; name: string; active?: boolean; availableScopes?: string[] }>;
   clients?: ClientItem[];
   whatsappContacts?: WhatsAppContactItem[];
   isLive?: boolean;
@@ -833,11 +834,13 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
     }
   });
 
-  // Lista estritamente com membros ativos da Equipe (remove o nome genérico da empresa)
+  // Lista estritamente com membros ativos da Equipe liberados para a aba Conversas (escopo "inbox")
   const attendantOptions = useMemo(() => {
     const names: string[] = [];
     for (const p of professionals) {
-      if (p?.name?.trim() && p.active !== false) names.push(p.name.trim());
+      if (p?.name?.trim() && p.active !== false && hasProfessionalScope(p, 'inbox')) {
+        names.push(p.name.trim());
+      }
     }
     return Array.from(new Set(names));
   }, [professionals]);
@@ -863,7 +866,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
 
   // Só invalida o operador salvo depois que professionals carregar de verdade
   useEffect(() => {
-    if (attendantOptions.length === 0) return;
+    if (professionals.length === 0) return;
     if (attendantName && !attendantOptions.includes(attendantName)) {
       setAttendantName('');
       try {
@@ -872,7 +875,7 @@ export const WhatsAppInboxTab: React.FC<WhatsAppInboxTabProps> = ({
         // ignore
       }
     }
-  }, [attendantOptions, attendantName, attendantStorageKey]);
+  }, [professionals.length, attendantOptions, attendantName, attendantStorageKey]);
 
   function handleSelectAttendant(name: string) {
     setAttendantName(name);

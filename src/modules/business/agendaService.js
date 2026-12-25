@@ -1103,6 +1103,34 @@ function getTenantParsedSettingsSafe(tenant) {
   return {};
 }
 
+function parseProfessionalScopes(raw) {
+  const valid = ['inbox', 'sales', 'agenda'];
+  if (raw === null || raw === undefined || raw === '') return [...valid];
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [...valid];
+    }
+  }
+  if (!Array.isArray(list)) return [...valid];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const key = String(item || '').trim().toLowerCase();
+    if (valid.includes(key) && !seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  return out;
+}
+
+function hasAgendaScope(prof) {
+  return parseProfessionalScopes(prof?.availableScopes).includes('agenda');
+}
+
 async function getAdminAgendaState(tenant) {
   if (!tenant?.id) {
     throw createHttpError(404, 'Estabelecimento não encontrado.');
@@ -1122,7 +1150,10 @@ async function getAdminAgendaState(tenant) {
     businessHours: normalizeAdminBusinessHours(settings.businessHours),
     agendaFeatures: getAgendaFeatures(tenant),
     services,
-    professionals
+    professionals: professionals.map((p) => ({
+      ...p,
+      availableScopes: parseProfessionalScopes(p.availableScopes)
+    }))
   };
 }
 
@@ -1489,6 +1520,11 @@ async function upsertAdminProfessional(tenant, data = {}, actor = null) {
     commissionPct,
     active
   };
+  if (data.availableScopes !== undefined) {
+    payload.availableScopes = JSON.stringify(parseProfessionalScopes(data.availableScopes));
+  } else if (!existing) {
+    payload.availableScopes = JSON.stringify(['inbox', 'sales', 'agenda']);
+  }
 
   const saved = existing
     ? await prisma.professional.update({
@@ -1501,6 +1537,8 @@ async function upsertAdminProfessional(tenant, data = {}, actor = null) {
           ...payload
         }
       });
+
+  const savedScopes = parseProfessionalScopes(saved.availableScopes);
 
   await auditService.recordAuditLog({
     tenantId: tenant.id,
@@ -1518,7 +1556,8 @@ async function upsertAdminProfessional(tenant, data = {}, actor = null) {
           specialty: existing.specialty,
           phone: existing.phone,
           commissionPct: existing.commissionPct,
-          active: existing.active
+          active: existing.active,
+          availableScopes: parseProfessionalScopes(existing.availableScopes)
         }
       : null,
     after: {
@@ -1528,7 +1567,8 @@ async function upsertAdminProfessional(tenant, data = {}, actor = null) {
       specialty: saved.specialty,
       phone: saved.phone,
       commissionPct: saved.commissionPct,
-      active: saved.active
+      active: saved.active,
+      availableScopes: savedScopes
     },
     metadata: { tenantSlug: tenant.slug || null }
   });
@@ -1536,7 +1576,10 @@ async function upsertAdminProfessional(tenant, data = {}, actor = null) {
   realtimeBus.emitTenantEvent(tenant.id, 'data_updated', { entity: 'professional', professionalId: saved.id });
   realtimeBus.emitTenantEvent(tenant.id, 'appointments_updated', { reason: 'admin_professional', professionalId: saved.id });
 
-  return saved;
+  return {
+    ...saved,
+    availableScopes: savedScopes
+  };
 }
 
 async function deleteAdminProfessional(tenant, professionalId, actor = null) {
@@ -2140,7 +2183,7 @@ async function checkSlotConflict(
     where.id = { not: String(excludeId) };
   }
 
-  const [sameDay, activeProfs] = await Promise.all([
+  const [sameDay, rawActiveProfs] = await Promise.all([
     prisma.appointment.findMany({
       where,
       include: { service: true, professional: true },
@@ -2148,9 +2191,10 @@ async function checkSlotConflict(
     }),
     prisma.professional.findMany({
       where: { tenantId, active: true },
-      select: { id: true }
+      select: { id: true, availableScopes: true }
     })
   ]);
+  const activeProfs = rawActiveProfs.filter(hasAgendaScope);
 
   const startMin = startParts.hour * 60 + startParts.minute;
   const endMin = startMin + dur;
@@ -2214,7 +2258,7 @@ async function getDayAvailability(
     where.id = { not: String(excludeAppointmentId) };
   }
 
-  const [existing, activeProfs] = await Promise.all([
+  const [existing, rawActiveProfs] = await Promise.all([
     prisma.appointment.findMany({
       where,
       include: { service: true, professional: true },
@@ -2222,9 +2266,10 @@ async function getDayAvailability(
     }),
     prisma.professional.findMany({
       where: { tenantId: tenant.id, active: true },
-      select: { id: true }
+      select: { id: true, availableScopes: true }
     })
   ]);
+  const activeProfs = rawActiveProfs.filter(hasAgendaScope);
 
   return computeDayAvailabilityFromLoadedData({
     tenant,
@@ -2267,7 +2312,7 @@ async function getMonthAvailabilitySummary(
     buildDateInTimeZone(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth() + 1, 1, 0, 0, tz).getTime() - 1
   );
 
-  const [monthAppts, activeProfs] = await Promise.all([
+  const [monthAppts, rawActiveProfs] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         tenantId: tenant.id,
@@ -2280,10 +2325,11 @@ async function getMonthAvailabilitySummary(
     }),
     prisma.professional.findMany({
       where: { tenantId: tenant.id, active: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, availableScopes: true },
       orderBy: { name: 'asc' }
     })
   ]);
+  const activeProfs = rawActiveProfs.filter(hasAgendaScope).map(({ id, name }) => ({ id, name }));
 
   const apptsByDay = new Map();
   for (const a of monthAppts) {
@@ -2394,7 +2440,7 @@ async function findNextAvailableDays(
   const endUtc = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + horizon, 12, 0, 0));
   const rangeEnd = buildDateInTimeZone(endUtc.getUTCFullYear(), endUtc.getUTCMonth() + 1, endUtc.getUTCDate(), 23, 59, tz);
 
-  const [allAppts, activeProfs] = await Promise.all([
+  const [allAppts, rawActiveProfs] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         tenantId: tenant.id,
@@ -2407,9 +2453,10 @@ async function findNextAvailableDays(
     }),
     prisma.professional.findMany({
       where: { tenantId: tenant.id, active: true },
-      select: { id: true }
+      select: { id: true, availableScopes: true }
     })
   ]);
+  const activeProfs = rawActiveProfs.filter(hasAgendaScope);
 
   const apptsByDay = new Map();
   for (const a of allAppts) {
@@ -4390,10 +4437,11 @@ async function createBotBookedAppointment({
 
   let professionalId = booking.professionalId || null;
   if (!professionalId && booking.professionalName) {
-    const profs = await prisma.professional.findMany({
+    const rawProfs = await prisma.professional.findMany({
       where: { tenantId: tenant.id, active: true },
-      select: { id: true, name: true }
+      select: { id: true, name: true, availableScopes: true }
     });
+    const profs = rawProfs.filter(hasAgendaScope);
     const normProf = normalizeText(booking.professionalName);
     const matchedProf = profs.find((p) => normalizeText(p.name).includes(normProf) || normProf.includes(normalizeText(p.name)));
     if (matchedProf) professionalId = matchedProf.id;

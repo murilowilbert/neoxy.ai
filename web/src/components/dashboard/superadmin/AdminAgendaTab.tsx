@@ -18,6 +18,12 @@ import {
   X
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import {
+  DEFAULT_PROFESSIONAL_SCOPES,
+  normalizeProfessionalScopes,
+  PROFESSIONAL_SCOPE_OPTIONS,
+  type ProfessionalScopeKey
+} from '../../../lib/professionalScopes';
 import { CustomSelect, type SelectOption } from '../../CustomSelect';
 import { CustomDatePicker } from '../../CustomDatePicker';
 import { CustomTimePicker } from '../../CustomTimePicker';
@@ -59,6 +65,7 @@ interface ProfessionalRow {
   phone?: string | null;
   commissionPct: number;
   active: boolean;
+  availableScopes?: ProfessionalScopeKey[];
 }
 
 interface ProfessionalFormState {
@@ -69,6 +76,7 @@ interface ProfessionalFormState {
   phone: string;
   commissionPct: string;
   active: boolean;
+  availableScopes: ProfessionalScopeKey[];
 }
 
 const WEEK_DAYS: Array<{ key: string; label: string; legacyKey: string }> = [
@@ -98,7 +106,8 @@ const EMPTY_PROF_FORM: ProfessionalFormState = {
   role: 'Especialista',
   phone: '',
   commissionPct: '30',
-  active: true
+  active: true,
+  availableScopes: [...DEFAULT_PROFESSIONAL_SCOPES]
 };
 
 function createDefaultSchedule(): Record<string, TimeSlot[]> {
@@ -509,7 +518,8 @@ export const AdminAgendaTab: React.FC<AdminAgendaTabProps> = ({
       role: prof.role || 'Especialista',
       phone: prof.phone || '',
       commissionPct: String(Number.isFinite(Number(prof.commissionPct)) ? prof.commissionPct : 30),
-      active: prof.active !== false
+      active: prof.active !== false,
+      availableScopes: normalizeProfessionalScopes(prof.availableScopes)
     });
   }
 
@@ -535,7 +545,8 @@ export const AdminAgendaTab: React.FC<AdminAgendaTabProps> = ({
         role: profForm.role.trim() || 'Especialista',
         phone: profForm.phone.trim() || null,
         commissionPct: Math.round(parsedCommission * 100) / 100,
-        active: profForm.active
+        active: profForm.active,
+        availableScopes: profForm.availableScopes
       };
       if (profForm.id) {
         payload.id = profForm.id;
@@ -1356,6 +1367,44 @@ export const AdminAgendaTab: React.FC<AdminAgendaTabProps> = ({
                 {savingProf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>{profForm.id ? 'Atualizar' : 'Salvar profissional'}</span>
               </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--nx-border)] space-y-2">
+            <div className="text-[10.5px] font-semibold text-[var(--nx-muted)]">
+              Onde pode ser selecionado
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {PROFESSIONAL_SCOPE_OPTIONS.map((opt) => {
+                const checked = profForm.availableScopes.includes(opt.key);
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    data-testid={`admin-agenda-prof-scope-${opt.key}`}
+                    onClick={() =>
+                      setProfForm((prev) => ({
+                        ...prev,
+                        availableScopes: checked
+                          ? prev.availableScopes.filter((s) => s !== opt.key)
+                          : [...prev.availableScopes, opt.key]
+                      }))
+                    }
+                    className={`h-8 px-3 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-2 transition-colors ${
+                      checked
+                        ? 'border-[var(--nx-volt-border)] bg-[var(--nx-volt-surface)]/45 text-[var(--nx-text)]'
+                        : 'border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-muted)]'
+                    }`}
+                  >
+                    <span className="nx-checkbox !w-4 !h-4" aria-hidden="true">
+                      {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    </span>
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </form>

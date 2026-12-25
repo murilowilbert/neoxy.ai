@@ -176,9 +176,10 @@ model Professional {
   role          String        @default("Especialista") // ex: "Veterinária", "Tosador Sênior", "Box 01"
   specialty     String?
   commissionPct Float         @default(30.0) // Percentual de comissão sobre o serviço
-  phone         String?
-  active        Boolean       @default(true)
-  createdAt     DateTime      @default(now())
+  phone           String?
+  active          Boolean       @default(true)
+  availableScopes String        @default("[\"inbox\",\"sales\",\"agenda\"]") // Onde pode ser selecionado: inbox | sales | agenda
+  createdAt       DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
   appointments  Appointment[]

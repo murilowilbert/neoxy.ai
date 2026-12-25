@@ -620,9 +620,45 @@ async function deleteCatalogItem(tenantId, itemId) {
 }
 
 /**
+ * Escopos de visibilidade de Profissionais / Recursos por aba do sistema
+ */
+const VALID_PROFESSIONAL_SCOPES = ['inbox', 'sales', 'agenda'];
+const DEFAULT_PROFESSIONAL_SCOPES = ['inbox', 'sales', 'agenda'];
+
+function parseProfessionalScopes(raw) {
+  if (raw === null || raw === undefined || raw === '') {
+    return [...DEFAULT_PROFESSIONAL_SCOPES];
+  }
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [...DEFAULT_PROFESSIONAL_SCOPES];
+    }
+  }
+  if (!Array.isArray(list)) return [...DEFAULT_PROFESSIONAL_SCOPES];
+  const seen = new Set();
+  const cleaned = [];
+  for (const item of list) {
+    const key = String(item || '').trim().toLowerCase();
+    if (VALID_PROFESSIONAL_SCOPES.includes(key) && !seen.has(key)) {
+      seen.add(key);
+      cleaned.push(key);
+    }
+  }
+  return cleaned;
+}
+
+function hasProfessionalScope(prof, scope) {
+  if (!scope) return true;
+  return parseProfessionalScopes(prof?.availableScopes).includes(scope);
+}
+
+/**
  * Professionals / Resources & Commissions CRUD
  */
-async function listProfessionals(tenantId) {
+async function listProfessionals(tenantId, { scope = null } = {}) {
   const [pros, appointments] = await Promise.all([
     prisma.professional.findMany({
       where: { tenantId },
@@ -634,7 +670,13 @@ async function listProfessionals(tenantId) {
     })
   ]);
 
-  return pros.map((p) => {
+  const normalizedScope = scope ? String(scope).trim().toLowerCase() : null;
+  const filteredPros =
+    normalizedScope && VALID_PROFESSIONAL_SCOPES.includes(normalizedScope)
+      ? pros.filter((p) => parseProfessionalScopes(p.availableScopes).includes(normalizedScope))
+      : pros;
+
+  return filteredPros.map((p) => {
     const proAppts = appointments.filter((a) => a.professionalId === p.id);
     const totalRevenue = proAppts.reduce(
       (sum, a) => sum + Number(a.agreedPrice ?? a.service?.price ?? 0),
@@ -644,6 +686,7 @@ async function listProfessionals(tenantId) {
 
     return {
       ...p,
+      availableScopes: parseProfessionalScopes(p.availableScopes),
       appointmentsCount: proAppts.length,
       totalRevenue,
       totalCommission
@@ -661,6 +704,12 @@ async function createOrUpdateProfessional(tenantId, data) {
     active: typeof data.active === 'boolean' ? data.active : true
   };
 
+  if (data.availableScopes !== undefined) {
+    payload.availableScopes = JSON.stringify(parseProfessionalScopes(data.availableScopes));
+  } else if (!data.id) {
+    payload.availableScopes = JSON.stringify(DEFAULT_PROFESSIONAL_SCOPES);
+  }
+
   if (data.id) {
     const owned = await prisma.professional.findFirst({
       where: { id: String(data.id), tenantId },
@@ -674,7 +723,10 @@ async function createOrUpdateProfessional(tenantId, data) {
       data: payload
     });
     realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'professional' });
-    return updated;
+    return {
+      ...updated,
+      availableScopes: parseProfessionalScopes(updated.availableScopes)
+    };
   }
 
   const created = await prisma.professional.create({
@@ -684,7 +736,10 @@ async function createOrUpdateProfessional(tenantId, data) {
     }
   });
   realtimeBus.emitTenantEvent(tenantId, 'data_updated', { entity: 'professional' });
-  return created;
+  return {
+    ...created,
+    availableScopes: parseProfessionalScopes(created.availableScopes)
+  };
 }
 
 async function deleteProfessional(tenantId, professionalId) {
@@ -1731,6 +1786,10 @@ module.exports = {
   syncCatalogPrices,
   deleteCatalogItem,
   listProfessionals,
+  VALID_PROFESSIONAL_SCOPES,
+  DEFAULT_PROFESSIONAL_SCOPES,
+  parseProfessionalScopes,
+  hasProfessionalScope,
   createOrUpdateProfessional,
   deleteProfessional,
   listEquipment,

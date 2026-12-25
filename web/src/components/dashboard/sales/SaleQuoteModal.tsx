@@ -32,6 +32,7 @@ import {
   X
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import { hasProfessionalScope } from '../../../lib/professionalScopes';
 import {
   CnpjGhostPreview,
   CnpjLookupField,
@@ -98,7 +99,7 @@ interface SaleQuoteModalProps {
   clients: ClientItem[];
   whatsappContacts: WhatsAppContactItem[];
   services: Array<{ id: string; name: string; price?: number; active?: boolean }>;
-  professionals: Array<{ id: string; name: string; role?: string; active?: boolean }>;
+  professionals: Array<{ id: string; name: string; role?: string; active?: boolean; availableScopes?: string[] }>;
   equipment: EquipmentItem[];
   onSaved: (saved: SalesQuoteItem) => Promise<void> | void;
   onNotify: (msg: string) => void;
@@ -423,7 +424,9 @@ export const SaleQuoteModal: React.FC<SaleQuoteModalProps> = ({
   const parsedLinearMetersNum = linearMeters.trim() ? parseDecimalNumber(linearMeters) : null;
   const parsedCubicMetersNum = cubicMeters.trim() ? parseDecimalNumber(cubicMeters) : null;
   const activeServices = services.filter((s) => s.active !== false);
-  const activeProfessionals = professionals.filter((p) => p.active !== false);
+  const activeProfessionals = professionals.filter(
+    (p) => p.active !== false && (hasProfessionalScope(p, 'sales') || (Boolean(professionalId) && p.id === professionalId))
+  );
   const activeEquipment = equipment.filter((e) => e.active !== false);
 
   // Mesma validação de dados essenciais aplicada no backend (salesService.js -> resolveQuoteStatus)
