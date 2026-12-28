@@ -188,10 +188,10 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           headline: 'Onde o cuidado vira excelência.',
           pillPrefix: 'ESTÚDIO AUTOMOTIVO',
           pillLabel: 'Agendar horário no WhatsApp',
-          imageUrl: '/assets/linkhub/moura/logo-moura.jpg',
-          imageFit: 'contain',
+          imageUrl: '/assets/linkhub/moura/hero-moura-logo.jpg',
+          imageFit: 'cover',
           imagePosX: 50,
-          imagePosY: 50,
+          imagePosY: 46,
           imageZoom: 1,
           ctaUrl: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20uma%20avalia%C3%A7%C3%A3o%20na%20Moura%20Est%C3%A9tica.'
         },
