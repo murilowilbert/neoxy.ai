@@ -188,9 +188,10 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           headline: 'Onde o cuidado vira excelência.',
           pillPrefix: 'ESTÚDIO AUTOMOTIVO',
           pillLabel: 'Agendar horário no WhatsApp',
-          imageUrl: 'https://images.unsplash.com/photo-1607860108855-64acf2078ed9?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/logo-moura.jpg',
+          imageFit: 'contain',
           imagePosX: 50,
-          imagePosY: 55,
+          imagePosY: 50,
           imageZoom: 1,
           ctaUrl: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20uma%20avalia%C3%A7%C3%A3o%20na%20Moura%20Est%C3%A9tica.'
         },
@@ -199,7 +200,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           headline: 'Polimento técnico e brilho profundo.',
           pillPrefix: 'CARROS & MOTOS',
           pillLabel: 'Solicitar orçamento',
-          imageUrl: 'https://images.unsplash.com/photo-1520340356584-f9917d1eea6f?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/polimento-tecnico.jpg',
           imagePosX: 50,
           imagePosY: 50,
           imageZoom: 1,
@@ -221,7 +222,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           badge: 'Mais procurado',
           ctaLabel: 'Agendar',
           icon: 'car',
-          imageUrl: 'https://images.unsplash.com/photo-1607860108855-64acf2078ed9?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/lavagem-detalhada.jpg',
           imagePosX: 50,
           imagePosY: 50,
           imageZoom: 1,
@@ -234,7 +235,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           badge: 'Destaque',
           ctaLabel: 'Orçamento',
           icon: 'wrench',
-          imageUrl: 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/polimento-tecnico.jpg',
           imagePosX: 50,
           imagePosY: 50,
           imageZoom: 1,
@@ -246,9 +247,9 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           sublabel: 'Limpeza técnica e hidratação efeito fosco',
           ctaLabel: 'Agendar',
           icon: 'shield',
-          imageUrl: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/bancos-couro.jpg',
           imagePosX: 50,
-          imagePosY: 55,
+          imagePosY: 50,
           imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20limpeza%20e%20hidrata%C3%A7%C3%A3o%20dos%20bancos%20de%20couro.'
         },
@@ -258,7 +259,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           sublabel: 'Restauração de faróis e limpeza de cofre',
           ctaLabel: 'Orçamento',
           icon: 'wrench',
-          imageUrl: 'https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/farois-motor.jpg',
           imagePosX: 50,
           imagePosY: 50,
           imageZoom: 1,
@@ -270,74 +271,13 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           sublabel: 'Detalhamento completo para duas e quatro rodas',
           ctaLabel: 'Agendar',
           icon: 'car',
-          imageUrl: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80',
+          imageUrl: '/assets/linkhub/moura/motos-quadriciclos.jpg',
           imagePosX: 50,
           imagePosY: 50,
           imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20detalhamento%20para%20minha%20moto%2Fquadriciclo.'
         }
       ]
-    },
-    {
-      id: 'moura-gallery-slideshow',
-      type: 'slideshow_card_button',
-      aspectRatio: '16/10',
-      intervalMs: 3200,
-      order: 'sequential',
-      label: 'Galeria de Resultados',
-      sublabel: 'Confira projetos reais no nosso Instagram',
-      badge: 'Portfólio',
-      icon: 'images',
-      url: 'https://www.instagram.com/esteticaautomotivamouraa/',
-      images: [
-        {
-          id: 'moura-gal-1',
-          imageUrl: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=900&q=80',
-          caption: 'Polimento técnico',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1
-        },
-        {
-          id: 'moura-gal-2',
-          imageUrl: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&w=900&q=80',
-          caption: 'Brilho intenso',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1
-        },
-        {
-          id: 'moura-gal-3',
-          imageUrl: 'https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&w=900&q=80',
-          caption: 'Proteção de pintura',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1
-        },
-        {
-          id: 'moura-gal-4',
-          imageUrl: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&w=900&q=80',
-          caption: 'Lavagem detalhada',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1
-        }
-      ]
-    },
-    {
-      id: 'moura-location-card',
-      type: 'image_card_button',
-      aspectRatio: '16/10',
-      label: 'Junto à Troca Moura',
-      sublabel: 'A 3 min do centro · Igrejinha - RS',
-      badge: 'Fácil acesso',
-      ctaLabel: 'Ver rota',
-      icon: 'map',
-      imageUrl: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=900&q=80',
-      imagePosX: 50,
-      imagePosY: 55,
-      imageZoom: 1,
-      url: 'https://maps.google.com/?q=Rua+Berthalina+Kirsch+83+Igrejinha+RS'
     },
     {
       id: 'moura-links',
@@ -351,14 +291,6 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
           icon: 'whatsapp',
           accent: true,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Vim%20pelo%20link%20da%20bio%20e%20quero%20agendar%20um%20hor%C3%A1rio.'
-        },
-        {
-          id: 'moura-btn-wpp-2',
-          label: 'WhatsApp Alternativo',
-          sublabel: '(51) 98054-1124 · Orçamentos rápidos',
-          icon: 'phone',
-          accent: false,
-          url: 'https://wa.me/5551980541124?text=Ol%C3%A1!%20Gostaria%20de%20um%20or%C3%A7amento%20na%20Moura%20Est%C3%A9tica.'
         },
         {
           id: 'moura-btn-maps',
@@ -408,6 +340,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
       title: 'Moura Estética Automotiva',
       subtitle: 'Onde o cuidado vira excelência · Igrejinha - RS',
       logoText: 'MOURA ESTÉTICA',
+      avatarUrl: '/assets/linkhub/moura/logo-moura.jpg',
       themeJson: JSON.stringify(mouraTheme),
       blocksJson: JSON.stringify(mouraBlocks),
       active: true
@@ -418,6 +351,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
       title: 'Moura Estética Automotiva',
       subtitle: 'Onde o cuidado vira excelência · Igrejinha - RS',
       logoText: 'MOURA ESTÉTICA',
+      avatarUrl: '/assets/linkhub/moura/logo-moura.jpg',
       themeJson: JSON.stringify(mouraTheme),
       blocksJson: JSON.stringify(mouraBlocks),
       active: true
@@ -572,88 +506,73 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
       ]
     },
     {
-      id: 'abg-analise-card',
-      type: 'image_card_button',
-      aspectRatio: '16/10',
-      label: 'Análise Gratuita de Multas & CNH',
-      sublabel: 'Evite pontos e suspensões com equipe especializada',
-      badge: 'Análise gratuita',
-      ctaLabel: 'Contestar',
-      icon: 'shield',
-      imageUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=900&q=80',
-      imagePosX: 50,
-      imagePosY: 50,
-      imageZoom: 1,
-      url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Gostaria%20de%20uma%20an%C3%A1lise%20gratuita%20da%20minha%20multa%20ou%20processo%20de%20CNH.'
-    },
-    {
-      id: 'abg-services-accordion',
-      type: 'auto_accordion_buttons',
-      sectionTitle: 'Serviços de despachante veicular',
-      intervalMs: 4800,
-      aspectRatio: '16/10',
+      id: 'abg-services-deck',
+      type: 'bento_grid',
+      layout: 'carousel_deck',
+      sectionTitle: 'Nossos principais serviços',
       items: [
         {
           id: 'abg-srv-multas',
-          label: 'Recursos de Multas',
-          sublabel: 'Defesa prévia e recursos em todas as instâncias',
-          badge: 'Procurado',
-          ctaLabel: 'Consultar',
-          icon: 'shield',
+          title: 'Recursos de Multas',
+          subtitle: 'Não leve pontos na CNH',
+          badge: 'Análise gratuita',
+          ctaLabel: 'Contestar multa',
           imageUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=900&q=80',
-          imagePosX: 50,
-          imagePosY: 45,
-          imageZoom: 1,
-          url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Quero%20informações%20sobre%20Recurso%20de%20Multa.'
+          url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Quero%20informa%C3%A7%C3%B5es%20sobre%20Recurso%20de%20Multa.'
         },
         {
           id: 'abg-srv-transf',
-          label: 'Transferência de Propriedade',
-          sublabel: 'Compra e venda sem sair de casa',
-          ctaLabel: 'Iniciar',
-          icon: 'file',
+          title: 'Transferência de Propriedade',
+          subtitle: 'Compra e venda com agilidade',
+          badge: 'Sem filas',
+          ctaLabel: 'Solicitar transferência',
           imageUrl: 'https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=900&q=80',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551996240826?text=Ol%C3%A1!%20Preciso%20fazer%20Transfer%C3%AAncia%20de%20Propriedade.'
         },
         {
           id: 'abg-srv-vistorias',
-          label: 'Vistorias Veiculares',
-          sublabel: 'Atendimento ágil em nossa estrutura no Centro',
-          badge: 'Sem fila',
-          ctaLabel: 'Agendar',
-          icon: 'car',
+          title: 'Vistorias Veiculares',
+          subtitle: 'Pátio próprio no Centro de Parobé',
+          badge: 'Detran-RS',
+          ctaLabel: 'Agendar vistoria',
           imageUrl: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=900&q=80',
-          imagePosX: 50,
-          imagePosY: 55,
-          imageZoom: 1,
           url: 'https://wa.me/5551996240826?text=Ol%C3%A1!%20Quero%20agendar%20uma%20Vistoria%20Veicular.'
         },
         {
           id: 'abg-srv-cnh',
-          label: 'Suspensão / Cassação CNH & Lei Seca',
-          sublabel: 'Acompanhamento completo do processo',
-          ctaLabel: 'Falar agora',
-          icon: 'shield',
+          title: 'Suspensão / Cassação CNH',
+          subtitle: 'Proteja sua habilitação',
+          badge: 'Defesa CNH',
+          ctaLabel: 'Falar com especialista',
           imageUrl: 'https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?auto=format&fit=crop&w=900&q=80',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
-          url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Preciso%20de%20ajuda%20com%20processo%20de%20CNH%20%2F%20Lei%20Seca.'
+          url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Preciso%20de%20ajuda%20com%20processo%20de%20Suspens%C3%A3o%20ou%20Cassa%C3%A7%C3%A3o%20de%20CNH.'
+        },
+        {
+          id: 'abg-srv-embriaguez',
+          title: 'Embriaguez ao Volante',
+          subtitle: 'Acompanhamento completo',
+          badge: 'Recurso especializado',
+          ctaLabel: 'Pedir análise',
+          imageUrl: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&w=900&q=80',
+          url: 'https://wa.me/5551992269771?text=Ol%C3%A1!%20Preciso%20de%20an%C3%A1lise%20para%20processo%20de%20Embriaguez%20ao%20Volante.'
+        },
+        {
+          id: 'abg-srv-comunicacao',
+          title: 'Comunicação de Venda',
+          subtitle: 'Evite multas após a venda',
+          badge: 'Segurança',
+          ctaLabel: 'Comunicar venda',
+          imageUrl: 'https://images.unsplash.com/photo-1560472355-536de3962603?auto=format&fit=crop&w=900&q=80',
+          url: 'https://wa.me/5551996240826?text=Ol%C3%A1!%20Preciso%20fazer%20Comunica%C3%A7%C3%A3o%20de%20Venda.'
         },
         {
           id: 'abg-srv-contratos',
-          label: 'Comunicação de Venda & Procurações',
-          sublabel: 'Contratos e regularizações com rapidez',
-          ctaLabel: 'Solicitar',
-          icon: 'file',
+          title: 'Procuração & Contratos',
+          subtitle: 'Consultas veiculares e contratos',
+          badge: 'Documentação',
+          ctaLabel: 'Solicitar serviço',
           imageUrl: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=900&q=80',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
-          url: 'https://wa.me/5551996240826?text=Ol%C3%A1!%20Preciso%20de%20Comunica%C3%A7%C3%A3o%20de%20Venda%20ou%20Procura%C3%A7%C3%A3o.'
+          url: 'https://wa.me/5551996240826?text=Ol%C3%A1!%20Preciso%20de%20Procura%C3%A7%C3%A3o%20ou%20Contrato%20veicular.'
         }
       ]
     },

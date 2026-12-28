@@ -71,13 +71,12 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
   const aspectClass = resolveCardAspectClass(block.aspectRatio);
 
   const [activeIdx, setActiveIdx] = useState(0);
-  const [inView, setInView] = useState(true);
-  const [hovered, setHovered] = useState(false);
+  const [cycleNonce, setCycleNonce] = useState(0);
 
   const sectionRef = useRef<HTMLElement | null>(null);
-  const ringRef = useRef<SVGCircleElement | null>(null);
+  const ringRefs = useRef<Record<number, SVGCircleElement | null>>({});
+  const inViewRef = useRef(true);
   const elapsedRef = useRef(0);
-  const manualResetRef = useRef(0);
 
   const ringRadius = 14;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -90,8 +89,10 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
-      ([entry]) => setInView(Boolean(entry?.isIntersecting)),
-      { threshold: 0.15 }
+      ([entry]) => {
+        inViewRef.current = Boolean(entry?.isIntersecting);
+      },
+      { threshold: 0.1 }
     );
     io.observe(el);
     return () => io.disconnect();
@@ -101,9 +102,11 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
     if (count <= 1) return;
     const reduced = prefersReducedMotion();
     elapsedRef.current = 0;
-    if (ringRef.current) {
-      ringRef.current.style.strokeDashoffset = String(ringCircumference);
-    }
+
+    // Reseta o anel de todos os itens para evitar corrida durante montagem/desmontagem
+    Object.values(ringRefs.current).forEach((el) => {
+      if (el) el.style.strokeDashoffset = String(ringCircumference);
+    });
     if (reduced) return;
 
     let rafId = 0;
@@ -113,11 +116,12 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
       const dt = Math.min(100, now - lastTs);
       lastTs = now;
 
-      if (inView && !hovered) {
+      if (inViewRef.current) {
         elapsedRef.current += dt;
         const progress = Math.min(1, elapsedRef.current / intervalMs);
-        if (ringRef.current) {
-          ringRef.current.style.strokeDashoffset = String(ringCircumference * (1 - progress));
+        const activeRing = ringRefs.current[activeIdx];
+        if (activeRing) {
+          activeRing.style.strokeDashoffset = String(ringCircumference * (1 - progress));
         }
         if (elapsedRef.current >= intervalMs) {
           elapsedRef.current = 0;
@@ -131,15 +135,15 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeIdx, count, intervalMs, inView, hovered, ringCircumference, manualResetRef.current]);
+  }, [activeIdx, cycleNonce, count, intervalMs, ringCircumference]);
 
   if (count === 0) return null;
 
   function handleSelectOrOpen(item: any, idx: number) {
     if (idx !== activeIdx) {
       elapsedRef.current = 0;
-      manualResetRef.current += 1;
       setActiveIdx(idx);
+      setCycleNonce((n) => n + 1);
       onManualSelect?.(block.id, item.label || item.title || 'Auto-Accordion');
       return;
     }
@@ -152,8 +156,6 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
       data-block-id={block.id}
       data-testid="linkhub-auto-accordion"
       className={`px-3.5 space-y-2 ${focusRingClass}`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
     >
       {block.sectionTitle && (
         <div className="px-0.5 flex items-center justify-between gap-2">
@@ -315,7 +317,9 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
                         strokeWidth="2.4"
                       />
                       <circle
-                        ref={ringRef}
+                        ref={(el) => {
+                          ringRefs.current[idx] = el;
+                        }}
                         cx="16"
                         cy="16"
                         r={ringRadius}

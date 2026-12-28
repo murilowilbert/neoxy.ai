@@ -1733,7 +1733,9 @@ export const LinkHubCanvas: React.FC<{
             className={`sticky top-[max(0.75rem,env(safe-area-inset-top))] z-40 px-3 ${firstBlockIsFullBleedHero ? '-mb-[46px]' : 'mb-3'}`}
           >
             <div
-              className="h-[46px] rounded-full pl-4 pr-1.5 backdrop-blur-xl border border-white/25 shadow-[0_8px_28px_rgba(0,0,0,0.22)] flex items-center justify-between gap-2"
+              className={`h-[46px] rounded-full ${
+                page.avatarUrl ? 'pl-2' : 'pl-4'
+              } pr-1.5 backdrop-blur-xl border border-white/25 shadow-[0_8px_28px_rgba(0,0,0,0.22)] flex items-center justify-between gap-2`}
               style={{
                 backgroundColor:
                   navbarCfg.glassBg ||
@@ -1745,10 +1747,17 @@ export const LinkHubCanvas: React.FC<{
                 onClick={() => {
                   containerTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }}
-                className="font-extrabold tracking-[0.06em] text-[12px] uppercase text-white drop-shadow-sm truncate text-left"
+                className="flex items-center gap-2 font-extrabold tracking-[0.06em] text-[12px] uppercase text-white drop-shadow-sm truncate text-left min-w-0"
                 style={{ fontFamily: fonts.navbarBrand }}
               >
-                {navbarCfg.brandLabel || page.logoText || page.title}
+                {page.avatarUrl && (
+                  <img
+                    src={page.avatarUrl}
+                    alt={page.title}
+                    className="w-7 h-7 rounded-full object-cover ring-1 ring-white/25 shrink-0"
+                  />
+                )}
+                <span className="truncate">{navbarCfg.brandLabel || page.logoText || page.title}</span>
               </button>
 
               {navbarCfg.ctaLabel && (
@@ -1837,15 +1846,31 @@ export const LinkHubCanvas: React.FC<{
                   >
                     {block.slides.map((slide: any, idx: number) =>
                       slide.imageUrl ? (
-                        <img
-                          key={slide.id || idx}
-                          src={slide.imageUrl}
-                          alt={slide.pillLabel || page.title}
-                          style={buildFramedImageStyle(slide)}
-                          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-                            idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                          }`}
-                        />
+                        slide.imageFit === 'contain' ? (
+                          <div
+                            key={slide.id || idx}
+                            className={`absolute inset-0 flex items-center justify-center px-6 pt-12 pb-24 transition-opacity duration-500 ${
+                              idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            }`}
+                            style={{ backgroundColor: '#0B0B0D' }}
+                          >
+                            <img
+                              src={slide.imageUrl}
+                              alt={slide.pillLabel || page.title}
+                              className="max-w-full max-h-full object-contain drop-shadow-[0_12px_32px_rgba(220,38,38,0.28)]"
+                            />
+                          </div>
+                        ) : (
+                          <img
+                            key={slide.id || idx}
+                            src={slide.imageUrl}
+                            alt={slide.pillLabel || page.title}
+                            style={buildFramedImageStyle(slide)}
+                            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+                              idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            }`}
+                          />
+                        )
                       ) : (
                         <div
                           key={slide.id || idx}

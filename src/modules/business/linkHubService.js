@@ -134,6 +134,7 @@ function sanitizeBlocks(blocks) {
         imageUrl: s?.imageUrl
           ? validateSafeExternalUrl(s.imageUrl, { allowRelative: true }) || ''
           : '',
+        imageFit: s?.imageFit === 'contain' ? 'contain' : 'cover',
         ctaUrl: s?.ctaUrl ? sanitizeSafeHref(s.ctaUrl) || '' : ''
       }));
     }
