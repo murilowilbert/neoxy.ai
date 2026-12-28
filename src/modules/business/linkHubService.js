@@ -127,6 +127,12 @@ function sanitizeBlocks(blocks) {
     if (copy.imageUrl !== undefined) {
       copy.imageUrl = validateSafeExternalUrl(copy.imageUrl, { allowRelative: true }) || '';
     }
+    if (copy.videoUrl !== undefined) {
+      copy.videoUrl = validateSafeExternalUrl(copy.videoUrl, { allowRelative: true }) || '';
+    }
+    if (copy.mediaType !== undefined) {
+      copy.mediaType = copy.mediaType === 'video' ? 'video' : 'image';
+    }
     if (Array.isArray(copy.slides)) {
       copy.slides = copy.slides.map((s) => ({
         ...s,
@@ -134,6 +140,10 @@ function sanitizeBlocks(blocks) {
         imageUrl: s?.imageUrl
           ? validateSafeExternalUrl(s.imageUrl, { allowRelative: true }) || ''
           : '',
+        videoUrl: s?.videoUrl
+          ? validateSafeExternalUrl(s.videoUrl, { allowRelative: true }) || ''
+          : '',
+        mediaType: s?.mediaType === 'video' ? 'video' : s?.mediaType === 'image' ? 'image' : undefined,
         imageFit: s?.imageFit === 'contain' ? 'contain' : 'cover',
         ctaUrl: s?.ctaUrl ? sanitizeSafeHref(s.ctaUrl) || '' : ''
       }));
@@ -145,6 +155,10 @@ function sanitizeBlocks(blocks) {
         imageUrl: it?.imageUrl
           ? validateSafeExternalUrl(it.imageUrl, { allowRelative: true }) || ''
           : '',
+        videoUrl: it?.videoUrl
+          ? validateSafeExternalUrl(it.videoUrl, { allowRelative: true }) || ''
+          : '',
+        mediaType: it?.mediaType === 'video' ? 'video' : it?.mediaType === 'image' ? 'image' : undefined,
         url: it?.url ? sanitizeSafeHref(it.url) || '' : ''
       }));
     }
@@ -155,6 +169,10 @@ function sanitizeBlocks(blocks) {
         imageUrl: img?.imageUrl
           ? validateSafeExternalUrl(img.imageUrl, { allowRelative: true }) || ''
           : '',
+        videoUrl: img?.videoUrl
+          ? validateSafeExternalUrl(img.videoUrl, { allowRelative: true }) || ''
+          : '',
+        mediaType: img?.mediaType === 'video' ? 'video' : img?.mediaType === 'image' ? 'image' : undefined,
         caption: img?.caption ? String(img.caption).slice(0, 140) : ''
       }));
     }

@@ -37,6 +37,11 @@ import {
   ImageCardButtonBlock,
   SlideshowCardButtonBlock
 } from '../components/linkhub/LinkHubButtonModules';
+import { LinkHubMedia, resolveItemMedia } from '../components/linkhub/LinkHubMedia';
+import {
+  DiagonalBladesCarousel,
+  Stack3DCarousel
+} from '../components/linkhub/LinkHubAdvancedCarousels';
 import googleMapsLogo from '../assets/apps/google-maps.png';
 import wazeLogo from '../assets/apps/waze.png';
 import appleMapsLogo from '../assets/apps/apple-maps.png';
@@ -374,22 +379,28 @@ const BentoSpringCarousel: React.FC<{
               }}
             >
               <div className="relative h-[132px] w-full overflow-hidden">
-                {item.imageUrl ? (
-                  <img
-                    src={item.imageUrl}
-                    alt={item.title}
-                    draggable={false}
-                    style={buildFramedImageStyle(item)}
-                    className="w-full h-full object-cover pointer-events-none transition-transform duration-300 group-hover:scale-105"
-                  />
-                ) : (
-                  <div
-                    className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
-                    style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
-                  >
-                    Sem foto
-                  </div>
-                )}
+                {(() => {
+                  const media = resolveItemMedia(item);
+                  return media.src ? (
+                    <LinkHubMedia
+                      src={media.src}
+                      poster={media.poster}
+                      isVideo={media.isVideo}
+                      active={true}
+                      alt={item.title}
+                      draggable={false}
+                      style={buildFramedImageStyle(item)}
+                      className="w-full h-full object-cover pointer-events-none transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
+                      style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
+                    >
+                      Sem foto
+                    </div>
+                  );
+                })()}
                 {item.badge && (
                   <span
                     className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9.5px] font-bold"
@@ -586,24 +597,29 @@ const OffersSpringCarousel: React.FC<{
           >
             {/* Foto ampla ocupando todo o topo do card + selo recortado no canto inferior direito */}
             <div className="relative h-[132px] w-full overflow-hidden">
-              {item.imageUrl ? (
-                <img
-                  src={item.imageUrl}
-                  alt={item.title || ''}
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                  style={buildFramedImageStyle(item)}
-                  className="w-full h-full object-cover pointer-events-none"
-                />
-              ) : (
-                <div
-                  className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
-                  style={{ backgroundColor: surfaceAlt, color: mutedColor }}
-                >
-                  Sem foto
-                </div>
-              )}
+              {(() => {
+                const media = resolveItemMedia(item);
+                return media.src ? (
+                  <LinkHubMedia
+                    src={media.src}
+                    poster={media.poster}
+                    isVideo={media.isVideo}
+                    active={true}
+                    alt={item.title || ''}
+                    loading="lazy"
+                    draggable={false}
+                    style={buildFramedImageStyle(item)}
+                    className="w-full h-full object-cover pointer-events-none"
+                  />
+                ) : (
+                  <div
+                    className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
+                    style={{ backgroundColor: surfaceAlt, color: mutedColor }}
+                  >
+                    Sem foto
+                  </div>
+                );
+              })()}
 
               {/* Selo esculpido com curva no canto inferior direito */}
               {item.badgeValue && (
@@ -815,22 +831,28 @@ const BentoDeckLoopCarousel: React.FC<{
                 isCenter ? 'cursor-grab active:cursor-grabbing' : isSide ? 'cursor-pointer' : ''
               }`}
             >
-              {item.imageUrl ? (
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  draggable={false}
-                  style={buildFramedImageStyle(item)}
-                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                />
-              ) : (
-                <div
-                  className="absolute inset-0 flex items-center justify-center text-xs font-semibold uppercase tracking-wider text-white/40"
-                  style={{ backgroundColor: '#18181B' }}
-                >
-                  Sem foto
-                </div>
-              )}
+              {(() => {
+                const media = resolveItemMedia(item);
+                return media.src ? (
+                  <LinkHubMedia
+                    src={media.src}
+                    poster={media.poster}
+                    isVideo={media.isVideo}
+                    active={isCenter}
+                    alt={item.title}
+                    draggable={false}
+                    style={buildFramedImageStyle(item)}
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  />
+                ) : (
+                  <div
+                    className="absolute inset-0 flex items-center justify-center text-xs font-semibold uppercase tracking-wider text-white/40"
+                    style={{ backgroundColor: '#18181B' }}
+                  >
+                    Sem foto
+                  </div>
+                );
+              })()}
 
               <div
                 className="absolute inset-0 pointer-events-none"
@@ -1808,6 +1830,52 @@ export const LinkHubCanvas: React.FC<{
               const isFullBleed = layout === 'full_bleed';
               const showStatusBadge = Boolean(block.showStatusBadge && block.statusBadge);
 
+              // Variante minimalista: somente a logo centralizada no topo + um texto simples abaixo
+              if (layout === 'minimal_logo') {
+                const slide0 = block.slides[0] || {};
+                const media0 = resolveItemMedia(slide0);
+                const tagline = slide0.headline || page.subtitle || '';
+                return (
+                  <section
+                    key={block.id}
+                    data-block-id={block.id}
+                    data-testid="linkhub-hero-minimal-logo"
+                    data-hero-layout="minimal_logo"
+                    className={`px-4 pt-5 pb-2 flex flex-col items-center text-center ${focusRingClass}`}
+                  >
+                    {media0.src && (
+                      <div
+                        className="relative w-full max-w-[300px] h-[156px] flex items-center justify-center overflow-hidden"
+                        style={{
+                          WebkitMaskImage:
+                            'radial-gradient(ellipse 84% 80% at 50% 50%, #000 58%, transparent 100%)',
+                          maskImage:
+                            'radial-gradient(ellipse 84% 80% at 50% 50%, #000 58%, transparent 100%)'
+                        }}
+                      >
+                        <LinkHubMedia
+                          src={media0.src}
+                          poster={media0.poster}
+                          isVideo={media0.isVideo}
+                          active={true}
+                          alt={page.title}
+                          style={buildFramedImageStyle(slide0)}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
+                    {tagline && (
+                      <p
+                        className="mt-1 text-[13.5px] font-medium leading-snug max-w-[300px]"
+                        style={{ color: theme.muted, fontFamily: fonts.body }}
+                      >
+                        {tagline}
+                      </p>
+                    )}
+                  </section>
+                );
+              }
+
               return (
                 <section
                   key={block.id}
@@ -1844,30 +1912,38 @@ export const LinkHubCanvas: React.FC<{
                       }
                     }}
                   >
-                    {block.slides.map((slide: any, idx: number) =>
-                      slide.imageUrl ? (
+                    {block.slides.map((slide: any, idx: number) => {
+                      const media = resolveItemMedia(slide);
+                      const isSlideActive = idx === safeIdx;
+                      return media.src ? (
                         slide.imageFit === 'contain' ? (
                           <div
                             key={slide.id || idx}
                             className={`absolute inset-0 flex items-center justify-center px-6 pt-12 pb-24 transition-opacity duration-500 ${
-                              idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                              isSlideActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
                             }`}
                             style={{ backgroundColor: '#0B0B0D' }}
                           >
-                            <img
-                              src={slide.imageUrl}
+                            <LinkHubMedia
+                              src={media.src}
+                              poster={media.poster}
+                              isVideo={media.isVideo}
+                              active={isSlideActive}
                               alt={slide.pillLabel || page.title}
                               className="max-w-full max-h-full object-contain drop-shadow-[0_12px_32px_rgba(220,38,38,0.28)]"
                             />
                           </div>
                         ) : (
-                          <img
+                          <LinkHubMedia
                             key={slide.id || idx}
-                            src={slide.imageUrl}
+                            src={media.src}
+                            poster={media.poster}
+                            isVideo={media.isVideo}
+                            active={isSlideActive}
                             alt={slide.pillLabel || page.title}
                             style={buildFramedImageStyle(slide)}
                             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-                              idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                              isSlideActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
                             }`}
                           />
                         )
@@ -1875,12 +1951,12 @@ export const LinkHubCanvas: React.FC<{
                         <div
                           key={slide.id || idx}
                           className={`absolute inset-0 transition-opacity duration-500 ${
-                            idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            isSlideActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
                           }`}
                           style={{ background: theme.couponGradient }}
                         />
-                      )
-                    )}
+                      );
+                    })}
 
                     <div
                       className="absolute inset-0 pointer-events-none"
@@ -1940,27 +2016,29 @@ export const LinkHubCanvas: React.FC<{
                         >
                           {activeSlide.headline}
                         </h1>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleBlockClick(
-                              activeSlide.id || block.id,
-                              `Hero · ${activeSlide.pillLabel}`,
-                              activeSlide.ctaUrl
-                            )
-                          }
-                          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/16 hover:bg-white/24 backdrop-blur-md border border-white/20 text-white text-[11px] font-semibold transition-all active:scale-95"
-                        >
-                          {activeSlide.pillPrefix && (
-                            <span className="opacity-70 text-[10px] tracking-wider uppercase">
-                              {activeSlide.pillPrefix}
+                        {(activeSlide.pillLabel || activeSlide.pillPrefix) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleBlockClick(
+                                activeSlide.id || block.id,
+                                `Hero · ${activeSlide.pillLabel}`,
+                                activeSlide.ctaUrl
+                              )
+                            }
+                            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/16 hover:bg-white/24 backdrop-blur-md border border-white/20 text-white text-[11px] font-semibold transition-all active:scale-95"
+                          >
+                            {activeSlide.pillPrefix && (
+                              <span className="opacity-70 text-[10px] tracking-wider uppercase">
+                                {activeSlide.pillPrefix}
+                              </span>
+                            )}
+                            <span>{activeSlide.pillLabel}</span>
+                            <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center">
+                              <ChevronRight className="w-3 h-3" />
                             </span>
-                          )}
-                          <span>{activeSlide.pillLabel}</span>
-                          <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center">
-                            <ChevronRight className="w-3 h-3" />
-                          </span>
-                        </button>
+                          </button>
+                        )}
                       </div>
 
                       {block.slides.length > 1 && (
@@ -2267,11 +2345,19 @@ export const LinkHubCanvas: React.FC<{
                     }}
                   >
                     <div className="col-span-5 relative min-h-[124px]">
-                      <img
-                        src={block.imageUrl}
-                        alt={block.title}
-                        className="w-full h-full object-cover"
-                      />
+                      {(() => {
+                        const media = resolveItemMedia(block);
+                        return (
+                          <LinkHubMedia
+                            src={media.src}
+                            poster={media.poster}
+                            isVideo={media.isVideo}
+                            active={true}
+                            alt={block.title}
+                            className="w-full h-full object-cover"
+                          />
+                        );
+                      })()}
                     </div>
                     <div className="col-span-7 p-3.5 flex flex-col justify-between gap-2">
                       <div>
@@ -2389,7 +2475,21 @@ export const LinkHubCanvas: React.FC<{
 
             // 4. VITRINE VISUAL: CARROSSEL COM RESISTÊNCIA ELÁSTICA (carousel_spring) OU GRADE 2×2 PRESERVADA (grid_2x2)
             if (block.type === 'bento_grid' && Array.isArray(block.items) && block.items.length > 0) {
-              const bentoLayout: BentoLayoutVariant = block.layout || 'carousel_spring';
+              const allowedPreviewLayouts = new Set<BentoLayoutVariant>([
+                'carousel_deck',
+                'carousel_stack_3d',
+                'carousel_diagonal_blades',
+                'carousel_spring',
+                'grid_2x2'
+              ]);
+              const queryPreviewLayout =
+                typeof window !== 'undefined'
+                  ? (new URLSearchParams(window.location.search).get('bentoLayout') as BentoLayoutVariant | null)
+                  : null;
+              const bentoLayout: BentoLayoutVariant =
+                queryPreviewLayout && allowedPreviewLayouts.has(queryPreviewLayout)
+                  ? queryPreviewLayout
+                  : block.layout || 'carousel_spring';
               const bentoTheme = {
                 ...theme,
                 surface: blockSurface,
@@ -2414,7 +2514,31 @@ export const LinkHubCanvas: React.FC<{
                     </div>
                   )}
 
-                  {bentoLayout === 'carousel_deck' ? (
+                  {bentoLayout === 'carousel_stack_3d' ? (
+                    <Stack3DCarousel
+                      items={block.items}
+                      theme={bentoTheme}
+                      cardTitleFont={fonts.cardTitle}
+                      buttonLabelFont={fonts.buttonLabel}
+                      buildFramedImageStyle={buildFramedImageStyle}
+                      onItemClick={(item) => handleBlockClick(item.id, item.title, item.url)}
+                      onManualSwipe={() =>
+                        handleSlideSwipe(block.id, block.sectionTitle || 'Vitrine Stack 3D')
+                      }
+                    />
+                  ) : bentoLayout === 'carousel_diagonal_blades' ? (
+                    <DiagonalBladesCarousel
+                      items={block.items}
+                      theme={bentoTheme}
+                      cardTitleFont={fonts.cardTitle}
+                      buttonLabelFont={fonts.buttonLabel}
+                      buildFramedImageStyle={buildFramedImageStyle}
+                      onItemClick={(item) => handleBlockClick(item.id, item.title, item.url)}
+                      onManualSwipe={() =>
+                        handleSlideSwipe(block.id, block.sectionTitle || 'Lâminas Diagonais')
+                      }
+                    />
+                  ) : bentoLayout === 'carousel_deck' ? (
                     <BentoDeckLoopCarousel
                       items={block.items}
                       theme={bentoTheme}
@@ -2450,21 +2574,27 @@ export const LinkHubCanvas: React.FC<{
                           }}
                         >
                           <div className="relative h-[126px] w-full overflow-hidden">
-                            {item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt={item.title}
-                                style={buildFramedImageStyle(item)}
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              />
-                            ) : (
-                              <div
-                                className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
-                                style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
-                              >
-                                Sem foto
-                              </div>
-                            )}
+                            {(() => {
+                              const media = resolveItemMedia(item);
+                              return media.src ? (
+                                <LinkHubMedia
+                                  src={media.src}
+                                  poster={media.poster}
+                                  isVideo={media.isVideo}
+                                  active={true}
+                                  alt={item.title}
+                                  style={buildFramedImageStyle(item)}
+                                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                />
+                              ) : (
+                                <div
+                                  className="w-full h-full flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider opacity-45"
+                                  style={{ backgroundColor: theme.surfaceAlt, color: theme.muted }}
+                                >
+                                  Sem foto
+                                </div>
+                              );
+                            })()}
                             {item.badge && (
                               <span
                                 className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9.5px] font-bold"

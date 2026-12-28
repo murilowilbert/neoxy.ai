@@ -58,10 +58,13 @@ function getBlockMeta(block: any): { icon: React.ReactNode; title: string; subti
     case 'hero_carousel':
       return {
         icon: <ImageIcon className="w-4 h-4" />,
-        title: 'Capa Hero Carrossel',
-        subtitle: `${Array.isArray(block.slides) ? block.slides.length : 0} slides · ${
-          block.layout === 'inset_card' ? 'Card com margem' : 'Tela cheia'
-        }`
+        title: block.layout === 'minimal_logo' ? 'Topo Logo + Texto' : 'Capa Hero Carrossel',
+        subtitle:
+          block.layout === 'minimal_logo'
+            ? 'Logo limpa + texto simples'
+            : `${Array.isArray(block.slides) ? block.slides.length : 0} slides · ${
+                block.layout === 'inset_card' ? 'Card com margem' : 'Tela cheia'
+              }`
       };
     case 'coupon_ticket':
       return {
@@ -93,6 +96,10 @@ function getBlockMeta(block: any): { icon: React.ReactNode; title: string; subti
         subtitle: `${Array.isArray(block.items) ? block.items.length : 0} cards · ${
           block.layout === 'carousel_deck'
             ? 'Deck 3D Loop'
+            : block.layout === 'carousel_stack_3d'
+            ? 'Stack 3D'
+            : block.layout === 'carousel_diagonal_blades'
+            ? 'Lâminas Diagonais'
             : block.layout === 'grid_2x2'
             ? 'Grade 2×2'
             : 'Carrossel Elástico'
@@ -871,10 +878,12 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
                   {/* 4. VITRINE / CARROSSEL (N CARDS + 3 ESTILOS + ENQUADRAMENTO) */}
                   {block.type === 'bento_grid' && (
                     <div className="space-y-3.5">
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="flex flex-wrap gap-1.5">
                         {(
                           [
                             { id: 'carousel_deck', label: 'Deck 3D Loop' },
+                            { id: 'carousel_stack_3d', label: 'Stack 3D' },
+                            { id: 'carousel_diagonal_blades', label: 'Lâminas Diagonais' },
                             { id: 'carousel_spring', label: 'Elástico' },
                             { id: 'grid_2x2', label: 'Grade 2×2' }
                           ] as Array<{ id: BentoLayoutVariant; label: string }>
@@ -883,10 +892,10 @@ export const LinkHubBlocksEditor: React.FC<LinkHubBlocksEditorProps> = ({
                             key={l.id}
                             type="button"
                             onClick={() => updateBlock(block.id, (b) => ({ ...b, layout: l.id }))}
-                            className={`h-9 px-2 rounded-xl text-[11px] font-semibold border transition-colors ${
+                            className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors ${
                               (block.layout || 'carousel_spring') === l.id
                                 ? 'bg-[#0A0A0B] text-[#D4FF00] border-[#0A0A0B] dark:bg-[#D4FF00] dark:text-[#0A0A0B] dark:border-[#D4FF00]'
-                                : 'bg-[var(--nx-bg)] text-[var(--nx-muted)] border-[var(--nx-border-strong)]'
+                                : 'bg-[var(--nx-surface)] text-[var(--nx-muted)] border-[var(--nx-border-strong)] hover:text-[var(--nx-text)]'
                             }`}
                           >
                             {l.label}

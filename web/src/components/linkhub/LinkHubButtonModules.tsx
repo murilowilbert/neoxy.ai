@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Images } from 'lucide-react';
 import type { LinkHubCardAspectRatio, SlideshowOrderMode } from '../../lib/linkHubPresets';
+import { LinkHubMedia, resolveItemMedia } from './LinkHubMedia';
 
 export interface LinkHubModuleTheme {
   surface: string;
@@ -180,6 +181,7 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
         {items.map((item, idx) => {
           const isExpanded = idx === activeIdx;
           const label = item.label || item.title || 'Serviço';
+          const media = resolveItemMedia(item);
           return (
             <div
               key={item.id || `${block.id}-item-${idx}`}
@@ -210,9 +212,12 @@ export const AutoAccordionButtonsBlock: React.FC<LinkHubButtonModulesSharedProps
                   className={`relative block w-full ${aspectClass} overflow-hidden text-left`}
                   style={{ backgroundColor: theme.surfaceAlt }}
                 >
-                  {item.imageUrl ? (
-                    <img
-                      src={item.imageUrl}
+                  {media.src ? (
+                    <LinkHubMedia
+                      src={media.src}
+                      poster={media.poster}
+                      isVideo={media.isVideo}
+                      active={isExpanded}
                       alt={label}
                       loading="lazy"
                       style={buildFramedImageStyle(item)}
@@ -365,6 +370,7 @@ export const ImageCardButtonBlock: React.FC<LinkHubButtonModulesSharedProps> = (
 }) => {
   const aspectClass = resolveCardAspectClass(block.aspectRatio);
   const label = block.label || block.title || 'Saiba mais';
+  const media = resolveItemMedia(block);
 
   return (
     <section
@@ -386,9 +392,12 @@ export const ImageCardButtonBlock: React.FC<LinkHubButtonModulesSharedProps> = (
           className={`relative w-full ${aspectClass} overflow-hidden`}
           style={{ backgroundColor: theme.surfaceAlt }}
         >
-          {block.imageUrl ? (
-            <img
-              src={block.imageUrl}
+          {media.src ? (
+            <LinkHubMedia
+              src={media.src}
+              poster={media.poster}
+              isVideo={media.isVideo}
+              active={true}
               alt={label}
               loading="lazy"
               style={buildFramedImageStyle(block)}
@@ -492,7 +501,7 @@ export const SlideshowCardButtonBlock: React.FC<LinkHubButtonModulesSharedProps>
   onItemClick
 }) => {
   const images: any[] = Array.isArray(block.images)
-    ? block.images.filter((img) => Boolean(img?.imageUrl))
+    ? block.images.filter((img) => Boolean(img?.videoUrl || img?.imageUrl))
     : [];
   const count = images.length;
   const intervalMs = Math.max(1500, Math.min(15000, Number(block.intervalMs) || 3400));
@@ -559,25 +568,34 @@ export const SlideshowCardButtonBlock: React.FC<LinkHubButtonModulesSharedProps>
           style={{ backgroundColor: theme.surfaceAlt }}
         >
           {count > 0 ? (
-            images.map((img, idx) => (
-              <motion.img
-                key={img.id || `${block.id}-img-${idx}`}
-                src={img.imageUrl}
-                alt={img.caption || label}
-                loading={idx === 0 ? 'eager' : 'lazy'}
-                initial={false}
-                animate={{
-                  opacity: idx === activeIdx ? 1 : 0,
-                  scale: idx === activeIdx ? 1 : 1.03
-                }}
-                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                style={{
-                  ...buildFramedImageStyle(img),
-                  willChange: 'opacity, transform'
-                }}
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-            ))
+            images.map((img, idx) => {
+              const media = resolveItemMedia(img);
+              const isSlideActive = idx === activeIdx;
+              return (
+                <motion.div
+                  key={img.id || `${block.id}-img-${idx}`}
+                  initial={false}
+                  animate={{
+                    opacity: isSlideActive ? 1 : 0,
+                    scale: isSlideActive ? 1 : 1.03
+                  }}
+                  transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ willChange: 'opacity, transform' }}
+                  className="absolute inset-0 w-full h-full"
+                >
+                  <LinkHubMedia
+                    src={media.src}
+                    poster={media.poster}
+                    isVideo={media.isVideo}
+                    active={isSlideActive}
+                    alt={img.caption || label}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    style={buildFramedImageStyle(img)}
+                    className="w-full h-full object-cover"
+                  />
+                </motion.div>
+              );
+            })
           ) : (
             <div
               className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wider opacity-45"

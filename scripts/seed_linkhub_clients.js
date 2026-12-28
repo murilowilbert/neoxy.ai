@@ -178,7 +178,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
       id: 'hero-moura',
       type: 'hero_carousel',
       layout: 'full_bleed',
-      showStatusBadge: true,
+      showStatusBadge: false,
       logoText: 'MOURA ESTÉTICA',
       statusBadge: 'Igrejinha - RS',
       statusTone: 'live',
@@ -186,37 +186,27 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         {
           id: 'moura-slide-1',
           headline: 'Onde o cuidado vira excelência.',
-          pillPrefix: 'ESTÚDIO AUTOMOTIVO',
-          pillLabel: 'Agendar horário no WhatsApp',
+          pillPrefix: '',
+          pillLabel: '',
           imageUrl: '/assets/linkhub/moura/hero-moura-logo.jpg',
           imageFit: 'cover',
           imagePosX: 50,
-          imagePosY: 46,
+          imagePosY: 44,
           imageZoom: 1,
-          ctaUrl: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20uma%20avalia%C3%A7%C3%A3o%20na%20Moura%20Est%C3%A9tica.'
-        },
-        {
-          id: 'moura-slide-2',
-          headline: 'Polimento técnico e brilho profundo.',
-          pillPrefix: 'CARROS & MOTOS',
-          pillLabel: 'Solicitar orçamento',
-          imageUrl: '/assets/linkhub/moura/polimento-tecnico.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
-          ctaUrl: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20or%C3%A7amento%20para%20polimento%20t%C3%A9cnico.'
+          ctaUrl: ''
         }
       ]
     },
     {
       id: 'moura-services-deck',
       type: 'bento_grid',
-      layout: 'carousel_deck',
+      layout: 'carousel_stack_3d',
       sectionTitle: 'Nossos principais serviços',
       items: [
         {
           id: 'moura-srv-lavagem',
           title: 'Lavagem Premium & Detalhada',
+          shortLabel: 'Lavagem',
           subtitle: 'Acabamento minucioso em cada detalhe',
           badge: 'Mais procurado',
           ctaLabel: 'Agendar lavagem',
@@ -226,6 +216,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         {
           id: 'moura-srv-polimento',
           title: 'Polimento Técnico & Comercial',
+          shortLabel: 'Polimento',
           subtitle: 'Correção de pintura e espelhamento',
           badge: 'Destaque',
           ctaLabel: 'Pedir orçamento',
@@ -235,6 +226,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         {
           id: 'moura-srv-couro',
           title: 'Bancos de Couro',
+          shortLabel: 'Couro',
           subtitle: 'Limpeza técnica e hidratação efeito fosco',
           badge: 'Interior',
           ctaLabel: 'Agendar limpeza',
@@ -244,6 +236,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         {
           id: 'moura-srv-farois',
           title: 'Faróis & Motor',
+          shortLabel: 'Faróis',
           subtitle: 'Restauração de faróis e limpeza de cofre',
           badge: 'Cuidado completo',
           ctaLabel: 'Pedir orçamento',
@@ -253,6 +246,7 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         {
           id: 'moura-srv-motos',
           title: 'Motos & Quadriciclos',
+          shortLabel: 'Motos',
           subtitle: 'Detalhamento completo duas e quatro rodas',
           badge: 'Especialidade',
           ctaLabel: 'Agendar agora',

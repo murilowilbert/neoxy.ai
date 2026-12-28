@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Image as ImageIcon, Move, RotateCcw, Trash2, Upload, ZoomIn } from 'lucide-react';
+import { Film, Image as ImageIcon, Move, RotateCcw, Trash2, Upload, ZoomIn } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import { isVideoMediaUrl } from '../../linkhub/LinkHubMedia';
 
 interface ImageFrameEditorProps {
   tenantSlug: string;
@@ -48,12 +49,15 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onNotify?.('Selecione um arquivo de imagem (JPG, PNG ou WebP).');
+    const isImage = file.type.startsWith('image/');
+    const isVideo = file.type.startsWith('video/');
+    if (!isImage && !isVideo) {
+      onNotify?.('Selecione uma imagem (JPG, PNG, WebP) ou vídeo (MP4, WebM, MOV).');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      onNotify?.('A imagem deve ter no máximo 5 MB.');
+    const maxBytes = isVideo ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      onNotify?.(isVideo ? 'O vídeo deve ter no máximo 15 MB.' : 'A imagem deve ter no máximo 5 MB.');
       return;
     }
 
@@ -68,6 +72,7 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
 
       const res = await apiFetch(`/api/tenants/${tenantSlug}/media/upload`, {
         method: 'POST',
+        timeoutMs: isVideo ? 60000 : 20000,
         body: JSON.stringify({
           mimeType: file.type,
           fileBase64: dataUrl
@@ -76,10 +81,14 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
 
       if (res.url) {
         onChange({ imageUrl: res.url, imagePosX: 50, imagePosY: 50, imageZoom: 1 });
-        onNotify?.('Imagem enviada! Arraste para ajustar o enquadramento.');
+        onNotify?.(
+          isVideo
+            ? 'Vídeo enviado! Arraste para ajustar o enquadramento.'
+            : 'Imagem enviada! Arraste para ajustar o enquadramento.'
+        );
       }
     } catch (err: any) {
-      onNotify?.(err.message || 'Erro ao enviar imagem.');
+      onNotify?.(err.message || 'Erro ao enviar arquivo.');
     } finally {
       setUploading(false);
     }
@@ -164,17 +173,40 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
       >
         {imageUrl ? (
           <>
-            <img
-              src={imageUrl}
-              alt=""
-              draggable={false}
-              className="w-full h-full object-cover pointer-events-none"
-              style={{
-                objectPosition: `${posX}% ${posY}%`,
-                transformOrigin: `${posX}% ${posY}%`,
-                transform: zoom > 1.005 ? `scale(${zoom})` : undefined
-              }}
-            />
+            {isVideoMediaUrl(imageUrl) ? (
+              <video
+                src={imageUrl}
+                muted
+                loop
+                autoPlay
+                playsInline
+                draggable={false}
+                className="w-full h-full object-cover pointer-events-none"
+                style={{
+                  objectPosition: `${posX}% ${posY}%`,
+                  transformOrigin: `${posX}% ${posY}%`,
+                  transform: zoom > 1.005 ? `scale(${zoom})` : undefined
+                }}
+              />
+            ) : (
+              <img
+                src={imageUrl}
+                alt=""
+                draggable={false}
+                className="w-full h-full object-cover pointer-events-none"
+                style={{
+                  objectPosition: `${posX}% ${posY}%`,
+                  transformOrigin: `${posX}% ${posY}%`,
+                  transform: zoom > 1.005 ? `scale(${zoom})` : undefined
+                }}
+              />
+            )}
+            {isVideoMediaUrl(imageUrl) && (
+              <div className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-[10px] font-bold text-white inline-flex items-center gap-1">
+                <Film className="w-3 h-3" />
+                <span>Vídeo</span>
+              </div>
+            )}
             <div className="pointer-events-none absolute bottom-2 left-2 px-2 py-1 rounded-lg bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white inline-flex items-center gap-1.5">
               <Move className="w-3 h-3" />
               <span>Arraste para enquadrar ({posX}% · {posY}%)</span>
@@ -183,7 +215,7 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[var(--nx-subtle)] p-4 text-center">
             <ImageIcon className="w-6 h-6 opacity-60" />
-            <span className="text-[11px] font-medium">Sem imagem selecionada</span>
+            <span className="text-[11px] font-medium">Sem foto ou vídeo selecionado</span>
           </div>
         )}
       </div>
@@ -213,7 +245,7 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
           onChange={handleFileSelect}
           className="hidden"
         />
@@ -221,8 +253,8 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
           type="button"
           disabled={uploading}
           onClick={() => fileRef.current?.click()}
-          aria-label="Enviar imagem do computador ou celular"
-          title="Enviar imagem"
+          aria-label="Enviar foto ou vídeo do computador ou celular"
+          title="Enviar foto ou vídeo (vídeo até 15 MB)"
           className="w-10 h-10 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-alt)] text-[var(--nx-text)] flex items-center justify-center shrink-0 transition-colors disabled:opacity-50"
         >
           <Upload className={`w-4 h-4 ${uploading ? 'animate-pulse' : ''}`} />
@@ -232,8 +264,8 @@ export const ImageFrameEditor: React.FC<ImageFrameEditorProps> = ({
           type="url"
           value={imageUrl}
           onChange={(e) => onChange({ imageUrl: e.target.value })}
-          placeholder="Cole a URL da imagem (https://...)"
-          className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[var(--nx-bg)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-primary)]"
+          placeholder="Cole a URL da foto ou vídeo (https://...)"
+          className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-border-strong)] text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-subtle)] focus:outline-none focus:border-[var(--nx-primary)]"
         />
       </div>
     </div>

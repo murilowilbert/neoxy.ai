@@ -3,10 +3,15 @@
  * e fábricas de blocos do Agregador de Links Self-Service (Web → Links Studio).
  */
 
-export type HeroLayoutVariant = 'full_bleed' | 'inset_card';
+export type HeroLayoutVariant = 'full_bleed' | 'inset_card' | 'minimal_logo';
 export type CouponTicketVariant = 'ticket_split' | 'ticket_compact';
 export type CountdownBannerVariant = 'black_yellow' | 'flip_clock' | 'brand_dark';
-export type BentoLayoutVariant = 'carousel_deck' | 'carousel_spring' | 'grid_2x2';
+export type BentoLayoutVariant =
+  | 'carousel_deck'
+  | 'carousel_stack_3d'
+  | 'carousel_diagonal_blades'
+  | 'carousel_spring'
+  | 'grid_2x2';
 export type ActionIconStyleVariant = 'bare' | 'boxed';
 export type SocialLinksVariant = 'circles_row' | 'action_buttons';
 export type FooterStyleVariant = 'split_logo_terms' | 'pill_text';
@@ -1179,6 +1184,11 @@ export const LINK_HUB_STYLE_CATALOG = {
       id: 'inset_card' as HeroLayoutVariant,
       label: 'Card Flutuante com Margem (Clássico)',
       description: 'Card arredondado com respiro nas 4 bordas (estilo v1 preservado).'
+    },
+    {
+      id: 'minimal_logo' as HeroLayoutVariant,
+      label: 'Logo Limpa + Texto Simples',
+      description: 'Apenas a logo centralizada no topo com um texto simples abaixo, sem carrossel nem moldura.'
     }
   ],
   couponVariants: [
@@ -1215,6 +1225,16 @@ export const LINK_HUB_STYLE_CATALOG = {
       id: 'carousel_deck' as BentoLayoutVariant,
       label: 'Deck 3D em Loop (Timer Circular)',
       description: '3 cards em profundidade com destaque central, loop infinito, swipe suave e anel de timer circular.'
+    },
+    {
+      id: 'carousel_stack_3d' as BentoLayoutVariant,
+      label: 'Stack 3D (Profundidade Z-Axis)',
+      description: '5 cards em leque com inclinação 3D em perspectiva, brilho sutil, setas e swipe suave.'
+    },
+    {
+      id: 'carousel_diagonal_blades' as BentoLayoutVariant,
+      label: 'Lâminas Diagonais (Expansão Cinética)',
+      description: 'Lâminas inclinadas com expansão suave ao toque/loop e títulos verticais nos itens recolhidos.'
     },
     {
       id: 'carousel_spring' as BentoLayoutVariant,
