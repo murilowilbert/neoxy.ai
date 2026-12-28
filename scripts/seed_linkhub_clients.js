@@ -209,72 +209,54 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
       ]
     },
     {
-      id: 'moura-services-accordion',
-      type: 'auto_accordion_buttons',
-      sectionTitle: 'Nossos serviços',
-      intervalMs: 4800,
-      aspectRatio: '16/10',
+      id: 'moura-services-deck',
+      type: 'bento_grid',
+      layout: 'carousel_deck',
+      sectionTitle: 'Nossos principais serviços',
       items: [
         {
           id: 'moura-srv-lavagem',
-          label: 'Lavagem Premium & Detalhada',
-          sublabel: 'Acabamento minucioso em cada detalhe',
+          title: 'Lavagem Premium & Detalhada',
+          subtitle: 'Acabamento minucioso em cada detalhe',
           badge: 'Mais procurado',
-          ctaLabel: 'Agendar',
-          icon: 'car',
+          ctaLabel: 'Agendar lavagem',
           imageUrl: '/assets/linkhub/moura/lavagem-detalhada.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20Lavagem%20Premium%20e%20Detalhada.'
         },
         {
           id: 'moura-srv-polimento',
-          label: 'Polimento Técnico & Comercial',
-          sublabel: 'Correção de pintura e espelhamento',
+          title: 'Polimento Técnico & Comercial',
+          subtitle: 'Correção de pintura e espelhamento',
           badge: 'Destaque',
-          ctaLabel: 'Orçamento',
-          icon: 'wrench',
+          ctaLabel: 'Pedir orçamento',
           imageUrl: '/assets/linkhub/moura/polimento-tecnico.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20or%C3%A7amento%20para%20Polimento%20T%C3%A9cnico%20ou%20Comercial.'
         },
         {
           id: 'moura-srv-couro',
-          label: 'Bancos de Couro',
-          sublabel: 'Limpeza técnica e hidratação efeito fosco',
-          ctaLabel: 'Agendar',
-          icon: 'shield',
+          title: 'Bancos de Couro',
+          subtitle: 'Limpeza técnica e hidratação efeito fosco',
+          badge: 'Interior',
+          ctaLabel: 'Agendar limpeza',
           imageUrl: '/assets/linkhub/moura/bancos-couro.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20limpeza%20e%20hidrata%C3%A7%C3%A3o%20dos%20bancos%20de%20couro.'
         },
         {
           id: 'moura-srv-farois',
-          label: 'Faróis & Motor',
-          sublabel: 'Restauração de faróis e limpeza de cofre',
-          ctaLabel: 'Orçamento',
-          icon: 'wrench',
+          title: 'Faróis & Motor',
+          subtitle: 'Restauração de faróis e limpeza de cofre',
+          badge: 'Cuidado completo',
+          ctaLabel: 'Pedir orçamento',
           imageUrl: '/assets/linkhub/moura/farois-motor.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20or%C3%A7amento%20para%20far%C3%B3is%20e%20motor.'
         },
         {
           id: 'moura-srv-motos',
-          label: 'Motos & Quadriciclos',
-          sublabel: 'Detalhamento completo para duas e quatro rodas',
-          ctaLabel: 'Agendar',
-          icon: 'car',
+          title: 'Motos & Quadriciclos',
+          subtitle: 'Detalhamento completo duas e quatro rodas',
+          badge: 'Especialidade',
+          ctaLabel: 'Agendar agora',
           imageUrl: '/assets/linkhub/moura/motos-quadriciclos.jpg',
-          imagePosX: 50,
-          imagePosY: 50,
-          imageZoom: 1,
           url: 'https://wa.me/5551995507511?text=Ol%C3%A1!%20Quero%20agendar%20detalhamento%20para%20minha%20moto%2Fquadriciclo.'
         }
       ]
@@ -311,24 +293,6 @@ async function seedNewLinkHubClients(prisma, defaultPassHashInput) {
         { day: 'Localização', hours: 'Junto à Troca Moura (3 min do centro)' },
         { day: 'Segunda a Sexta', hours: 'Consulte horários disponíveis' },
         { day: 'Sábado', hours: 'Mediante agendamento' }
-      ]
-    },
-    {
-      id: 'moura-socials',
-      type: 'social_circles',
-      items: [
-        {
-          id: 'moura-soc-ig',
-          label: 'Instagram',
-          icon: 'instagram',
-          url: 'https://www.instagram.com/esteticaautomotivamouraa/'
-        },
-        {
-          id: 'moura-soc-wpp',
-          label: 'WhatsApp',
-          icon: 'whatsapp',
-          url: 'https://wa.me/5551995507511'
-        }
       ]
     }
   ];
